@@ -265,7 +265,7 @@ class ActiveComet(
 ) {
     var pos: Vec3d = Vec3d.ZERO
 
-    fun scanRangeMeters(): Double = nucleusRadiusMeters * 2.5 + 18_000.0
+    fun scanRangeMeters(): Double = nucleusRadiusMeters * 40.0 + 150_000.0
 }
 
 class NaturalWormhole(

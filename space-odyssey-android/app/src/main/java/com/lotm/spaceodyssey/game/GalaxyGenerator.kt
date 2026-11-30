@@ -460,7 +460,7 @@ object ProceduralGalaxy {
                     semiMajorAxisMeters = cA,
                     eccentricity = cE,
                     orbitInclination = (rng.nextDouble() - 0.5) * 0.45,
-                    orbitSpeed = 0.00055 / sqrt(cA / au),
+                    orbitSpeed = 0.00000045 / sqrt(cA / au),
                     orbitAngle = cAngle,
                     nucleusRadiusMeters = 850.0 + rng.nextDouble() * 1_400.0
                 )
@@ -742,7 +742,7 @@ object GalaxyGenerator {
                         semiMajorAxisMeters = 1.65 * au,
                         eccentricity = 0.68,
                         orbitInclination = 0.22,
-                        orbitSpeed = 0.00045,
+                        orbitSpeed = 0.00000035,
                         orbitAngle = 0.9,
                         nucleusRadiusMeters = 1_650.0
                     )
@@ -837,7 +837,7 @@ object GalaxyGenerator {
                         semiMajorAxisMeters = 2.8 * au,
                         eccentricity = 0.62,
                         orbitInclination = -0.18,
-                        orbitSpeed = 0.00038,
+                        orbitSpeed = 0.00000028,
                         orbitAngle = 2.2,
                         nucleusRadiusMeters = 1_250.0
                     )
@@ -1127,7 +1127,7 @@ object GalaxyGenerator {
                         semiMajorAxisMeters = 1.25 * au,
                         eccentricity = 0.78,
                         orbitInclination = 0.35,
-                        orbitSpeed = 0.00075,
+                        orbitSpeed = 0.00000055,
                         orbitAngle = 1.1,
                         nucleusRadiusMeters = 1_900.0
                     )

@@ -302,8 +302,12 @@ class GameEngine(
                 }
             }
             for (c in sys.comets) {
+                val oldCometPos = c.pos
                 c.orbitAngle += c.orbitSpeed * dt
                 c.pos = GalaxyGenerator.computeCometPosition(c)
+                if (!player.supercruiseActive && player.pos.distanceTo(oldCometPos) <= c.scanRangeMeters()) {
+                    player.pos = player.pos + (c.pos - oldCometPos)
+                }
             }
             for (st in sys.stations) st.spinAngle += 0.12f * dt
             for (wg in sys.warpGates) wg.spinAngle += 0.35f * dt
