@@ -1,6 +1,7 @@
 package com.lotm.spaceodyssey.game
 
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
+import com.lotm.spaceodyssey.engine.OrbitalMechanics
 import com.lotm.spaceodyssey.engine.Vec3
 import com.lotm.spaceodyssey.engine.Vec3d
 import kotlin.math.PI
@@ -329,11 +330,15 @@ object ProceduralGalaxy {
                         atmoColor = Vec3(0.4f, 0.55f, 0.75f),
                         hasCryoGeysers = isCryo && rng.nextDouble() < 0.6,
                         isShepherdMoon = isShepherd,
-                        hasVolcanoes = pType == PlanetType.GAS_GIANT && mIdx == 1
+                        hasVolcanoes = pType == PlanetType.GAS_GIANT && mIdx == 1,
+                        eccentricity = if (isShepherd) 0.01 else 0.03 + rng.nextDouble() * 0.14,
+                        orbitalInclination = (rng.nextDouble() - 0.5) * 0.10
                     )
                 )
             }
 
+            val pEcc = if (pType == PlanetType.ROGUE || i == 0) 0.14 + rng.nextDouble() * 0.20 else rng.nextDouble() * 0.08
+            val pInc = (rng.nextDouble() - 0.5) * 0.14
             val p = Planet(
                 id = "proc_${summary.seed}_p$i",
                 nameAr = "${summary.nameEn} - كوكب ${i + 1}",
@@ -355,11 +360,13 @@ object ProceduralGalaxy {
                 isTidallyLocked = tidallyLocked,
                 hasRadiationBelt = hasRadBelt,
                 hasRingGap = hasGap,
+                eccentricity = pEcc,
+                orbitalInclination = pInc,
                 moons = moons
             )
-            p.pos = Vec3d(cos(angle) * orbitRadiusM, 0.0, sin(angle) * orbitRadiusM)
+            p.pos = OrbitalMechanics.computeKeplerPosition(orbitRadiusM, pEcc, pInc, angle)
             for (m in moons) {
-                m.pos = p.pos + Vec3d(cos(m.orbitAngle) * m.orbitRadiusFromParentMeters, 0.0, sin(m.orbitAngle) * m.orbitRadiusFromParentMeters)
+                m.pos = p.pos + OrbitalMechanics.computeKeplerPosition(m.orbitRadiusFromParentMeters, m.eccentricity, m.orbitalInclination, m.orbitAngle)
             }
             planets.add(p)
             curAu *= (1.45 + rng.nextDouble() * 0.55)
@@ -537,6 +544,16 @@ object ProceduralGalaxy {
         val cepheidAmp = if (cepheidPeriod > 0f) 0.16f + rng.nextFloat() * 0.12f else 0f
         val hasDyson = summary.starKind == StarKind.WOLF_RAYET || (summary.dangerLevel >= 3 && rng.nextDouble() < 0.08)
 
+        val lagranges = OrbitalMechanics.computeLagrangePoints(Vec3d.ZERO, anchorPlanet.pos, anchorPlanet.radiusMeters)
+            .map { (lbl, lPos) ->
+                LagrangePoint(
+                    id = "lag_${summary.seed}_$lbl",
+                    label = "${anchorPlanet.nameEn} $lbl",
+                    planetId = anchorPlanet.id,
+                    pos = lPos
+                )
+            }.toMutableList()
+
         return StarSystem(
             index = -1,
             seed = summary.seed,
@@ -569,7 +586,8 @@ object ProceduralGalaxy {
             supernovaRadiusMeters = if (supernovaShell != SupernovaShellType.NONE) 18.0 * au else 0.0,
             cepheidPeriodSec = cepheidPeriod,
             cepheidAmplitude = cepheidAmp,
-            hasDysonStructure = hasDyson
+            hasDysonStructure = hasDyson,
+            lagrangePoints = lagranges
         )
     }
 
@@ -580,16 +598,13 @@ object ProceduralGalaxy {
 
 object GalaxyGenerator {
 
-    fun computeCometPosition(comet: ActiveComet): Vec3d {
-        val e = comet.eccentricity.coerceIn(0.05, 0.92)
-        val a = comet.semiMajorAxisMeters
-        val r = a * (1.0 - e * e) / (1.0 + e * cos(comet.orbitAngle))
-        val x = cos(comet.orbitAngle) * r
-        val zFlat = sin(comet.orbitAngle) * r
-        val y = sin(comet.orbitInclination) * zFlat
-        val z = cos(comet.orbitInclination) * zFlat
-        return Vec3d(x, y, z)
-    }
+    fun computeCometPosition(comet: ActiveComet): Vec3d =
+        OrbitalMechanics.computeKeplerPosition(
+            semiMajorAxisMeters = comet.semiMajorAxisMeters,
+            eccentricity = comet.eccentricity.coerceIn(0.05, 0.92),
+            inclinationRad = comet.orbitInclination,
+            trueAnomalyRad = comet.orbitAngle
+        )
 
     fun generateGalaxy(seed: Long = 2026L): List<StarSystem> {
         val rng = Random(seed)
@@ -1342,9 +1357,9 @@ object GalaxyGenerator {
         rng: Random
     ): StarSystem {
         for (p in planets) {
-            p.pos = Vec3d(cos(p.orbitAngle) * p.orbitRadiusMeters, 0.0, sin(p.orbitAngle) * p.orbitRadiusMeters)
+            p.pos = OrbitalMechanics.computeKeplerPosition(p.orbitRadiusMeters, p.eccentricity, p.orbitalInclination, p.orbitAngle)
             for (m in p.moons) {
-                m.pos = p.pos + Vec3d(cos(m.orbitAngle) * m.orbitRadiusFromParentMeters, 0.0, sin(m.orbitAngle) * m.orbitRadiusFromParentMeters)
+                m.pos = p.pos + OrbitalMechanics.computeKeplerPosition(m.orbitRadiusFromParentMeters, m.eccentricity, m.orbitalInclination, m.orbitAngle)
             }
         }
         for (c in comets) {
@@ -1352,6 +1367,15 @@ object GalaxyGenerator {
         }
 
         val host = planets[primaryPlanetIdx]
+        val lagranges = OrbitalMechanics.computeLagrangePoints(Vec3d.ZERO, host.pos, host.radiusMeters)
+            .map { (lbl, lPos) ->
+                LagrangePoint(
+                    id = "lag_${id}_$lbl",
+                    label = "${host.nameEn} $lbl",
+                    planetId = host.id,
+                    pos = lPos
+                )
+            }.toMutableList()
         val orbitOffsetDist = host.radiusMeters + (host.radiusMeters * 0.95).coerceAtLeast(5_200_000.0)
         val stationPos = host.pos + Vec3d(0.0, 250_000.0, orbitOffsetDist)
 
@@ -1452,7 +1476,8 @@ object GalaxyGenerator {
             supernovaRadiusMeters = if (supernovaShell != SupernovaShellType.NONE) 18.0 * AstronomicalUnits.AU_METERS else 0.0,
             cepheidPeriodSec = cepheidPeriodSec,
             cepheidAmplitude = cepheidAmplitude,
-            hasDysonStructure = hasDysonStructure
+            hasDysonStructure = hasDysonStructure,
+            lagrangePoints = lagranges
         )
     }
 

@@ -167,4 +167,22 @@ object Localization {
         "تفعيل محرك القفز الفائق نحو $dest...",
         "HYPERDRIVE ENGAGED -> $dest..."
     )
+
+    fun btnFlightAssist(lang: Language, on: Boolean) = if (on) {
+        text(lang, "مساعد:✓", "FA:ON")
+    } else {
+        text(lang, "مساعد:✕", "FA:OFF")
+    }
+    fun btnPurge(lang: Language) = text(lang, "تفريغ", "PURGE")
+    fun btnProbe(lang: Language) = text(lang, "مسبار", "PROBE")
+    fun btnRcsUp() = "▲"
+    fun btnRcsDown() = "▼"
+    fun deltaVLabel(lang: Language) = text(lang, "دلتا-في", "Δv")
+    fun massLabel(lang: Language) = text(lang, "الكتلة", "Mass")
+    fun blackoutTag(lang: Language) = text(lang, "انقطاع إشارة!", "BLACKOUT")
+    fun hohmannHint(lang: Language, deg: Double) = text(
+        lang,
+        "انتقال هوهمان: ${String.format("%.0f", deg)}°",
+        "Hohmann Phase: ${String.format("%.0f", deg)}°"
+    )
 }

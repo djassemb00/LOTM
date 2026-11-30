@@ -130,6 +130,42 @@ class ParticleSystem(capacity: Int = 420) {
         )
     }
 
+    fun emitRcsJet(nozzlePos: Vec3, exhaustDir: Vec3, count: Int = 2) {
+        repeat(count) {
+            val jitter = Vec3(
+                (Random.nextFloat() - 0.5f) * 3.5f,
+                (Random.nextFloat() - 0.5f) * 3.5f,
+                (Random.nextFloat() - 0.5f) * 3.5f
+            )
+            spawn(
+                pos = nozzlePos,
+                vel = exhaustDir * (26f + Random.nextFloat() * 14f) + jitter,
+                r = 0.85f, g = 0.96f, b = 1.0f,
+                size = 0.24f,
+                maxLife = 0.18f,
+                streakLength = 3.2f
+            )
+        }
+    }
+
+    fun emitFuelPurgeFlare(shipTailPos: Vec3, backwardDir: Vec3) {
+        repeat(10) {
+            val jitter = Vec3(
+                (Random.nextFloat() - 0.5f) * 16f,
+                (Random.nextFloat() - 0.5f) * 16f,
+                (Random.nextFloat() - 0.5f) * 16f
+            )
+            spawn(
+                pos = shipTailPos + jitter * 0.3f,
+                vel = backwardDir * (45f + Random.nextFloat() * 35f) + jitter,
+                r = 1.0f, g = 0.55f + Random.nextFloat() * 0.35f, b = 0.15f,
+                size = 0.95f,
+                maxLife = 0.9f + Random.nextFloat() * 0.5f,
+                streakLength = 2.5f
+            )
+        }
+    }
+
     fun update(dt: Float) {
         for (p in particles) {
             if (!p.active) continue

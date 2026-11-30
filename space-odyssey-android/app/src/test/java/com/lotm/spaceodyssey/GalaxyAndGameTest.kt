@@ -302,4 +302,67 @@ class GalaxyAndGameTest {
         assertFalse(restoredSettings.flightAssist)
         assertTrue(restoredSettings.muted)
     }
+
+    @Test
+    fun testSection2PhysicsFlightAssist6DoFPurgeProbeAndAsteroids() {
+        val engine = GameEngine(soundEngine = null)
+
+        // 1. Lagrange points generated in Solis Prime
+        assertEquals(5, engine.currentSystem().lagrangePoints.size)
+
+        // 2. Payload mass reduces max speed & Delta-V (#62, #74)
+        val dvFull = engine.player.remainingDeltaVMps()
+        val spdEmpty = engine.player.maxSublightSpeed()
+        engine.player.addCargo(ResourceType.IRON, 20)
+        assertTrue(engine.player.maxSublightSpeed() < spdEmpty)
+        assertTrue(engine.player.remainingDeltaVMps() < dvFull)
+
+        // 3. Flight Assist OFF preserves Newtonian momentum without damping (#58, #64)
+        engine.toggleFlightAssist()
+        assertFalse(engine.flightAssist)
+        engine.throttle = 1.0f
+        engine.strafeY = 1.0f
+        repeat(15) { engine.update(0.04f) }
+        val driftSpeed = engine.player.vel.length()
+        assertTrue("Ship should accelerate under FA OFF", driftSpeed > 200.0)
+        engine.throttle = 0f
+        engine.strafeY = 0f
+        repeat(20) { engine.update(0.04f) }
+        assertTrue("Ship must retain Newtonian drift when throttle is zero in FA OFF", engine.player.vel.length() > driftSpeed * 0.75)
+        engine.toggleFlightAssist()
+
+        // 4. Aerobraking inside Terra Nova atmosphere (#73)
+        val terra = engine.currentSystem().planets[1]
+        engine.player.pos = terra.pos + Vec3d(0.0, 0.0, terra.radiusMeters * 1.05 + 40_000.0)
+        engine.player.vel = Vec3d(0.0, 0.0, -1_200.0)
+        engine.throttle = 0f
+        engine.update(0.04f)
+        assertTrue("Aerobraking must trigger in Terra Nova upper atmosphere", engine.player.aerobrakingActive)
+
+        // 5. Fuel Purge Thermal Cooling & Staging Probe Launch (#95, #99)
+        engine.player.heat = 95f
+        engine.player.fuel = 80f
+        assertTrue(engine.triggerFuelPurge())
+        assertTrue("Fuel purge must rapidly cool reactor", engine.player.heat < 60f)
+        assertTrue(engine.launchStagingProbe())
+        assertEquals(1, engine.deployedProbes.size)
+
+        // 6. Asteroid fragmentation into drifting fragments (#75)
+        val bigAst = engine.currentSystem().asteroids.first { it.radiusMeters >= 135.0 }
+        val countBefore = engine.currentSystem().asteroids.size
+        bigAst.hp = 1f
+        engine.player.pos = bigAst.pos + Vec3d(0.0, 0.0, 400.0)
+        engine.player.orientation = com.lotm.spaceodyssey.engine.Quat.IDENTITY
+        engine.mineScanHeld = true
+        engine.update(0.05f)
+        engine.mineScanHeld = false
+        assertTrue("Large asteroid destruction should spawn fragments", engine.currentSystem().asteroids.size > countBefore)
+
+        // 7. Relativistic Time Dilation near Sagittarius A* (#71)
+        assertTrue(engine.triggerWarpToStorySystem(5))
+        repeat(60) { engine.update(0.04f) }
+        engine.player.pos = Vec3d(0.0, 0.0, engine.currentSystem().sunRadiusMeters * 2.5)
+        engine.update(0.04f)
+        assertTrue("Time dilation factor must drop below 1.0 near black hole", engine.player.timeDilationFactor < 0.85)
+    }
 }

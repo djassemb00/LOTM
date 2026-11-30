@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
+import com.lotm.spaceodyssey.engine.OrbitalMechanics
 import com.lotm.spaceodyssey.engine.Vec3d
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.Language
@@ -301,10 +302,14 @@ object OverlayDialogs {
             val radKm = String.format("%,.0f km", p.radiusMeters / 1000.0)
             val scannedStr = if (p.scanned) "✓" else ""
             val typeStr = Localization.planetTypeLabel(lang, p.type)
+            val playerOrbitR = engine.player.pos.length().coerceAtLeast(sys.sunRadiusMeters * 2.0)
+            val hohmannDeg = OrbitalMechanics.hohmannTransferPhaseDeg(playerOrbitR, p.orbitRadiusMeters)
             val traits = buildString {
                 if (p.isTidallyLocked) append(" | 🔒")
                 if (p.hasRadiationBelt) append(" | ☢")
                 if (p.hasRingGap) append(" | ◎")
+                if (p.eccentricity > 0.05) append(" | e=${String.format("%.2f", p.eccentricity)}")
+                append(" | ${Localization.hohmannHint(lang, hohmannDeg)}")
             }
             addNavRow(
                 p.id,
@@ -331,6 +336,15 @@ object OverlayDialogs {
                     indent = true
                 )
             }
+        }
+        for (lp in sys.lagrangePoints) {
+            addNavRow(
+                lp.id,
+                "⊕ ${lp.label}",
+                Localization.text(lang, "نقطة توازن لاغرانج الجاذبية", "Lagrange Gravitational Equilibrium Point"),
+                lp.pos.distanceTo(engine.player.pos),
+                0xFF2DD4BF.toInt()
+            )
         }
 
         val closeBtn = makeButton(ctx, Localization.close(lang), 0xFF334155.toInt()) { dialog.dismiss() }
@@ -538,8 +552,8 @@ object OverlayDialogs {
             info.addView(
                 makeText(
                     ctx,
-                    "SPD:${ship.baseMaxSpeed.toInt()} m/s | HULL:${ship.baseHull.toInt()} | SHD:${ship.baseShield.toInt()} | CARGO:${ship.baseCargo}",
-                    10.8f,
+                    "SPD:${ship.baseMaxSpeed.toInt()} m/s | MASS:${ship.dryMassTons.toInt()}t | HULL:${ship.baseHull.toInt()} | SHD:${ship.baseShield.toInt()} | CARGO:${ship.baseCargo}",
+                    10.5f,
                     0xFFFACC15.toInt()
                 )
             )
@@ -566,7 +580,8 @@ object OverlayDialogs {
         val cost = engine.serviceCost()
         val statusText = "${Localization.hullLabel(lang)}: ${engine.player.hull.toInt()}/${engine.player.maxHull().toInt()}  |  " +
             "${Localization.fuelLabel(lang)}: ${engine.player.fuel.toInt()}/${engine.player.maxFuel.toInt()}  |  " +
-            "${Localization.btnMissile(lang)}: ${engine.player.missiles}/${engine.player.maxMissiles()}"
+            "${Localization.btnMissile(lang)}: ${engine.player.missiles}/${engine.player.maxMissiles()}" +
+            if (engine.player.solarPanelsBroken) "  |  ⚠ Solar Array Damaged" else ""
         box.addView(makeText(ctx, statusText, 13f, Color.WHITE).apply { setPadding(0, 8, 0, 12) })
 
         val label = "${Localization.repairHull(lang)} + ${Localization.refuelShip(lang)} ($cost CR)"

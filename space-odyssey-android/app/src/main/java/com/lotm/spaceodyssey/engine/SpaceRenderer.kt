@@ -342,6 +342,12 @@ class SpaceRenderer(
             s.setMat4("uViewProj", viewProjNearMat)
             s.setFloat("uTime", engine.totalTime)
             s.setFloat("uWarpFactor", if (engine.warpTimer > 0f) 1.0f else if (player.supercruiseActive) 0.55f else 0f)
+            val beta = when {
+                engine.warpTimer > 0f -> 0.68f
+                player.supercruiseActive -> (0.20f + (player.vel.length() / AstronomicalUnits.SPEED_OF_LIGHT).toFloat() * 0.008f).coerceIn(0.20f, 0.58f)
+                else -> (player.vel.length() / 50_000.0).toFloat().coerceIn(0f, 0.14f)
+            }
+            s.setFloat("uRelativisticBeta", beta)
             s.setVec3("uNebulaA", sys.nebulaA)
             s.setVec3("uNebulaB", sys.nebulaB)
             s.setVec3("uSunDir", (sys.sunPos - player.pos).normalized().toVec3())
@@ -404,10 +410,14 @@ class SpaceRenderer(
                         StarKind.MAGNETAR -> 3.6f
                         else -> 0.03f
                     }
+                    // Stellar Oblateness (#94): rapid rotators flatten along poles and bulge at equator
+                    val isRapidRotator = sys.starKind == StarKind.PULSAR || sys.starKind == StarKind.MAGNETAR || sys.starKind == StarKind.WOLF_RAYET
+                    val eqScale = if (isRapidRotator) vRad * 1.12f else vRad
+                    val poleScale = if (isRapidRotator) vRad * 0.78f else vRad
                     Mat4.composeTRS(
                         vPos,
                         Quat.fromAxisAngle(Vec3.UP, engine.totalTime * rotSpeed),
-                        Vec3(vRad, vRad, vRad),
+                        Vec3(eqScale, poleScale, eqScale),
                         modelMat
                     )
                     s.setMat4("uModel", modelMat)
@@ -1125,6 +1135,37 @@ class SpaceRenderer(
                 drawLitObject(s, lootModel, octaMesh, 0.55f)
             }
 
+            // Section 2 (#83): Persistent Rotating Shipwreck Debris Chunks
+            s.setFloat("uFlash", 0f)
+            s.setFloat("uEmissive", 0.14f)
+            for ((dIdx, deb) in engine.debrisChunks.withIndex()) {
+                if (deb.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                s.setVec3("uTintColor", deb.colorTint.x, deb.colorTint.y, deb.colorTint.z)
+                Mat4.composeTRS(
+                    (deb.pos - smoothCamPos).toVec3(),
+                    Quat.fromAxisAngle(deb.rotAxis, deb.rotAngle),
+                    Vec3(deb.scaleMeters, deb.scaleMeters, deb.scaleMeters),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                drawLitObject(s, wreckModels[dIdx % 9] ?: asteroidModels[dIdx % 9], unitBoxMesh, 0.42f)
+            }
+
+            // Section 2 (#99): Deployed Staging Reconnaissance Probes
+            s.setFloat("uEmissive", 0.36f)
+            s.setVec3("uTintColor", 0.55f, 0.98f, 1.08f)
+            for (pr in engine.deployedProbes) {
+                if (pr.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                Mat4.composeTRS(
+                    (pr.pos - smoothCamPos).toVec3(),
+                    pr.orientation,
+                    Vec3(5.5f, 5.5f, 5.5f),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                drawLitObject(s, wingmanModel ?: wreckModels[1], octaMesh, 0.75f)
+            }
+
             // Player Starships (12 Real CC0 Starfighters, Freighters & Cruisers)
             if (engine.cameraMode != CameraMode.COCKPIT) {
                 s.setVec3("uTintColor", 1f, 1f, 1f)
@@ -1168,8 +1209,10 @@ class SpaceRenderer(
             GLES30.glEnable(GLES30.GL_BLEND)
             GLES30.glDisable(GLES30.GL_CULL_FACE)
 
-            if (engine.cameraMode != CameraMode.COCKPIT && player.shield > 0f &&
-                (player.hitFlash > 0.05f || engine.boostHeld || player.supercruiseActive)
+            if (engine.cameraMode != CameraMode.COCKPIT && (
+                    (player.shield > 0f && (player.hitFlash > 0.05f || engine.boostHeld || player.supercruiseActive)) ||
+                    player.aerobrakingActive
+                )
             ) {
                 GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
                 Mat4.composeTRS(
@@ -1180,11 +1223,63 @@ class SpaceRenderer(
                 )
                 fx.setMat4("uModel", modelMat)
                 fx.setInt("uFxMode", 1)
-                fx.setVec4("uFxColor", 0.22f, 0.85f, 1.0f, (0.35f + player.hitFlash * 0.5f).coerceAtMost(0.9f))
+                if (player.aerobrakingActive) {
+                    fx.setVec4("uFxColor", 1.0f, 0.45f, 0.14f, 0.72f)
+                } else {
+                    fx.setVec4("uFxColor", 0.22f, 0.85f, 1.0f, (0.35f + player.hitFlash * 0.5f).coerceAtMost(0.9f))
+                }
                 sphereMesh?.draw()
             }
 
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+
+            // Section 2 (#54): 3D Predicted Keplerian Orbit Trajectory Line (Far/Near Scaled)
+            val orbitPts = player.orbitPrediction?.trajectoryPoints
+            if (orbitPts != null && orbitPts.size >= 2) {
+                fx.setInt("uFxMode", 0)
+                val segColor = if (player.orbitPrediction?.isBound == true) {
+                    Vec3(0.24f, 0.92f, 1.0f)
+                } else {
+                    Vec3(1.0f, 0.65f, 0.25f)
+                }
+                for (i in 0 until orbitPts.size - 1) {
+                    val pA = orbitPts[i] - smoothCamPos
+                    val pB = orbitPts[i + 1] - smoothCamPos
+                    val dA = pA.length().coerceAtLeast(10.0)
+                    val dB = pB.length().coerceAtLeast(10.0)
+                    // Clamp visual trajectory points within near frustum so lines stay crisp around ship and ahead
+                    val visA = if (dA > 180_000.0) (pA / dA) * 180_000.0 else pA
+                    val visB = if (dB > 180_000.0) (pB / dB) * 180_000.0 else pB
+                    val diff = visB - visA
+                    val segLen = diff.length()
+                    if (segLen > 12.0) {
+                        val mid = (visA + visB) * 0.5
+                        val qSeg = Quat.lookRotation((diff / segLen).toVec3(), Vec3.UP)
+                        val thickness = (segLen.toFloat() * 0.008f).coerceIn(1.8f, 35f)
+                        Mat4.composeTRS(mid.toVec3(), qSeg, Vec3(thickness, thickness, segLen.toFloat()), modelMat)
+                        fx.setMat4("uModel", modelMat)
+                        fx.setVec4("uFxColor", segColor.x, segColor.y, segColor.z, 0.42f * (1f - i.toFloat() / orbitPts.size))
+                        unitBoxMesh?.draw()
+                    }
+                }
+            }
+
+            // Section 2 (#81, #82): Nuclear / Reactor Shockwave Expanding Rings
+            for (sw in engine.shockwaves) {
+                if (sw.origin.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val swR = sw.radiusMeters.toFloat().coerceAtLeast(10f)
+                val alpha = (sw.life / sw.maxLife).coerceIn(0f, 1f)
+                Mat4.composeTRS(
+                    (sw.origin - smoothCamPos).toVec3(),
+                    Quat.IDENTITY,
+                    Vec3(swR, 1f, swR),
+                    modelMat
+                )
+                fx.setMat4("uModel", modelMat)
+                fx.setInt("uFxMode", 4)
+                fx.setVec4("uFxColor", sw.color.x, sw.color.y, sw.color.z, alpha * 0.88f)
+                ringMesh?.draw()
+            }
 
             fx.setInt("uFxMode", 1)
             for (wg in sys.warpGates) {

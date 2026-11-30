@@ -101,6 +101,13 @@ class GameHudView(
     // Tactical pills (left-top below info box)
     private val btnPwr = RectF()
     private val btnAuto = RectF()
+    private val btnAssist = RectF()
+    private val btnPurge = RectF()
+    private val btnProbe = RectF()
+
+    // 6-DoF Vertical Strafe RCS buttons
+    private val btnStrafeUp = RectF()
+    private val btnStrafeDn = RectF()
 
     // Top-right mini buttons
     private val btnCam = RectF()
@@ -170,8 +177,14 @@ class GameHudView(
             this.h - 28f * d
         )
 
-        btnPwr.set(12f * d, 114f * d, 128f * d, 142f * d)
-        btnAuto.set(136f * d, 114f * d, 232f * d, 142f * d)
+        btnPwr.set(12f * d, 114f * d, 114f * d, 140f * d)
+        btnAuto.set(120f * d, 114f * d, 204f * d, 140f * d)
+        btnAssist.set(210f * d, 114f * d, 272f * d, 140f * d)
+        btnPurge.set(12f * d, 146f * d, 86f * d, 170f * d)
+        btnProbe.set(92f * d, 146f * d, 166f * d, 170f * d)
+
+        btnStrafeUp.set(52f * d, this.h * 0.42f, 84f * d, this.h * 0.42f + 34f * d)
+        btnStrafeDn.set(52f * d, this.h * 0.42f + 42f * d, 84f * d, this.h * 0.42f + 76f * d)
 
         val btnSize = 58f * d
         val bigSize = 72f * d
@@ -313,6 +326,20 @@ class GameHudView(
             val arcRect = RectF(cx - 24f * d, cy - 24f * d, cx + 24f * d, cy + 24f * d)
             canvas.drawArc(arcRect, -90f, snap.miningProgress * 360f, false, strokePaint)
         }
+
+        // Section 2 (#100): Second-order Ballistic Intercept Lead Indicator Reticle
+        val lp = snap.leadProj
+        if (lp != null && lp.onScreen) {
+            strokePaint.color = Color.rgb(34, 211, 238)
+            strokePaint.strokeWidth = 2f * d
+            canvas.drawCircle(lp.x, lp.y, 11f * d, strokePaint)
+            canvas.drawLine(lp.x - 16f * d, lp.y, lp.x + 16f * d, lp.y, strokePaint)
+            canvas.drawLine(lp.x, lp.y - 16f * d, lp.x, lp.y + 16f * d, strokePaint)
+            subTextPaint.color = Color.rgb(165, 243, 252)
+            subTextPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText("LEAD", lp.x, lp.y - 14f * d, subTextPaint)
+            subTextPaint.textAlign = Paint.Align.LEFT
+        }
     }
 
     private fun drawTopLeftInfo(canvas: Canvas, snap: HudSnapshot) {
@@ -380,15 +407,41 @@ class GameHudView(
         canvas.drawRoundRect(btnAuto, 8f * d, 8f * d, strokePaint)
         textPaint.color = Color.WHITE
         canvas.drawText(Localization.btnAutopilot(snap.language, snap.autopilotActive), btnAuto.centerX(), btnAuto.centerY() + 3.5f * d, textPaint)
+
+        // Flight Assist ON/OFF Pill (#58)
+        fillPaint.color = if (snap.flightAssist) Color.argb(180, 10, 20, 42) else Color.argb(210, 124, 45, 18)
+        canvas.drawRoundRect(btnAssist, 8f * d, 8f * d, fillPaint)
+        strokePaint.color = if (snap.flightAssist) Color.rgb(56, 189, 248) else Color.rgb(251, 146, 60)
+        canvas.drawRoundRect(btnAssist, 8f * d, 8f * d, strokePaint)
+        textPaint.color = if (snap.flightAssist) Color.WHITE else Color.rgb(253, 186, 116)
+        canvas.drawText(Localization.btnFlightAssist(snap.language, snap.flightAssist), btnAssist.centerX(), btnAssist.centerY() + 3.5f * d, textPaint)
+
+        // Fuel Purge Decoy/Cooling Pill (#95)
+        val purgeReady = snap.purgeCooldown <= 0f && snap.fuel >= 8f
+        fillPaint.color = if (purgeReady) Color.argb(190, 153, 27, 27) else Color.argb(150, 30, 41, 59)
+        canvas.drawRoundRect(btnPurge, 7f * d, 7f * d, fillPaint)
+        strokePaint.color = if (purgeReady) Color.rgb(249, 115, 22) else Color.rgb(71, 85, 105)
+        canvas.drawRoundRect(btnPurge, 7f * d, 7f * d, strokePaint)
+        textPaint.color = if (purgeReady) Color.WHITE else Color.rgb(148, 163, 184)
+        canvas.drawText(Localization.btnPurge(snap.language), btnPurge.centerX(), btnPurge.centerY() + 3.5f * d, textPaint)
+
+        // Staging Recon Probe Pill (#99)
+        val probeReady = snap.probeCooldown <= 0f
+        fillPaint.color = if (probeReady) Color.argb(190, 14, 116, 144) else Color.argb(150, 30, 41, 59)
+        canvas.drawRoundRect(btnProbe, 7f * d, 7f * d, fillPaint)
+        strokePaint.color = if (probeReady) Color.rgb(34, 211, 238) else Color.rgb(71, 85, 105)
+        canvas.drawRoundRect(btnProbe, 7f * d, 7f * d, strokePaint)
+        textPaint.color = if (probeReady) Color.WHITE else Color.rgb(148, 163, 184)
+        canvas.drawText(Localization.btnProbe(snap.language), btnProbe.centerX(), btnProbe.centerY() + 3.5f * d, textPaint)
         textPaint.textAlign = Paint.Align.LEFT
     }
 
     private fun drawTopRightStats(canvas: Canvas, snap: HudSnapshot) {
         val d = density
         val boxRight = w - 12f * d
-        val boxLeft = boxRight - 242f * d
+        val boxLeft = boxRight - 252f * d
         val boxTop = 49f * d
-        val boxBottom = 152f * d
+        val boxBottom = 186f * d
         val box = RectF(boxLeft, boxTop, boxRight, boxBottom)
         canvas.drawRoundRect(box, 10f * d, 10f * d, bgPanelPaint)
         canvas.drawRoundRect(box, 10f * d, 10f * d, borderPaint)
@@ -418,10 +471,10 @@ class GameHudView(
             boxTop + 58f * d,
             Localization.heatLabel(snap.language),
             snap.heat,
-            100f,
+            150f,
             when {
-                snap.heat > 82f -> Color.rgb(239, 68, 68)
-                snap.heat > 58f -> Color.rgb(249, 115, 22)
+                snap.heat > 100f -> Color.rgb(239, 68, 68)
+                snap.heat > 75f -> Color.rgb(249, 115, 22)
                 else -> Color.rgb(56, 189, 248)
             }
         )
@@ -431,14 +484,33 @@ class GameHudView(
             snap.boosting -> Color.rgb(251, 146, 60)
             else -> Color.WHITE
         }
-        textPaint.textSize = 11f * d
+        textPaint.textSize = 10.8f * d
         textPaint.textAlign = Paint.Align.LEFT
         canvas.drawText(
             "${Localization.speedLabel(snap.language)}: ${snap.speedFormatted}  |  🚀 ${snap.missiles}/${snap.maxMissiles}",
             boxLeft + 10f * d,
-            boxTop + 88f * d,
+            boxTop + 86f * d,
             textPaint
         )
+
+        // Section 2 Orbital Telemetry: Delta-V, Mass, Oberth, Time Dilation, Periapsis/Apoapsis
+        subTextPaint.color = Color.rgb(125, 211, 252)
+        val extraInfo = buildString {
+            append("${Localization.deltaVLabel(snap.language)}: ${snap.deltaVFormatted} | ${snap.massTons.toInt()}t")
+            if (snap.oberthBonusPct > 0) append(" | +${snap.oberthBonusPct}% Ob")
+        }
+        canvas.drawText(extraInfo, boxLeft + 10f * d, boxTop + 104f * d, subTextPaint)
+
+        val orbitLine = buildString {
+            if (snap.periapsisLabel != null) append(snap.periapsisLabel)
+            if (snap.apoapsisLabel != null) append(" · ${snap.apoapsisLabel}")
+            if (snap.timeDilationFactor < 0.99) append(" | τ=${String.format("%.2fx", snap.timeDilationFactor)}")
+            if (snap.signalBlackout) append(" | 📡 ${Localization.blackoutTag(snap.language)}")
+        }
+        if (orbitLine.isNotEmpty()) {
+            subTextPaint.color = if (snap.signalBlackout) Color.rgb(248, 113, 113) else Color.rgb(167, 243, 208)
+            canvas.drawText(orbitLine, boxLeft + 10f * d, boxTop + 121f * d, subTextPaint)
+        }
     }
 
     private fun draw3DRadar(canvas: Canvas, snap: HudSnapshot) {
@@ -580,6 +652,20 @@ class GameHudView(
 
         fillPaint.color = Color.argb(200, 56, 189, 248)
         canvas.drawCircle(stickKnobX, stickKnobY, stickRadius * 0.38f, fillPaint)
+
+        // 6-DoF Vertical Strafe RCS buttons (#59)
+        fun drawRcsStrafe(rect: RectF, label: String, active: Boolean) {
+            fillPaint.color = if (active) Color.argb(210, 14, 116, 144) else Color.argb(170, 15, 23, 42)
+            canvas.drawRoundRect(rect, 7f * d, 7f * d, fillPaint)
+            canvas.drawRoundRect(rect, 7f * d, 7f * d, borderPaint)
+            textPaint.color = Color.WHITE
+            textPaint.textSize = 12f * d
+            textPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText(label, rect.centerX(), rect.centerY() + 4.5f * d, textPaint)
+        }
+        drawRcsStrafe(btnStrafeUp, Localization.btnRcsUp(), engine.strafeY > 0.1f)
+        drawRcsStrafe(btnStrafeDn, Localization.btnRcsDown(), engine.strafeY < -0.1f)
+        textPaint.textAlign = Paint.Align.LEFT
         subTextPaint.textAlign = Paint.Align.LEFT
     }
 
@@ -647,6 +733,19 @@ class GameHudView(
             btnMenu.contains(x, y) -> { callbacks.onMenuClicked(); return }
             btnPwr.contains(x, y) -> { engine.cyclePowerFocus(); return }
             btnAuto.contains(x, y) -> { engine.toggleAutopilot(); return }
+            btnAssist.contains(x, y) -> { engine.toggleFlightAssist(); return }
+            btnPurge.contains(x, y) -> { engine.triggerFuelPurge(); return }
+            btnProbe.contains(x, y) -> { engine.launchStagingProbe(); return }
+            btnStrafeUp.contains(x, y) -> {
+                pointerButtons[pid] = "strafe_up"
+                engine.strafeY = 1f
+                return
+            }
+            btnStrafeDn.contains(x, y) -> {
+                pointerButtons[pid] = "strafe_dn"
+                engine.strafeY = -1f
+                return
+            }
             contextMode != ContextMode.NONE && btnContext.contains(x, y) -> {
                 when (contextMode) {
                     ContextMode.DOCK -> callbacks.onDockClicked()
@@ -735,6 +834,7 @@ class GameHudView(
             "laser" -> engine.fireLaserHeld = false
             "mine" -> engine.mineScanHeld = false
             "boost" -> engine.boostHeld = false
+            "strafe_up", "strafe_dn" -> engine.strafeY = 0f
             else -> Unit
         }
         if (pid == throttlePointerId) throttlePointerId = -1

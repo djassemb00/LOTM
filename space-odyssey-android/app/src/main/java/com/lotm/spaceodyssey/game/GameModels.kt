@@ -1,5 +1,8 @@
 package com.lotm.spaceodyssey.game
 
+import com.lotm.spaceodyssey.engine.AstronomicalUnits
+import com.lotm.spaceodyssey.engine.OrbitPrediction
+import com.lotm.spaceodyssey.engine.OrbitalMechanics
 import com.lotm.spaceodyssey.engine.Quat
 import com.lotm.spaceodyssey.engine.ScreenProjection
 import com.lotm.spaceodyssey.engine.Vec3
@@ -43,91 +46,93 @@ enum class ShipHullType(
     val baseShield: Float,
     val baseCargo: Int,
     val baseFireRate: Float,
-    val missileCap: Int
+    val missileCap: Int,
+    val dryMassTons: Double = 60.0,
+    val inertiaFactor: Float = 1.0f
 ) {
     VANGUARD(
         "vanguard",
         "فانغارد - كشافة", "Vanguard Scout",
         "مقاتلة متوازنة بمحركات رباعية مزدوجة ومحرك فوق ضوئي",
         "Balanced quad-nacelle starfighter with Frame Shift Supercruise",
-        0, 1_450.0, 120f, 90f, 24, 0.17f, 4
+        0, 1_450.0, 120f, 90f, 24, 0.17f, 4, 48.0, 1.0f
     ),
     RACER(
         "racer",
         "كوميت - عداءة فضائية", "Comet Sprint Racer",
         "مركبة سباق خفيفة جداً تمنح تسارعاً فائقاً وسرعة قتال مبكرة",
         "Lightweight racing dart delivering blistering early-game agility",
-        1200, 1_780.0, 95f, 75f, 16, 0.145f, 4
+        1200, 1_780.0, 95f, 75f, 16, 0.145f, 4, 28.0, 0.72f
     ),
     CARGO_TUG(
         "cargo_tug",
         "أطلس - قاطرة شحن", "Atlas Cargo Tug",
         "ناقلة تعدين مدرعة وموفّرة للتجارة المبكرة وحقول الكويكبات",
         "Sturdy utility mining freighter built for early ore runs",
-        1900, 1_180.0, 175f, 125f, 48, 0.20f, 5
+        1900, 1_180.0, 175f, 125f, 48, 0.20f, 5, 115.0, 1.48f
     ),
     DISPATCHER(
         "dispatcher",
         "ديسباتشر - مطاردة", "Dispatcher Interceptor",
         "مركبة رشيقة بمقدمتين حادتين وسرعة مناورة عالية جداً",
         "Twin-pronged high-speed recon dart built for agile dogfights",
-        2800, 1_880.0, 115f, 92f, 20, 0.13f, 5
+        2800, 1_880.0, 115f, 92f, 20, 0.13f, 5, 36.0, 0.80f
     ),
     VALKYRIE(
         "valkyrie",
         "فالكيري - صقر دلتا", "Valkyrie Delta Strike",
         "مقاتلة أجنحة دلتا نارية متخصصة في القتال الجوي السريع",
         "Crimson delta-wing fighter balanced for bounty hunting",
-        3900, 1_760.0, 145f, 120f, 28, 0.125f, 6
+        3900, 1_760.0, 145f, 120f, 28, 0.125f, 6, 44.0, 0.90f
     ),
     TITAN(
         "titan",
         "تايتان - حاملة ثقيلة", "Titan Heavy Hauler",
         "سفينة مدرعة بسعة شحن ضخمة ودروع قوية للتجارة والتعدين",
         "Armored capital freighter with huge cargo hold & heavy shields",
-        4500, 1_120.0, 265f, 190f, 74, 0.21f, 6
+        4500, 1_120.0, 265f, 190f, 74, 0.21f, 6, 185.0, 1.85f
     ),
     COURIER(
         "courier",
         "شبح المسافات - بوب", "Stealth Tactical Courier",
         "مركبة تكتيكية ذهبية مدرعة للمهام الخطرة خلف خطوط القراصنة",
         "Armored stealth courier engineered for hostile deep-space runs",
-        6000, 1_920.0, 185f, 155f, 42, 0.12f, 8
+        6000, 1_920.0, 185f, 155f, 42, 0.12f, 8, 62.0, 0.96f
     ),
     CHALLENGER(
         "challenger",
         "تشالنجر - كورفيت هجومية", "Challenger Corvette",
         "كورفيت قتالية ثقيلة بأجنحة مدججة بمدافع ليزر وصواريخ موجهة",
         "Heavy strike corvette armed for deep-space pirate bounties",
-        7400, 1_650.0, 215f, 170f, 36, 0.13f, 9
+        7400, 1_650.0, 215f, 170f, 36, 0.13f, 9, 96.0, 1.25f
     ),
     PHANTOM(
         "phantom",
         "فانتوم - مقاتلة شبحية", "Phantom Stealth",
         "مقاتلة هجومية فائقة السرعة بأجنحة مائلة ومدافع سريعة",
         "Ultra-fast swept-wing assault fighter with rapid twin cannons",
-        9800, 2_180.0, 180f, 155f, 32, 0.105f, 11
+        9800, 2_180.0, 180f, 155f, 32, 0.105f, 11, 58.0, 0.88f
     ),
     OMEN(
         "omen",
         "أومن - مدمرة ثقيلة", "Omen Gunship",
         "مدمرة هجومية مزدوجة المدافع ذات قوة تدميرية هائلة ضد الزعماء",
         "Twin-barrel plasma gunship built to shred pirate dreadnoughts",
-        12000, 1_980.0, 255f, 200f, 44, 0.095f, 13
+        12000, 1_980.0, 255f, 200f, 44, 0.095f, 13, 128.0, 1.42f
     ),
     SAUCER(
         "saucer",
         "فولكان - صحن نجمي", "Vulcan Flying Wing",
         "طراد عريض بتصميم القرص الحلقي ودرع طاقة استثنائي وحمولة كبيرة",
         "Wide flying-wing saucer dreadnought with massive shield matrix",
-        13800, 2_050.0, 290f, 235f, 68, 0.11f, 12
+        13800, 2_050.0, 290f, 235f, 68, 0.11f, 12, 165.0, 1.62f
     ),
     ZENITH(
         "zenith",
         "زينيث - طراد ألكوبير", "Zenith Warp Cruiser",
         "سفينة استكشاف رائدة بحلقة التواء فضائي وأقوى دروع ومحرك",
         "Flagship Alcubierre warp-ring explorer with top shields & speed",
-        16500, 2_450.0, 260f, 240f, 58, 0.095f, 15
+        16500, 2_450.0, 260f, 240f, 58, 0.095f, 15, 135.0, 1.28f
     )
 }
 
@@ -196,12 +201,15 @@ class Moon(
     var scanned: Boolean = false,
     val hasCryoGeysers: Boolean = false,
     val isShepherdMoon: Boolean = false,
-    val hasVolcanoes: Boolean = false
+    val hasVolcanoes: Boolean = false,
+    val eccentricity: Double = 0.04,
+    val orbitalInclination: Double = 0.0
 ) {
     var pos: Vec3d = Vec3d.ZERO
 
     fun minSafeDistanceMeters(): Double = radiusMeters + (radiusMeters * 0.01).coerceAtLeast(10_000.0)
     fun orbitalScanRangeMeters(): Double = radiusMeters * 1.25 + 25_000.0
+    fun gravitationalMu(): Double = (radiusMeters / 1_737_400.0) * 4.9e12
 }
 
 class CompanionStar(
@@ -243,12 +251,20 @@ class Planet(
     val isTidallyLocked: Boolean = false,
     val hasRadiationBelt: Boolean = false,
     val hasRingGap: Boolean = false,
+    val eccentricity: Double = 0.02,
+    val orbitalInclination: Double = 0.0,
     val moons: MutableList<Moon> = mutableListOf()
 ) {
     var pos: Vec3d = Vec3d.ZERO
 
     fun minSafeDistanceMeters(): Double = radiusMeters + (radiusMeters * 0.004).coerceAtLeast(15_000.0)
     fun orbitalScanRangeMeters(): Double = radiusMeters * 1.18 + 30_000.0
+    fun hasAtmosphere(): Boolean = type == PlanetType.TERRAN || type == PlanetType.GAS_GIANT || type == PlanetType.OCEAN || type == PlanetType.DESERT || type == PlanetType.VOLCANIC
+    fun atmosphereTopMeters(): Double = radiusMeters * (if (type == PlanetType.GAS_GIANT) 1.16 else 1.09) + 60_000.0
+    fun gravitationalMu(): Double = when (type) {
+        PlanetType.GAS_GIANT -> 1.266e17 * (radiusMeters / AstronomicalUnits.JUPITER_RADIUS_METERS)
+        else -> 3.986e14 * (radiusMeters / AstronomicalUnits.EARTH_RADIUS_METERS)
+    }
 }
 
 class ActiveComet(
@@ -366,10 +382,49 @@ class Asteroid(
     val rotAxis: Vec3,
     val rotSpeed: Float,
     var rotAngle: Float = 0f,
-    var hitFlash: Float = 0f
+    var hitFlash: Float = 0f,
+    var vel: Vec3d = Vec3d.ZERO,
+    val isFragment: Boolean = false
 ) {
     val alive: Boolean get() = hp > 0f
 }
+
+class LagrangePoint(
+    val id: String,
+    val label: String,
+    val planetId: String,
+    var pos: Vec3d
+)
+
+class DebrisChunk(
+    val id: String,
+    var pos: Vec3d,
+    var vel: Vec3d,
+    val scaleMeters: Float,
+    val rotAxis: Vec3,
+    val rotSpeed: Float,
+    var rotAngle: Float = 0f,
+    var life: Float = 110f,
+    val colorTint: Vec3 = Vec3(0.75f, 0.72f, 0.76f)
+)
+
+class DeployedProbe(
+    val id: String,
+    var pos: Vec3d,
+    var vel: Vec3d,
+    var orientation: Quat,
+    var life: Float = 38f,
+    var scanDone: Boolean = false
+)
+
+class ShockwaveRing(
+    val origin: Vec3d,
+    var radiusMeters: Double,
+    val speedMps: Double,
+    var life: Float,
+    val maxLife: Float,
+    val color: Vec3
+)
 
 enum class EnemyAiState {
     PATROL, ENGAGE, EVADE
@@ -393,7 +448,9 @@ class EnemyShip(
     var aiState: EnemyAiState = EnemyAiState.PATROL,
     var fireCooldown: Float = 1.2f,
     var hitFlash: Float = 0f,
-    var patrolAngle: Float = 0f
+    var patrolAngle: Float = 0f,
+    var prevVel: Vec3d = Vec3d.ZERO,
+    var accel: Vec3d = Vec3d.ZERO
 ) {
     val alive: Boolean get() = hp > 0f
 }
@@ -503,9 +560,15 @@ class StarSystem(
     val supernovaRadiusMeters: Double = 0.0,
     val cepheidPeriodSec: Float = 0f,
     val cepheidAmplitude: Float = 0f,
-    val hasDysonStructure: Boolean = false
+    val hasDysonStructure: Boolean = false,
+    val lagrangePoints: MutableList<LagrangePoint> = mutableListOf()
 ) {
     val sunPos: Vec3d = Vec3d.ZERO
+    fun starGravitationalMu(): Double = when (starKind) {
+        StarKind.BLACK_HOLE, StarKind.QUASAR -> 1.327e20 * 120.0
+        StarKind.RED_SUPERGIANT -> 1.327e20 * 14.0
+        else -> 1.327e20 * (sunRadiusMeters / AstronomicalUnits.SUN_RADIUS_METERS).coerceAtLeast(0.4)
+    }
 }
 
 class PlayerState {
@@ -558,6 +621,31 @@ class PlayerState {
     var radiationAlert: Boolean = false
     var magnetarJamTimer: Float = 0f
 
+    // Section 2: Newtonian Physics, 6-DoF Angular Momentum & Orbital Telemetry
+    var angularVel: Vec3 = Vec3.ZERO
+    var currentGravityAccel: Vec3d = Vec3d.ZERO
+    var gForceStrain: Float = 0f
+    var timeDilationFactor: Double = 1.0
+    var oberthBonusPct: Int = 0
+    var aerobrakingActive: Boolean = false
+    var signalBlackout: Boolean = false
+    var ringDustDrag: Boolean = false
+    var coldBatteryPenalty: Boolean = false
+    var tidalStressAlert: Boolean = false
+    var rocheLimitAlert: Boolean = false
+    var fuelPurgeCooldown: Float = 0f
+    var probeCooldown: Float = 0f
+    var solarPanelsBroken: Boolean = false
+    var orbitPrediction: OrbitPrediction? = null
+
+    fun cargoMassTons(): Double = usedCargo() * 2.5
+    fun totalMassTons(): Double = hullType.dryMassTons + cargoMassTons()
+    fun massAccelFactor(): Double = (hullType.dryMassTons / totalMassTons().coerceAtLeast(1.0)).coerceIn(0.42, 1.0)
+    fun remainingDeltaVMps(): Double {
+        val ispBase = 16_000.0 + (upgrades[UpgradeType.ENGINE]!! - 1) * 4_500.0
+        return OrbitalMechanics.computeDeltaVMps(ispBase, hullType.dryMassTons, cargoMassTons(), (fuel / maxFuel).toDouble())
+    }
+
     fun maxHull(): Float = hullType.baseHull + (upgrades[UpgradeType.HULL]!! - 1) * 45f
     fun maxShield(): Float = hullType.baseShield + (upgrades[UpgradeType.SHIELD]!! - 1) * 35f
 
@@ -567,7 +655,8 @@ class PlayerState {
             PowerFocus.BALANCED -> 1.0
             else -> 0.88
         }
-        return (hullType.baseMaxSpeed + (upgrades[UpgradeType.ENGINE]!! - 1) * 320.0) * focusMult
+        val coldMult = if (coldBatteryPenalty) 0.86 else 1.0
+        return (hullType.baseMaxSpeed + (upgrades[UpgradeType.ENGINE]!! - 1) * 320.0) * focusMult * massAccelFactor() * coldMult
     }
 
     fun maxSupercruiseC(): Double {
@@ -673,5 +762,18 @@ data class HudSnapshot(
     val lockedTargetLabel: String?,
     val cameraMode: CameraMode,
     val gyroEnabled: Boolean,
-    val flightAssist: Boolean
+    val flightAssist: Boolean,
+    val deltaVFormatted: String = "0 m/s",
+    val massTons: Double = 48.0,
+    val timeDilationFactor: Double = 1.0,
+    val oberthBonusPct: Int = 0,
+    val gravityG: Float = 0f,
+    val periapsisLabel: String? = null,
+    val apoapsisLabel: String? = null,
+    val leadProj: ScreenProjection? = null,
+    val signalBlackout: Boolean = false,
+    val aerobrakingActive: Boolean = false,
+    val purgeCooldown: Float = 0f,
+    val probeCooldown: Float = 0f,
+    val solarPanelsBroken: Boolean = false
 )

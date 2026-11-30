@@ -5,6 +5,7 @@ import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.ln
 import kotlin.math.roundToLong
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -520,3 +521,206 @@ object Noise3D {
         return if (norm > 0f) total / norm else 0f
     }
 }
+
+data class OrbitPrediction(
+    val eccentricity: Double,
+    val periapsisPos: Vec3d?,
+    val apoapsisPos: Vec3d?,
+    val periapsisDistMeters: Double,
+    val apoapsisDistMeters: Double,
+    val isBound: Boolean,
+    val trajectoryPoints: List<Vec3d>
+)
+
+object OrbitalMechanics {
+
+    /**
+     * Computes 3D position on an inclined Keplerian ellipse around the focus (0,0,0).
+     */
+    fun computeKeplerPosition(
+        semiMajorAxisMeters: Double,
+        eccentricity: Double,
+        inclinationRad: Double,
+        trueAnomalyRad: Double
+    ): Vec3d {
+        val e = eccentricity.coerceIn(0.0, 0.92)
+        val r = semiMajorAxisMeters * (1.0 - e * e) / (1.0 + e * cos(trueAnomalyRad)).coerceAtLeast(0.05)
+        val x = cos(trueAnomalyRad) * r
+        val zFlat = sin(trueAnomalyRad) * r
+        val y = sin(inclinationRad) * zFlat
+        val z = cos(inclinationRad) * zFlat
+        return Vec3d(x, y, z)
+    }
+
+    /**
+     * Calculates the 5 classical Lagrange equilibrium points (L1..L5) for a star-planet pair.
+     */
+    fun computeLagrangePoints(sunPos: Vec3d, planetPos: Vec3d, planetRadiusMeters: Double): List<Pair<String, Vec3d>> {
+        val rel = planetPos - sunPos
+        val r = rel.length().coerceAtLeast(1_000.0)
+        val radial = rel / r
+        val tangent = Vec3d(-radial.z, 0.0, radial.x).normalized()
+        // Approximate Hill radius offset (~2% of orbital radius or at least 6x planet radius)
+        val hill = (r * 0.018).coerceAtLeast(planetRadiusMeters * 6.5)
+        val l1 = planetPos - radial * hill
+        val l2 = planetPos + radial * hill
+        val l3 = sunPos - radial * r
+        val l4 = sunPos + (radial * 0.5 + tangent * 0.8660254) * r
+        val l5 = sunPos + (radial * 0.5 - tangent * 0.8660254) * r
+        return listOf("L1" to l1, "L2" to l2, "L3" to l3, "L4" to l4, "L5" to l5)
+    }
+
+    fun rocheLimitMeters(primaryRadiusMeters: Double, densityFactor: Double = 1.0): Double =
+        2.44 * primaryRadiusMeters * densityFactor
+
+    /**
+     * Gravitational time-dilation factor sqrt(1 - r_s / r) clamped safely to [0.18, 1.0].
+     */
+    fun computeGravityTimeDilation(distanceMeters: Double, eventHorizonMeters: Double): Double {
+        if (eventHorizonMeters <= 0.0 || distanceMeters <= 0.0) return 1.0
+        val ratio = (eventHorizonMeters / distanceMeters).coerceIn(0.0, 0.96)
+        return sqrt((1.0 - ratio).coerceAtLeast(0.0324))
+    }
+
+    /**
+     * Predicts ship's instantaneous Keplerian orbit, Periapsis, Apoapsis, and 3D trajectory arc.
+     */
+    fun computeOrbitTrajectory(
+        shipPos: Vec3d,
+        shipVel: Vec3d,
+        bodyPos: Vec3d,
+        mu: Double,
+        segments: Int = 24
+    ): OrbitPrediction {
+        val rVec = shipPos - bodyPos
+        val r = rVec.length().coerceAtLeast(1.0)
+        val vSq = shipVel.lengthSq()
+        val safeMu = mu.coerceAtLeast(1.0)
+        val hVec = rVec.cross(shipVel)
+        val h = hVec.length()
+
+        // Eccentricity vector: e = ((v^2 - mu/r)*r - (r.v)*v) / mu
+        val rDotV = rVec.dot(shipVel)
+        val eVec = (rVec * (vSq - safeMu / r) - shipVel * rDotV) / safeMu
+        val e = eVec.length().coerceIn(0.0, 2.5)
+
+        val energy = 0.5 * vSq - safeMu / r
+        val isBound = energy < -1e-6 && e < 0.99
+        val semiMajor = if (abs(energy) > 1e-9) -safeMu / (2.0 * energy) else r * 2.0
+
+        val periDist = if (isBound) (semiMajor * (1.0 - e)).coerceAtLeast(1.0) else (h * h / safeMu) / (1.0 + e)
+        val apoDist = if (isBound) (semiMajor * (1.0 + e)).coerceAtLeast(periDist) else Double.POSITIVE_INFINITY
+
+        val eDir = if (e > 1e-4) (eVec / e).normalized() else rVec.normalized()
+        val normal = if (h > 1e-3) (hVec / h).normalized() else Vec3d.UP
+        val qDir = normal.cross(eDir).normalized()
+
+        val periPos = bodyPos + eDir * periDist
+        val apoPos = if (isBound && apoDist.isFinite()) bodyPos - eDir * apoDist else null
+
+        // Generate 3D points forward along predicted Keplerian arc
+        val pts = ArrayList<Vec3d>(segments + 1)
+        val pSemiLatus = (h * h / safeMu).coerceAtLeast(r * 0.25)
+        val curCos = rVec.normalized().dot(eDir).coerceIn(-1.0, 1.0)
+        val curSin = rVec.normalized().dot(qDir)
+        val nu0 = kotlin.math.atan2(curSin, curCos)
+        val span = if (isBound) PI * 1.45 else PI * 0.65
+        for (i in 0..segments) {
+            val nu = nu0 + span * (i.toDouble() / segments)
+            val denom = 1.0 + e * cos(nu)
+            if (denom <= 0.08) break
+            val rad = (pSemiLatus / denom).coerceIn(10.0, r * 25.0)
+            pts.add(bodyPos + eDir * (cos(nu) * rad) + qDir * (sin(nu) * rad))
+        }
+
+        return OrbitPrediction(
+            eccentricity = e,
+            periapsisPos = periPos,
+            apoapsisPos = apoPos,
+            periapsisDistMeters = periDist,
+            apoapsisDistMeters = apoDist,
+            isBound = isBound,
+            trajectoryPoints = pts
+        )
+    }
+
+    /**
+     * Computes ideal Hohmann transfer phase angle in degrees between two circular coplanar orbits.
+     */
+    fun hohmannTransferPhaseDeg(r1Meters: Double, r2Meters: Double): Double {
+        if (r1Meters <= 0.0 || r2Meters <= 0.0) return 0.0
+        val ratio = (r1Meters + r2Meters) / (2.0 * r2Meters)
+        val tofHalfRatio = sqrt(ratio * ratio * ratio)
+        val angleRad = PI * (1.0 - tofHalfRatio)
+        var deg = Math.toDegrees(angleRad) % 360.0
+        if (deg < -180.0) deg += 360.0
+        if (deg > 180.0) deg -= 360.0
+        return deg
+    }
+
+    /**
+     * Second-order ballistic intercept lead calculator using target velocity AND acceleration.
+     */
+    fun computeLeadTargetPos(
+        shooterPos: Vec3d,
+        shooterVel: Vec3d,
+        projectileSpeed: Double,
+        targetPos: Vec3d,
+        targetVel: Vec3d,
+        targetAccel: Vec3d = Vec3d.ZERO
+    ): Vec3d {
+        val relPos = targetPos - shooterPos
+        val dist = relPos.length()
+        val spd = projectileSpeed.coerceAtLeast(100.0)
+        var t = (dist / spd).coerceIn(0.0, 4.5)
+        val relVel = targetVel - shooterVel
+        // 2 iterations of quadratic refinement
+        repeat(2) {
+            val pred = targetPos + relVel * t + targetAccel * (0.5 * t * t)
+            t = (pred.distanceTo(shooterPos) / spd).coerceIn(0.0, 4.5)
+        }
+        return targetPos + relVel * t + targetAccel * (0.5 * t * t)
+    }
+
+    /**
+     * Proportional Navigation (PN) lateral acceleration for homing missiles,
+     * capped at realistic missile G-turn limit so sharp maneuvers can evade it.
+     */
+    fun computeProportionalNavigationAccel(
+        missilePos: Vec3d,
+        missileVel: Vec3d,
+        targetPos: Vec3d,
+        targetVel: Vec3d,
+        navGain: Double = 3.8,
+        maxLateralAccelMps2: Double = 2_400.0
+    ): Vec3d {
+        val r = targetPos - missilePos
+        val rSq = r.lengthSq().coerceAtLeast(1.0)
+        val vRel = targetVel - missileVel
+        val omegaLos = r.cross(vRel) / rSq
+        val vClose = -vRel.dot(r.normalized()).coerceAtLeast(100.0)
+        val rawAccel = omegaLos.cross(missileVel.normalized()) * (navGain * vClose)
+        val mag = rawAccel.length()
+        return if (mag > maxLateralAccelMps2 && mag > 1e-6) {
+            rawAccel * (maxLateralAccelMps2 / mag)
+        } else {
+            rawAccel
+        }
+    }
+
+    /**
+     * Tsiolkovsky rocket equation remaining Delta-V in m/s.
+     */
+    fun computeDeltaVMps(
+        effectiveExhaustVelMps: Double,
+        dryMassTons: Double,
+        cargoMassTons: Double,
+        fuelFraction: Double,
+        maxFuelTons: Double = 28.0
+    ): Double {
+        val mDry = (dryMassTons + cargoMassTons).coerceAtLeast(1.0)
+        val mWet = mDry + maxFuelTons * fuelFraction.coerceIn(0.0, 1.0)
+        return effectiveExhaustVelMps * ln((mWet / mDry).coerceAtLeast(1.0))
+    }
+}
+

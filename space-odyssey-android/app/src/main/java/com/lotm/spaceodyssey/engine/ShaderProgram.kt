@@ -117,6 +117,7 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
 
             uniform float uTime;
             uniform float uWarpFactor;
+            uniform float uRelativisticBeta;
             uniform vec3 uNebulaA;
             uniform vec3 uNebulaB;
             uniform vec3 uSunDir;
@@ -180,7 +181,17 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
             }
 
             void main() {
-                vec3 dir = normalize(vDir);
+                vec3 rawDir = normalize(vDir);
+                vec3 fwd = normalize(uShipForward);
+                float beta = clamp(uRelativisticBeta, 0.0, 0.72);
+                float cosTheta = dot(rawDir, fwd);
+
+                // Relativistic Aberration (#69): Apparent star compression toward forward flight vector
+                vec3 perp = rawDir - cosTheta * fwd;
+                float denom = max(1.0 + beta * cosTheta, 0.25);
+                float gammaInv = sqrt(max(1.0 - beta * beta, 0.05));
+                vec3 dir = normalize(((cosTheta + beta) * fwd + perp * gammaInv) / denom);
+
                 vec3 bg = vec3(0.007, 0.010, 0.026);
 
                 // Galactic plane dust lane + Milky Way core glow
@@ -217,8 +228,16 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                 vec3 s3 = starLayer(dir - vec3(0.71), 195.0, 0.978);
                 vec3 starCol = s1 * 1.45 + s2 * 0.95 + s3 * 0.65;
 
+                // Relativistic Optical Doppler Shift (#70): Blueshift ahead, Redshift behind
+                vec3 dopplerTint = mix(
+                    vec3(1.18, 0.76, 0.64),
+                    vec3(0.76, 0.90, 1.25),
+                    clamp(cosTheta * 0.5 + 0.5, 0.0, 1.0)
+                );
+                starCol = mix(starCol, starCol * dopplerTint, beta * 1.15);
+
                 // Supercruise / Hyperdrive radial tunnel glow
-                float fwdAlign = abs(dot(dir, normalize(uShipForward)));
+                float fwdAlign = abs(dot(rawDir, fwd));
                 float tunnelRing = smoothstep(0.92, 0.30, fwdAlign);
                 bg += mix(uNebulaB, vec3(0.35, 0.92, 1.0), 0.55) * (uWarpFactor * (0.14 + tunnelRing * 0.25));
                 fragColor = vec4(bg + starCol, 1.0);

@@ -4,6 +4,7 @@ import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.Mat4
 import com.lotm.spaceodyssey.engine.MeshFactory
 import com.lotm.spaceodyssey.engine.Noise3D
+import com.lotm.spaceodyssey.engine.OrbitalMechanics
 import com.lotm.spaceodyssey.engine.Quat
 import com.lotm.spaceodyssey.engine.Vec3
 import com.lotm.spaceodyssey.engine.Vec3d
@@ -112,5 +113,46 @@ class Math3DTest {
             val v = Noise3D.fbm(i * 0.3f, i * 0.7f, i * 1.1f, 42)
             assertTrue(v in 0f..1f)
         }
+    }
+
+    @Test
+    fun testSection2OrbitalMechanicsEquations() {
+        // Kepler ellipse periapsis vs apoapsis radius
+        val pPeri = OrbitalMechanics.computeKeplerPosition(1000.0, 0.5, 0.0, 0.0)
+        val pApo = OrbitalMechanics.computeKeplerPosition(1000.0, 0.5, 0.0, PI)
+        assertTrue(pPeri.length() < pApo.length())
+        assertEquals(500.0, pPeri.length(), 1.0)
+        assertEquals(1500.0, pApo.length(), 1.0)
+
+        // Lagrange L1..L5 points
+        val lag = OrbitalMechanics.computeLagrangePoints(Vec3d.ZERO, Vec3d(1e11, 0.0, 0.0), 6.37e6)
+        assertEquals(5, lag.size)
+        assertTrue(lag[0].second.x < 1e11) // L1 closer to sun
+        assertTrue(lag[1].second.x > 1e11) // L2 farther from sun
+
+        // Orbit trajectory prediction (bound circular Earth orbit at 8000 km)
+        val muEarth = 3.986e14
+        val orbR = 8_000_000.0
+        val vCirc = kotlin.math.sqrt(muEarth / orbR)
+        val pred = OrbitalMechanics.computeOrbitTrajectory(Vec3d(orbR, 0.0, 0.0), Vec3d(0.0, 0.0, vCirc), Vec3d.ZERO, muEarth)
+        assertTrue(pred.isBound)
+        assertTrue(pred.eccentricity < 0.05)
+        assertTrue(pred.trajectoryPoints.size >= 15)
+
+        // Hohmann transfer angle Earth -> Mars
+        val phase = OrbitalMechanics.hohmannTransferPhaseDeg(1.0, 1.524)
+        assertTrue(phase in 35.0..55.0)
+
+        // Roche limit, Time Dilation, PN missile & Tsiolkovsky Delta-V
+        assertTrue(OrbitalMechanics.rocheLimitMeters(6.37e6) > 15_000_000.0)
+        assertTrue(OrbitalMechanics.computeGravityTimeDilation(2e9, 1e9) < 0.75)
+        val pn = OrbitalMechanics.computeProportionalNavigationAccel(
+            Vec3d.ZERO, Vec3d(0.0, 0.0, -5000.0),
+            Vec3d(1000.0, 0.0, -4000.0), Vec3d(200.0, 0.0, 0.0)
+        )
+        assertTrue(pn.length() > 1.0)
+        val dvEmpty = OrbitalMechanics.computeDeltaVMps(20_000.0, 50.0, 0.0, 1.0)
+        val dvLoaded = OrbitalMechanics.computeDeltaVMps(20_000.0, 50.0, 40.0, 1.0)
+        assertTrue("Cargo payload mass must reduce Delta-V", dvEmpty > dvLoaded)
     }
 }
