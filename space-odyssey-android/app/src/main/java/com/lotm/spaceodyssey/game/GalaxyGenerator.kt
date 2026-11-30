@@ -243,12 +243,13 @@ object ProceduralGalaxy {
         )
 
         // Return Warp Gate to Solis Prime near station
+        val returnSeed = storySystems.firstOrNull()?.seed ?: 1001L
         val gate = WarpGate(
             id = "gate_${summary.seed}",
             nameAr = "بوابة العودة -> سوليس برايم",
             nameEn = "Gate -> Solis Prime",
             pos = stationPos + Vec3d(-22_000.0, 2_500.0, -32_000.0),
-            targetSystemSeed = storySystems[0].seed,
+            targetSystemSeed = returnSeed,
             targetSystemIndex = 0,
             glowColor = Vec3(0.3f, 0.85f, 1.0f)
         )

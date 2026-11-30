@@ -54,9 +54,10 @@ class GalaxyAndGameTest {
         assertTrue("Orion Spur should contain procedural stars", solarNeighborhood.isNotEmpty())
 
         // Deterministic generation of full real-scale StarSystem from StarSummary
+        val story = GalaxyGenerator.generateGalaxy()
         val target = coreStars.first()
-        val generatedA = ProceduralGalaxy.buildSystemFromSummary(target, emptyList())
-        val generatedB = ProceduralGalaxy.buildSystemFromSummary(target, emptyList())
+        val generatedA = ProceduralGalaxy.buildSystemFromSummary(target, story)
+        val generatedB = ProceduralGalaxy.buildSystemFromSummary(target, story)
         assertEquals(generatedA.seed, generatedB.seed)
         assertEquals(generatedA.planets.size, generatedB.planets.size)
         assertTrue(generatedA.sunRadiusMeters >= 150_000_000.0)

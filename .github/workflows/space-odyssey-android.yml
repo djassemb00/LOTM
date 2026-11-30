@@ -48,10 +48,22 @@ jobs:
 
       - name: Run Unit Tests
         run: |
+          python3 scripts/verify_project.py
           set -o pipefail
           if ! gradle testDebugUnitTest --no-daemon --console=plain --stacktrace 2>&1 | tee /tmp/test.log; then
-            ERR=$(grep -E "^(e: |> Task |FAILURE:|org\.junit|java\.lang|Exception|Error)" /tmp/test.log | tail -n 30 | tr '\n' ' ')
-            echo "::error::UnitTest failed: $ERR"
+            XML_ERR=$(python3 -c '
+import glob, xml.etree.ElementTree as ET
+msgs = []
+for f in glob.glob("app/build/test-results/testDebugUnitTest/*.xml"):
+    for tc in ET.parse(f).getroot().findall(".//testcase"):
+        for tag in ("failure", "error"):
+            el = tc.find(tag)
+            if el is not None:
+                msgs.append(f"{tc.attrib.get(\"classname\")}.{tc.attrib.get(\"name\")}: {el.attrib.get(\"message\",\"\")} | {(el.text or \"\")[:300]}")
+print(" || ".join(msgs))
+')
+            ERR=$(grep -E "^(e: |> Task |FAILURE:|org\.junit|java\.lang|Exception|Error)" /tmp/test.log | tail -n 20 | tr '\n' ' ')
+            echo "::error::UnitTest failed: $XML_ERR :: $ERR"
             exit 1
           fi
 
