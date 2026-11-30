@@ -1651,8 +1651,7 @@ class SpaceRenderer(
             val padY = PlanetaryTerrain.sampleHeight(surface.planetSeed, surface.planetType, 0f, 0f)
             Mat4.composeTRS(Vec3(0f, padY, 0f) - smoothSurfaceCamPos, Quat.IDENTITY, Vec3.ONE, modelMat)
             s.setMat4("uModel", modelMat)
-            s.setFloat("uSpecular", 0.55f)
-            landingPadMesh?.draw()
+            drawLitObject(s, null, landingPadMesh, 0.55f)
 
             stationModels[1]?.let { dome ->
                 Mat4.composeTRS(Vec3(-70f, padY + 4f, -72f) - smoothSurfaceCamPos, Quat.IDENTITY, Vec3(8f, 8f, 8f), modelMat)
@@ -1665,10 +1664,10 @@ class SpaceRenderer(
             Mat4.composeTRS(windPos - Vec3(0f, 9f, 0f), Quat.IDENTITY, Vec3(1.2f, 18f, 1.2f), modelMat)
             s.setMat4("uModel", modelMat)
             s.setVec3("uTintColor", Vec3(0.88f, 0.92f, 0.96f))
-            unitBoxMesh?.draw()
+            drawLitObject(s, null, unitBoxMesh, 0.45f)
             Mat4.composeTRS(windPos + Vec3(0f, 9f, 1.5f), Quat.fromAxisAngle(Vec3.FORWARD, engine.totalTime * 2.4f), Vec3(15f, 1.1f, 0.5f), modelMat)
             s.setMat4("uModel", modelMat)
-            unitBoxMesh?.draw()
+            drawLitObject(s, null, unitBoxMesh, 0.45f)
             s.setVec3("uTintColor", Vec3.ONE)
 
             for (rocket in surface.rockets) {
@@ -1751,9 +1750,9 @@ class SpaceRenderer(
                 val shipRel = player.surfaceShipPos - smoothSurfaceCamPos
                 Mat4.composeTRS(shipRel, player.surfaceShipOrient, Vec3(2.6f, 2.6f, 2.6f), modelMat)
                 s.setMat4("uModel", modelMat)
-                s.setVec3("uTintColor", player.hullType.accentColor)
-                val (mShip, fShip) = selectPlayerModel(player.hullType)
-                drawLitObject(s, mShip, fShip, 0.8f)
+                s.setVec3("uTintColor", Vec3.ONE)
+                val shipPair = selectPlayerModel(player.hullType)
+                drawLitObject(s, shipPair.first, shipPair.second, 0.8f)
             }
 
             // 7. Surface Rover (#110)
@@ -1761,7 +1760,7 @@ class SpaceRenderer(
                 Mat4.composeTRS(player.roverPos - smoothSurfaceCamPos, player.roverOrient, Vec3(1.6f, 1.6f, 1.6f), modelMat)
                 s.setMat4("uModel", modelMat)
                 s.setVec3("uTintColor", Vec3.ONE)
-                roverMesh?.draw()
+                drawLitObject(s, null, roverMesh, 0.55f)
             }
 
             // 8. EVA Astronaut (#135)
@@ -1769,7 +1768,7 @@ class SpaceRenderer(
                 Mat4.composeTRS(player.evaPos - smoothSurfaceCamPos, player.evaOrient, Vec3(1.4f, 1.4f, 1.4f), modelMat)
                 s.setMat4("uModel", modelMat)
                 s.setVec3("uTintColor", Vec3.ONE)
-                evaMesh?.draw()
+                drawLitObject(s, null, evaMesh, 0.55f)
             }
         }
 
@@ -1834,6 +1833,21 @@ class SpaceRenderer(
             GLES30.glDisable(GLES30.GL_BLEND)
             GLES30.glDepthMask(true)
         }
+    }
+
+    private fun selectPlayerModel(hull: ShipHullType): Pair<ModelGpuMesh?, GpuMesh?> = when (hull) {
+        ShipHullType.VANGUARD -> vanguardModel to vanguardMesh
+        ShipHullType.RACER -> (racerModel ?: vanguardModel) to vanguardMesh
+        ShipHullType.CARGO_TUG -> (cargoTugModel ?: titanModel) to titanMesh
+        ShipHullType.DISPATCHER -> (dispatcherModel ?: phantomModel) to phantomMesh
+        ShipHullType.VALKYRIE -> (valkyrieModel ?: vanguardModel) to vanguardMesh
+        ShipHullType.TITAN -> titanModel to titanMesh
+        ShipHullType.COURIER -> (courierModel ?: titanModel) to titanMesh
+        ShipHullType.CHALLENGER -> (challengerModel ?: vanguardModel) to vanguardMesh
+        ShipHullType.PHANTOM -> phantomModel to phantomMesh
+        ShipHullType.OMEN -> (omenModel ?: phantomModel) to phantomMesh
+        ShipHullType.SAUCER -> (saucerModel ?: titanModel) to titanMesh
+        ShipHullType.ZENITH -> (zenithModel ?: titanModel) to titanMesh
     }
 
     private fun drawLitObject(

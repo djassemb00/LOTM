@@ -464,7 +464,7 @@ class GameEngine(
             }
 
             if (player.flightDomain != FlightDomain.SPACE && activeSurface != null) {
-                updatePlanetarySurface(dt, sys, activeSurface!!)
+                SurfaceSimulation.updateSurface(this, dt, sys, activeSurface!!)
                 particles.update(dt)
                 return
             }
@@ -2090,7 +2090,7 @@ class GameEngine(
         if (player.hull >= player.maxHull() && !player.solarPanelsBroken) return false
         player.hull = (player.hull + 28f).coerceAtMost(player.maxHull())
         player.solarPanelsBroken = false
-        particles.emitBurst(player.surfaceShipPos, Vec3(0.35f, 0.88f, 1.0f), 14, 18f)
+        particles.emitSparks(player.surfaceShipPos, 0.35f, 0.88f, 1.0f, 14)
         soundEngine?.playScanComplete()
         showBanner(Localization.text(language, "تم لحام وإصلاح هيكل السفينة يدوياً!", "Manual EVA Hull Weld Repair Complete!"), 2.8f)
         return true
@@ -2188,12 +2188,12 @@ class GameEngine(
                 showBanner(Localization.text(language, "تم إنقاذ طاقم الكبسولة: +${poi.rewardCredits} CR!", "Escape Pod Crew Rescued: +${poi.rewardCredits} CR!"), 3.2f)
             }
             else -> {
-                player.asteroidsMinedCount += 1
+                advanceMission(MissionType.MINE_ORE, 1)
                 gainXp(120)
                 showBanner(Localization.text(language, "استخراج ناجح: +${poi.rewardCredits} CR!", "Surface Harvest Complete: +${poi.rewardCredits} CR!"), 2.8f)
             }
         }
-        particles.emitBurst(poi.pos + Vec3(0f, 3f, 0f), Vec3(0.35f, 0.96f, 0.85f), 16, 22f)
+        particles.emitSparks(poi.pos + Vec3(0f, 3f, 0f), 0.35f, 0.96f, 0.85f, 16)
         soundEngine?.playScanComplete()
         return true
     }
@@ -2618,7 +2618,7 @@ class GameEngine(
                             "${dist.toInt()} m",
                             proj,
                             blipCol,
-                            hpFrac = if (poi.type == SurfacePoiType.PIRATE_OUTPOST) (poi.hp / poi.maxHp).coerceIn(0f, 1f) else -1f
+                            hpFraction = if (poi.type == SurfacePoiType.PIRATE_OUTPOST) (poi.hp / poi.maxHp).coerceIn(0f, 1f) else -1f
                         )
                     )
                 }

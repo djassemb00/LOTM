@@ -83,7 +83,7 @@ object SurfaceSimulation {
         player.orientation = Quat.fromAxisAngle(Vec3.UP, 0.01f)
         engine.activeSurface = null
 
-        engine.soundEngine?.playHyperjump()
+        engine.soundEngine?.playWarp()
         engine.showSurfaceBanner(
             Localization.text(engine.language, "تم الخروج إلى المدار بنجاح!", "Orbital Escape Achieved!"),
             3.0f
@@ -181,25 +181,18 @@ object SurfaceSimulation {
 
         // Ambient precipitation / dust particles (#125, #127)
         if (surface.hasAtmosphere || surface.dustStormActive) {
-            val wind = if (surface.dustStormActive) Vec3(22f, -3f, 9f) else Vec3(3f, -12f, 2f)
-            repeat(if (surface.dustStormActive) 3 else 1) {
+            repeat(if (surface.dustStormActive) 2 else 1) {
                 val pOff = Vec3(
-                    (Random.nextFloat() - 0.5f) * 65f,
-                    Random.nextFloat() * 26f - 4f,
-                    (Random.nextFloat() - 0.5f) * 65f
+                    (Random.nextFloat() - 0.5f) * 55f,
+                    Random.nextFloat() * 20f - 2f,
+                    (Random.nextFloat() - 0.5f) * 55f
                 )
                 val pCol = when {
                     surface.dustStormActive -> Vec3(0.86f, 0.60f, 0.36f)
                     surface.planetType == PlanetType.ICE -> Vec3(0.92f, 0.96f, 1.0f)
                     else -> Vec3(0.55f, 0.80f, 1.0f)
                 }
-                engine.particles.emit(
-                    actPos + pOff,
-                    wind,
-                    pCol,
-                    life = 0.65f,
-                    size = if (surface.dustStormActive) 1.6f else 0.7f
-                )
+                engine.particles.emitSparks(actPos + pOff, pCol.x, pCol.y, pCol.z, 1)
             }
         }
     }
@@ -270,8 +263,8 @@ object SurfaceSimulation {
                     val toPoi = poi.pos - player.surfaceShipPos
                     val d = toPoi.length()
                     if (d < 680f && toPoi.normalized().dot(rayDir) > 0.88f) {
-                        poi.hp -= (45f + (player.upgrades[UpgradeType.LASER] ?: 1) * 14f) * dt
-                        engine.particles.emitBurst(poi.pos, Vec3(1.0f, 0.45f, 0.12f), 3, 25f)
+                        poi.hp -= (45f + (player.upgrades[UpgradeType.WEAPON] ?: 1) * 14f) * dt
+                        engine.particles.emitSparks(poi.pos, 1.0f, 0.45f, 0.12f, 3)
                         if (poi.hp <= 0f) {
                             poi.completed = true
                             player.credits += poi.rewardCredits
@@ -388,7 +381,7 @@ object SurfaceSimulation {
             player.flightDomain = FlightDomain.ATMOSPHERIC_FLIGHT
             player.surfaceShipPos = player.surfaceShipPos + Vec3(0f, 6.5f, 0f)
             player.surfaceShipVel = Vec3(0f, 34f, 0f)
-            engine.soundEngine?.playThrusterPulse()
+            engine.soundEngine?.playSupercruise()
             engine.showSurfaceBanner(Localization.text(engine.language, "إقلاع نحو السماء!", "Liftoff!"), 2.2f)
         }
     }
@@ -413,7 +406,7 @@ object SurfaceSimulation {
             if (engine.boostHeld || engine.strafeY > 0.25f) {
                 // Low-Gravity Thruster Jump (#112)
                 vy = 16f / sqrt(surface.gravityG.coerceAtLeast(0.25f))
-                engine.soundEngine?.playThrusterPulse()
+                engine.soundEngine?.playClick()
             } else {
                 vy = 0f
             }
@@ -469,7 +462,7 @@ object SurfaceSimulation {
         if (engine.strafeY > 0.15f || engine.boostHeld) {
             // EVA Jetpack thrust (#135)
             vy += 19f * dt
-            engine.particles.emit(player.evaPos + Vec3(0f, 0.9f, 0f), Vec3(0f, -4f, 0f), Vec3(0.45f, 0.92f, 1.0f), 0.35f, 0.8f)
+            engine.particles.emitRcsJet(player.evaPos + Vec3(0f, 0.9f, 0f), Vec3(0f, -1f, 0f), 1)
         } else if (player.evaPos.y > floorY + 0.15f) {
             vy -= 9.81f * surface.gravityG * dt
         } else {

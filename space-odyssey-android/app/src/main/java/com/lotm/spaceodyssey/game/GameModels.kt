@@ -270,7 +270,7 @@ class Planet(
         PlanetType.TERRAN -> 1.0f
         PlanetType.OCEAN -> 1.18f
         PlanetType.VOLCANIC -> 1.45f
-        PlanetType.ANCIENT_RUINS -> 0.92f
+        PlanetType.RUINS -> 0.92f
         PlanetType.CARBON_DIAMOND -> 2.35f
         PlanetType.ROGUE -> 1.65f
         PlanetType.SHATTERED -> 0.72f

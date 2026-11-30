@@ -46,7 +46,7 @@ object PlanetaryTerrain {
             PlanetType.DESERT -> nLow * 135f + sin(x * 0.032f + nDetail * 3f) * 8f + 16f
             PlanetType.VOLCANIC -> nLow * 220f + abs(nDetail) * 75f + 18f
             PlanetType.ICE -> nLow * 150f + abs(nDetail) * 48f + 8f
-            PlanetType.ANCIENT_RUINS -> nLow * 120f + nDetail * 25f + 14f
+            PlanetType.RUINS -> nLow * 120f + nDetail * 25f + 14f
             PlanetType.CARBON_DIAMOND -> nLow * 260f + abs(nDetail) * 90f + 22f
             PlanetType.ROGUE -> nLow * 145f + nDetail * 40f + 10f
             PlanetType.SHATTERED -> nLow * 285f + nDetail * 65f + 15f
@@ -114,7 +114,7 @@ object PlanetaryTerrain {
             PlanetType.DESERT -> Triple(Vec3(0.68f, 0.42f, 0.22f), Vec3(0.82f, 0.58f, 0.32f), Vec3(0.92f, 0.74f, 0.50f))
             PlanetType.VOLCANIC -> Triple(Vec3(0.24f, 0.12f, 0.10f), Vec3(0.14f, 0.12f, 0.14f), Vec3(0.46f, 0.22f, 0.18f))
             PlanetType.ICE -> Triple(Vec3(0.45f, 0.72f, 0.88f), Vec3(0.70f, 0.88f, 0.96f), Vec3(0.94f, 0.98f, 1.0f))
-            PlanetType.ANCIENT_RUINS -> Triple(Vec3(0.42f, 0.38f, 0.32f), Vec3(0.58f, 0.50f, 0.38f), Vec3(0.32f, 0.72f, 0.78f))
+            PlanetType.RUINS -> Triple(Vec3(0.42f, 0.38f, 0.32f), Vec3(0.58f, 0.50f, 0.38f), Vec3(0.32f, 0.72f, 0.78f))
             PlanetType.CARBON_DIAMOND -> Triple(Vec3(0.12f, 0.14f, 0.20f), Vec3(0.24f, 0.28f, 0.38f), Vec3(0.65f, 0.92f, 1.0f))
             PlanetType.ROGUE -> Triple(Vec3(0.18f, 0.22f, 0.28f), Vec3(0.32f, 0.36f, 0.44f), Vec3(0.58f, 0.65f, 0.72f))
             PlanetType.SHATTERED -> Triple(Vec3(0.28f, 0.16f, 0.18f), Vec3(0.36f, 0.30f, 0.35f), Vec3(0.88f, 0.42f, 0.22f))
