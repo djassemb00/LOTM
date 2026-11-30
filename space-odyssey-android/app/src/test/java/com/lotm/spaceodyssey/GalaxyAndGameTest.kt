@@ -692,11 +692,13 @@ class GalaxyAndGameTest {
         assertTrue("High-danger system must spawn Capital Dreadnought", dangerSys.enemies.any { it.isCapitalShip && it.rank == EnemyRank.CAPITAL })
         assertTrue("System must spawn Railgun Sniper", dangerSys.enemies.any { it.isSniper && it.rank == EnemyRank.SNIPER })
 
-        // 2. Primary Weapons (Railgun, EMP Disruptor) & Secondary Ordnance (Torpedo, Space Mine, Gravity Bomb) (#304-#313, #339)
+        // 2. Primary Weapons (Railgun, EMP Cannon) & Secondary Ordnance (Photon Torpedo, Swarm, Space Mine, Gravity Bomb) (#304-#313, #339)
         engine.throttle = 0f
         engine.player.vel = Vec3d.ZERO
-        engine.cycleWeaponType()
-        assertEquals(WeaponType.RAILGUN, engine.player.primaryWeapon)
+        while (engine.player.equippedWeapon != WeaponType.RAILGUN) {
+            engine.cycleWeaponType()
+        }
+        assertEquals(WeaponType.RAILGUN, engine.player.equippedWeapon)
         val targetPirate = engine.currentSystem().enemies.first { it.faction == EnemyFaction.PIRATE }
         targetPirate.vel = Vec3d.ZERO
         engine.lockedTargetId = targetPirate.id
@@ -705,10 +707,10 @@ class GalaxyAndGameTest {
         engine.fireLaserHeld = true
         engine.update(0.03f)
         engine.fireLaserHeld = false
-        assertTrue("Railgun projectiles should launch with rail flag", engine.projectiles.any { it.isRailgun && it.isPlayer })
+        assertTrue("Railgun projectiles should launch at >20km/s", engine.projectiles.any { it.isPlayer && it.vel.length() > 20_000.0 })
 
-        // Cycle to EMP Disruptor and disable target shields/subsystems
-        while (engine.player.primaryWeapon != WeaponType.EMP_DISRUPTOR) {
+        // Cycle to EMP Cannon and disable target shields/subsystems
+        while (engine.player.equippedWeapon != WeaponType.EMP_CANNON) {
             engine.cycleWeaponType()
         }
         engine.player.laserCooldown = 0f
@@ -717,25 +719,34 @@ class GalaxyAndGameTest {
         engine.fireLaserHeld = true
         repeat(8) { engine.update(0.05f) }
         engine.fireLaserHeld = false
-        assertTrue("EMP Disruptor should disrupt target systems", targetPirate.empDisruptedTimer > 0f)
+        assertTrue("EMP Cannon should disrupt target systems", targetPirate.empDisabledTimer > 0f)
 
-        // Heavy Torpedo, Proximity Space Mine, and Gravity Bomb
+        // Photon Torpedo, Swarm Cluster Missiles, Proximity Space Mine, and Gravity Bomb
         engine.cycleOrdnanceType()
-        assertEquals(OrdnanceType.HEAVY_TORPEDO, engine.player.secondaryOrdnance)
-        val torpBefore = engine.player.torpedoes
+        assertEquals(OrdnanceType.PHOTON_TORPEDO, engine.player.equippedOrdnance)
+        val ammoBefore = engine.player.specialOrdnanceAmmo
         engine.fireMissile()
-        assertEquals(torpBefore - 1, engine.player.torpedoes)
+        assertEquals(ammoBefore - 1, engine.player.specialOrdnanceAmmo)
         assertTrue(engine.projectiles.any { it.isTorpedo && it.isPlayer })
 
-        engine.cycleOrdnanceType()
-        assertEquals(OrdnanceType.SPACE_MINE, engine.player.secondaryOrdnance)
-        engine.player.ordnanceCooldown = 0f
+        while (engine.player.equippedOrdnance != OrdnanceType.SWARM_MISSILE) {
+            engine.cycleOrdnanceType()
+        }
+        repeat(4) { engine.update(0.5f) }
+        engine.fireMissile()
+        assertEquals("Swarm Cluster should launch 6 micro-missiles", 6, engine.projectiles.count { it.isSwarmParent && it.isPlayer })
+
+        while (engine.player.equippedOrdnance != OrdnanceType.SPACE_MINE) {
+            engine.cycleOrdnanceType()
+        }
+        repeat(4) { engine.update(0.5f) }
         engine.fireMissile()
         assertTrue("Space mine should be deployed in world", engine.deployedHazards.any { !it.isGravityBomb })
 
-        engine.cycleOrdnanceType()
-        assertEquals(OrdnanceType.GRAVITY_BOMB, engine.player.secondaryOrdnance)
-        engine.player.ordnanceCooldown = 0f
+        while (engine.player.equippedOrdnance != OrdnanceType.GRAVITY_BOMB) {
+            engine.cycleOrdnanceType()
+        }
+        repeat(4) { engine.update(0.5f) }
         engine.fireMissile()
         assertTrue("Gravity bomb should be deployed in world", engine.deployedHazards.any { it.isGravityBomb })
 
@@ -745,7 +756,7 @@ class GalaxyAndGameTest {
         assertTrue(engine.expandWingmanSquadron())
         assertEquals(3, engine.wingman.squadCount)
         engine.cycleWingmanCommand()
-        assertEquals(WingmanCommand.ATTACK_TARGET, engine.wingman.command)
+        assertEquals(WingmanCommand.HOLD_FORMATION, engine.wingman.command)
 
         // 4. Tactical 180° Boost Flip Maneuver (#336)
         val fwdBefore = engine.player.orientation.forwardDouble()
@@ -763,7 +774,7 @@ class GalaxyAndGameTest {
         assertFalse("Boarded enemy must be captured/cleared", boardTarget.alive)
         assertTrue(engine.player.credits > creditsBeforeBoard)
 
-        engine.highWakes.add(HighWakeAnomaly("test_wake", engine.player.pos + Vec3d(0.0, 0.0, -500.0), "قرصان", "Raider", 500))
+        engine.highWakes.add(HighWakeAnomaly("test_wake", engine.player.pos + Vec3d(0.0, 0.0, -500.0), 1, "قرصان", "Raider", 500))
         assertTrue(engine.scanHighWake())
 
         // 6. Notoriety & Black Market Bounty Clearing (#327-#329) & Save/Load Persistence
@@ -773,7 +784,7 @@ class GalaxyAndGameTest {
         engine.player.pos = secShip.pos + Vec3d(0.0, 0.0, 320.0)
         engine.player.orientation = com.lotm.spaceodyssey.engine.Quat.IDENTITY
         engine.lockedTargetId = secShip.id
-        engine.player.primaryWeapon = WeaponType.PULSE_LASER
+        engine.player.equippedWeapon = WeaponType.PULSE_LASER
         engine.player.laserCooldown = 0f
         engine.fireLaserHeld = true
         repeat(10) { engine.update(0.05f) }
@@ -794,7 +805,7 @@ class GalaxyAndGameTest {
         val restored = GameEngine(soundEngine = null)
         SaveManager.deserializeState(json, restored)
         assertEquals(3, restored.wingman.squadCount)
-        assertEquals(WingmanCommand.ATTACK_TARGET, restored.wingman.command)
-        assertEquals(OrdnanceType.GRAVITY_BOMB, restored.player.secondaryOrdnance)
+        assertEquals(WingmanCommand.HOLD_FORMATION, restored.wingman.command)
+        assertEquals(OrdnanceType.GRAVITY_BOMB, restored.player.equippedOrdnance)
     }
 }

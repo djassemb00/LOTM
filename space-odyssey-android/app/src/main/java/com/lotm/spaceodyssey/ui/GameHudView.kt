@@ -602,12 +602,12 @@ class GameHudView(
             drawSec6Pill(btnLights, Localization.btnLights(snap.language, snap.headlightsOn), snap.headlightsOn, Color.rgb(250, 204, 21))
 
             // Section 7 Tactical Combat Arsenal & Wingman Squadron Controls
-            drawSec6Pill(btnWeaponType, Localization.btnWeaponType(snap.language, snap.primaryWeapon), true, Color.rgb(34, 211, 238))
-            drawSec6Pill(btnOrdnanceType, Localization.btnOrdnanceType(snap.language, snap.secondaryOrdnance, snap), true, Color.rgb(249, 115, 22))
+            drawSec6Pill(btnWeaponType, Localization.btnWeaponType(snap.language, snap.equippedWeapon), true, Color.rgb(34, 211, 238))
+            drawSec6Pill(btnOrdnanceType, Localization.btnOrdnanceType(snap.language, snap.equippedOrdnance, snap), true, Color.rgb(249, 115, 22))
             drawSec6Pill(btnWingCmd, Localization.btnWingCmd(snap.language, snap.wingmanCommand, snap.wingmanSquadCount), snap.wingmanSquadCount > 0, Color.rgb(52, 211, 153))
             drawSec6Pill(btnFlip180, Localization.btnFlip180(snap.language), false, Color.rgb(250, 204, 21))
             drawSec6Pill(btnBoarding, Localization.btnBoarding(snap.language), false, Color.rgb(244, 63, 94))
-            drawSec6Pill(btnScanWake, Localization.btnScanWake(snap.language), snap.highWakeNearby, Color.rgb(168, 85, 247))
+            drawSec6Pill(btnScanWake, Localization.btnScanWake(snap.language), snap.wakeAnomalyNear, Color.rgb(168, 85, 247))
         }
         textPaint.textAlign = Paint.Align.LEFT
     }
@@ -723,15 +723,15 @@ class GameHudView(
                 canvas.drawText(orbitLine, boxLeft + 10f * d, boxTop + 121f * d, subTextPaint)
             }
             val wattOverload = snap.usedWatts > snap.totalWatts
-            subTextPaint.color = if (wattOverload || snap.hullStressPct > 70f || snap.notorietyLevel > 0 || snap.inNoFireZone) Color.rgb(248, 113, 113) else Color.rgb(148, 163, 184)
+            subTextPaint.color = if (wattOverload || snap.hullStressPct > 70f || snap.notorietyLevel > 0 || snap.noFireZoneActive) Color.rgb(248, 113, 113) else Color.rgb(148, 163, 184)
             val sec7Status = buildString {
                 append("⚡${snap.usedWatts}/${snap.totalWatts}W")
                 if (snap.fleetCarrierOwned) append(" ★FC")
-                if (snap.killstreakCount >= 2) append(" 🔥${snap.killstreakCount}x")
+                if (snap.killStreak >= 2) append(" 🔥${snap.killStreak}x")
                 if (snap.notorietyLevel > 0) append(" ☠N${snap.notorietyLevel}")
-                if (snap.inNoFireZone) append(" [NO-FIRE]")
+                if (snap.noFireZoneActive) append(" [NO-FIRE]")
                 if (snap.stationUnderSiege) append(" [SIEGE!]")
-                if (snap.nebulaSensorDisruption) append(" [JAM]")
+                if (snap.fleetBattleActive) append(" [FLEET]")
             }
             canvas.drawText(
                 sec7Status,
@@ -822,9 +822,9 @@ class GameHudView(
                 label = Localization.btnWeldShip(snap.language)
                 color = Color.rgb(34, 211, 238)
             }
-            snap.pirateRansomCredits > 0 -> {
+            snap.pirateDemandActive -> {
                 contextMode = ContextMode.RANSOM
-                label = Localization.btnRansom(snap.language, snap.pirateRansomCredits)
+                label = Localization.btnRansom(snap.language)
                 color = Color.rgb(250, 204, 21)
             }
             snap.nearSurfacePoiLabel != null -> {
@@ -946,7 +946,7 @@ class GameHudView(
 
         drawRoundBtn(btnLaser, Localization.btnFireLaser(snap.language), Color.rgb(34, 211, 238), engine.fireLaserHeld)
         drawRoundBtn(btnMine, Localization.btnMineScan(snap.language), Color.rgb(52, 211, 153), engine.mineScanHeld)
-        drawRoundBtn(btnMissile, Localization.btnOrdnanceType(snap.language, snap.secondaryOrdnance, snap), Color.rgb(249, 115, 22), false)
+        drawRoundBtn(btnMissile, Localization.btnOrdnanceType(snap.language, snap.equippedOrdnance, snap), Color.rgb(249, 115, 22), false)
         drawRoundBtn(btnBoost, Localization.btnBoost(snap.language), Color.rgb(250, 204, 21), engine.boostHeld)
         drawRoundBtn(btnLock, Localization.btnLockTarget(snap.language), Color.rgb(248, 113, 113), false)
         drawRoundBtn(btnFsd, Localization.btnSupercruise(snap.language, snap.supercruiseActive), Color.rgb(192, 132, 252), snap.supercruiseActive)

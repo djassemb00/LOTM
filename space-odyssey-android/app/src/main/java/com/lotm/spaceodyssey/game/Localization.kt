@@ -231,21 +231,24 @@ object Localization {
     // Section 7: Space Combat, Weapons, Ordnance, Wingman Squad & Tactical Maneuvers
     fun btnWeaponType(lang: Language, w: WeaponType) = text(lang, w.nameAr, w.nameEn)
     fun btnOrdnanceType(lang: Language, o: OrdnanceType, snap: HudSnapshot): String = when (o) {
-        OrdnanceType.SEEKER_MISSILE -> text(lang, "صاروخ:${snap.missiles}", "MSL:${snap.missiles}")
-        OrdnanceType.HEAVY_TORPEDO -> text(lang, "طوربيد:${snap.torpedoes}", "TORP:${snap.torpedoes}")
-        OrdnanceType.SPACE_MINE -> text(lang, "لغم:${snap.mines}", "MINE:${snap.mines}")
-        OrdnanceType.GRAVITY_BOMB -> text(lang, "جاذبية:${snap.gravityBombs}", "GRAV:${snap.gravityBombs}")
+        OrdnanceType.HOMING_MISSILE -> text(lang, "صاروخ:${snap.missiles}", "MSL:${snap.missiles}")
+        OrdnanceType.PHOTON_TORPEDO -> text(lang, "طوربيد:${snap.specialOrdnanceAmmo}", "TORP:${snap.specialOrdnanceAmmo}")
+        OrdnanceType.SHIELD_BREAKER -> text(lang, "كاسر درع:${snap.specialOrdnanceAmmo}", "BRK:${snap.specialOrdnanceAmmo}")
+        OrdnanceType.SWARM_MISSILE -> text(lang, "عنقودي:${snap.specialOrdnanceAmmo}", "SWM:${snap.specialOrdnanceAmmo}")
+        OrdnanceType.SPACE_MINE -> text(lang, "لغم:${snap.specialOrdnanceAmmo}", "MINE:${snap.specialOrdnanceAmmo}")
+        OrdnanceType.GRAVITY_BOMB -> text(lang, "جاذبية:${snap.specialOrdnanceAmmo}", "GRAV:${snap.specialOrdnanceAmmo}")
+        OrdnanceType.BOARDING_POD -> text(lang, "اقتحام", "BOARD")
     }
     fun btnWingCmd(lang: Language, cmd: WingmanCommand, count: Int): String = if (count <= 0) {
         text(lang, "سرب:0", "SQD:0")
     } else when (cmd) {
-        WingmanCommand.ESCORT -> text(lang, "مرافقة($count)", "ESC($count)")
+        WingmanCommand.HOLD_FORMATION -> text(lang, "تشكيل V($count)", "FORM($count)")
         WingmanCommand.ATTACK_TARGET -> text(lang, "هجوم($count)", "ATK($count)")
         WingmanCommand.DEFEND_PLAYER -> text(lang, "دفاع($count)", "DEF($count)")
-        WingmanCommand.RECALL -> text(lang, "تراجع($count)", "RCL($count)")
+        WingmanCommand.RETREAT -> text(lang, "تراجع($count)", "RET($count)")
     }
     fun btnFlip180(lang: Language) = text(lang, "التفاف180", "FLIP180")
     fun btnBoarding(lang: Language) = text(lang, "اقتحام", "BOARD")
     fun btnScanWake(lang: Language) = text(lang, "مسح قفز", "WAKE")
-    fun btnRansom(lang: Language, cr: Int) = text(lang, "قبول فدية +$cr", "ACCEPT RANSOM +$cr")
+    fun btnRansom(lang: Language) = text(lang, "قبول فدية الاستسلام!", "ACCEPT PIRATE RANSOM!")
 }
