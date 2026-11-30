@@ -12,6 +12,7 @@ import com.lotm.spaceodyssey.game.ShipHullType
 import com.lotm.spaceodyssey.game.StarKind
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.log10
 import kotlin.math.sin
@@ -33,16 +34,25 @@ class SpaceRenderer(
     private var unitBoxMesh: GpuMesh? = null
     private var octaMesh: GpuMesh? = null
 
-    // Ready-made glTF 2.0 (.glb) 3D models from internet assets
+    // Ready-made glTF 2.0 (.glb) 3D models from internet assets (23 models)
     private var vanguardModel: ModelGpuMesh? = null
+    private var dispatcherModel: ModelGpuMesh? = null
     private var titanModel: ModelGpuMesh? = null
+    private var challengerModel: ModelGpuMesh? = null
     private var phantomModel: ModelGpuMesh? = null
+    private var zenithModel: ModelGpuMesh? = null
+
     private var pirateModel: ModelGpuMesh? = null
+    private var pirateScoutModel: ModelGpuMesh? = null
+    private var pirateBossModel: ModelGpuMesh? = null
     private var wingmanModel: ModelGpuMesh? = null
-    private var wreckModel: ModelGpuMesh? = null
-    private var stationModel: ModelGpuMesh? = null
+
+    private var stationModels: Array<ModelGpuMesh?> = arrayOfNulls(3)
     private var warpGateModel: ModelGpuMesh? = null
-    private var asteroidModel: ModelGpuMesh? = null
+    private var wreckModels: Array<ModelGpuMesh?> = arrayOfNulls(4)
+    private var asteroidModels: Array<ModelGpuMesh?> = arrayOfNulls(3)
+    private var missileModel: ModelGpuMesh? = null
+    private var lootCrateModel: ModelGpuMesh? = null
 
     // Procedural fallbacks if an asset fails to open
     private var vanguardMesh: GpuMesh? = null
@@ -95,26 +105,50 @@ class SpaceRenderer(
         unitBoxMesh = GpuMesh(MeshFactory.createUnitBox(1f, 1f, 1f))
         octaMesh = GpuMesh(MeshFactory.createOctahedron(1f, 0.88f, 0.25f))
 
-        // Load real-world CC0 / NASA Public Domain glTF (.glb) 3D assets
+        // Load 23 real-world CC0 / NASA Public Domain glTF (.glb) 3D assets
         vanguardModel = ModelGpuMesh.loadFromAssets(assets, "models/ship_vanguard.glb", targetHalfExtent = 3.8f, rotateY180 = true)
-        titanModel = ModelGpuMesh.loadFromAssets(assets, "models/ship_titan.glb", targetHalfExtent = 4.4f, rotateY180 = true)
+        dispatcherModel = ModelGpuMesh.loadFromAssets(assets, "models/ship_dispatcher.glb", targetHalfExtent = 3.7f, rotateY180 = true)
+        titanModel = ModelGpuMesh.loadFromAssets(assets, "models/ship_titan.glb", targetHalfExtent = 4.5f, rotateY180 = true)
+        challengerModel = ModelGpuMesh.loadFromAssets(assets, "models/ship_challenger.glb", targetHalfExtent = 4.0f, rotateY180 = true)
         phantomModel = ModelGpuMesh.loadFromAssets(assets, "models/ship_phantom.glb", targetHalfExtent = 3.8f, rotateY180 = true)
+        zenithModel = ModelGpuMesh.loadFromAssets(assets, "models/ship_zenith.glb", targetHalfExtent = 4.2f, rotateY180 = true)
+
         pirateModel = ModelGpuMesh.loadFromAssets(assets, "models/ship_pirate.glb", targetHalfExtent = 3.7f, rotateY180 = true)
+        pirateScoutModel = ModelGpuMesh.loadFromAssets(assets, "models/ship_pirate_scout.glb", targetHalfExtent = 3.2f, rotateY180 = true)
+        pirateBossModel = ModelGpuMesh.loadFromAssets(assets, "models/ship_pirate_boss.glb", targetHalfExtent = 4.6f, rotateY180 = true)
         wingmanModel = ModelGpuMesh.loadFromAssets(assets, "models/wingman_drone.glb", targetHalfExtent = 2.6f, rotateY180 = true)
-        wreckModel = ModelGpuMesh.loadFromAssets(assets, "models/derelict_wreck.glb", targetHalfExtent = 2.2f, rotateY180 = false)
-        stationModel = ModelGpuMesh.loadFromAssets(assets, "models/space_station.glb", targetHalfExtent = 3.2f, rotateY180 = false)
+
+        stationModels = arrayOf(
+            ModelGpuMesh.loadFromAssets(assets, "models/space_station.glb", targetHalfExtent = 3.2f, rotateY180 = false),
+            ModelGpuMesh.loadFromAssets(assets, "models/space_station_depot.glb", targetHalfExtent = 2.6f, rotateY180 = false),
+            ModelGpuMesh.loadFromAssets(assets, "models/space_station_outpost.glb", targetHalfExtent = 2.6f, rotateY180 = false)
+        )
         warpGateModel = ModelGpuMesh.loadFromAssets(assets, "models/warp_gate.glb", targetHalfExtent = 2.6f, rotateY180 = false)
-        asteroidModel = ModelGpuMesh.loadFromAssets(assets, "models/asteroid.glb", targetHalfExtent = 1.0f, rotateY180 = false)
+        wreckModels = arrayOf(
+            ModelGpuMesh.loadFromAssets(assets, "models/derelict_wreck.glb", targetHalfExtent = 2.2f, rotateY180 = false),
+            ModelGpuMesh.loadFromAssets(assets, "models/wreck_satellite.glb", targetHalfExtent = 2.2f, rotateY180 = false),
+            ModelGpuMesh.loadFromAssets(assets, "models/wreck_lander.glb", targetHalfExtent = 2.0f, rotateY180 = false),
+            ModelGpuMesh.loadFromAssets(assets, "models/wreck_cargo.glb", targetHalfExtent = 2.0f, rotateY180 = false)
+        )
+        asteroidModels = arrayOf(
+            ModelGpuMesh.loadFromAssets(assets, "models/asteroid.glb", targetHalfExtent = 1.0f, rotateY180 = false),
+            ModelGpuMesh.loadFromAssets(assets, "models/asteroid_eros.glb", targetHalfExtent = 1.15f, rotateY180 = false),
+            ModelGpuMesh.loadFromAssets(assets, "models/asteroid_itokawa.glb", targetHalfExtent = 1.12f, rotateY180 = false)
+        )
+        missileModel = ModelGpuMesh.loadFromAssets(
+            assets, "models/missile.glb", targetHalfExtent = 1.0f, rotateY180 = false, rotateXNeg90 = true
+        )
+        lootCrateModel = ModelGpuMesh.loadFromAssets(assets, "models/loot_crate.glb", targetHalfExtent = 1.0f, rotateY180 = false)
 
         if (vanguardModel == null) vanguardMesh = GpuMesh(MeshFactory.createPlayerShipVanguard())
         if (titanModel == null) titanMesh = GpuMesh(MeshFactory.createPlayerShipTitan())
         if (phantomModel == null) phantomMesh = GpuMesh(MeshFactory.createPlayerShipPhantom())
         if (pirateModel == null) pirateMesh = GpuMesh(MeshFactory.createPirateShip())
         if (wingmanModel == null) wingmanMesh = GpuMesh(MeshFactory.createWingmanDrone())
-        if (wreckModel == null) wreckMesh = GpuMesh(MeshFactory.createDerelictWreck())
-        if (stationModel == null) stationMesh = GpuMesh(MeshFactory.createSpaceStation())
+        if (wreckModels.any { it == null }) wreckMesh = GpuMesh(MeshFactory.createDerelictWreck())
+        if (stationModels.any { it == null }) stationMesh = GpuMesh(MeshFactory.createSpaceStation())
         if (warpGateModel == null) warpGateMesh = GpuMesh(MeshFactory.createWarpGate())
-        if (asteroidModel == null) {
+        if (asteroidModels.any { it == null }) {
             asteroidMeshes = Array(3) { idx ->
                 GpuMesh(MeshFactory.createAsteroid(seed = 101 + idx * 37))
             }
@@ -471,7 +505,7 @@ class SpaceRenderer(
             s.setFloat("uFlash", 0f)
             s.setFloat("uSpecular", 0.48f)
 
-            for (st in sys.stations) {
+            for ((stOrder, st) in sys.stations.withIndex()) {
                 if (st.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
                 if (isOccludedByPlanet(st.pos, smoothCamPos, sys.planets)) continue
                 Mat4.composeTRS(
@@ -483,7 +517,8 @@ class SpaceRenderer(
                 s.setMat4("uModel", modelMat)
                 s.setVec3("uTintColor", 1f, 1f, 1f)
                 s.setFloat("uEmissive", 0.18f)
-                drawLitObject(s, stationModel, stationMesh, 0.60f)
+                val stIdx = if (sys.index == 0 && stOrder == 0) 0 else abs(st.id.hashCode() + sys.seed.toInt()) % 3
+                drawLitObject(s, stationModels[stIdx], stationMesh, 0.60f)
             }
 
             for (wg in sys.warpGates) {
@@ -506,7 +541,7 @@ class SpaceRenderer(
                 drawLitObject(s, warpGateModel, warpGateMesh, 0.50f)
             }
 
-            // Salvageable Distress Signal Wrecks (NASA TDRS Satellite)
+            // Salvageable Distress Signal Wrecks (NASA TDRS / Relay Sat / Lander / Cargo)
             for (sb in sys.signalBeacons) {
                 if (sb.salvaged) continue
                 if (sb.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
@@ -519,38 +554,34 @@ class SpaceRenderer(
                 s.setMat4("uModel", modelMat)
                 s.setVec3("uTintColor", 1.0f, 0.94f, 0.82f)
                 s.setFloat("uEmissive", 0.18f + 0.14f * sin(engine.totalTime * 6f))
-                drawLitObject(s, wreckModel, wreckMesh, 0.65f)
+                val sbIdx = abs(sb.id.hashCode() + sys.seed.toInt()) % 4
+                drawLitObject(s, wreckModels[sbIdx], wreckMesh, 0.65f)
             }
 
-            // Asteroids (NASA 1999 RQ36 Bennu)
+            // Asteroids (NASA Bennu, NASA 433 Eros, JAXA/NASA 25143 Itokawa)
             s.setFloat("uEmissive", 0.04f)
             for (ast in sys.asteroids) {
                 if (!ast.alive) continue
                 if (ast.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
                 val r = ast.radiusMeters.toFloat()
                 val vMod = ast.variant % 3
-                val asp = when (vMod) {
-                    0 -> Vec3(r * 1.06f, r * 0.90f, r * 1.00f)
-                    1 -> Vec3(r * 0.92f, r * 1.08f, r * 0.95f)
-                    else -> Vec3(r * 1.02f, r * 0.94f, r * 1.12f)
-                }
                 when (vMod) {
-                    0 -> s.setVec3("uTintColor", 0.95f, 0.88f, 0.80f)
-                    1 -> s.setVec3("uTintColor", 0.82f, 0.94f, 1.06f)
-                    else -> s.setVec3("uTintColor", 0.78f, 0.68f, 0.98f)
+                    0 -> s.setVec3("uTintColor", 0.96f, 0.90f, 0.84f)
+                    1 -> s.setVec3("uTintColor", 0.88f, 0.96f, 1.04f)
+                    else -> s.setVec3("uTintColor", 0.84f, 0.78f, 0.98f)
                 }
                 Mat4.composeTRS(
                     (ast.pos - smoothCamPos).toVec3(),
                     Quat.fromAxisAngle(ast.rotAxis, ast.rotAngle),
-                    asp,
+                    Vec3(r, r, r),
                     modelMat
                 )
                 s.setMat4("uModel", modelMat)
                 s.setFloat("uFlash", ast.hitFlash)
-                drawLitObject(s, asteroidModel, asteroidMeshes[vMod], 0.18f)
+                drawLitObject(s, asteroidModels[vMod], asteroidMeshes[vMod], 0.18f)
             }
 
-            // Enemy Pirate Raiders (Quaternius Executioner)
+            // Enemy Pirate Scouts, Raiders & Boss Dreadnoughts
             s.setFloat("uEmissive", 0.16f)
             for (e in sys.enemies) {
                 if (!e.alive) continue
@@ -563,8 +594,21 @@ class SpaceRenderer(
                 )
                 s.setMat4("uModel", modelMat)
                 s.setFloat("uFlash", e.hitFlash)
-                s.setVec3("uTintColor", if (e.isBoss) Vec3(1.24f, 0.70f, 0.56f) else Vec3(1.10f, 0.76f, 0.72f))
-                drawLitObject(s, pirateModel, pirateMesh, 0.58f)
+                val enemyModel = when {
+                    e.isBoss -> {
+                        s.setVec3("uTintColor", 1.24f, 0.70f, 0.56f)
+                        pirateBossModel ?: pirateModel
+                    }
+                    abs(e.id.hashCode()) % 2 == 0 -> {
+                        s.setVec3("uTintColor", 1.06f, 0.92f, 0.92f)
+                        pirateScoutModel ?: pirateModel
+                    }
+                    else -> {
+                        s.setVec3("uTintColor", 1.10f, 0.76f, 0.72f)
+                        pirateModel
+                    }
+                }
+                drawLitObject(s, enemyModel, pirateMesh, 0.58f)
             }
 
             // Allied Wingman Escort Drone (Quaternius Spaceship-D)
@@ -582,28 +626,53 @@ class SpaceRenderer(
                 drawLitObject(s, wingmanModel, wingmanMesh, 0.62f)
             }
 
-            // Loot Pods
+            // Homing 3D Torpedo Missiles (Kenney Rocket-A)
+            if (missileModel != null) {
+                s.setFloat("uFlash", 0f)
+                s.setFloat("uEmissive", 0.35f)
+                s.setVec3("uTintColor", 1.0f, 0.92f, 0.84f)
+                for (proj in engine.projectiles) {
+                    if (!proj.isMissile) continue
+                    if (proj.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                    val q = Quat.lookRotation(proj.vel.normalized().toVec3(), Vec3.UP)
+                    Mat4.composeTRS(
+                        (proj.pos - smoothCamPos).toVec3(),
+                        q,
+                        Vec3(8.5f, 8.5f, 19.0f),
+                        modelMat
+                    )
+                    s.setMat4("uModel", modelMat)
+                    drawLitObject(s, missileModel, unitBoxMesh, 0.72f)
+                }
+            }
+
+            // Floating 3D Supply Loot Crates (Quaternius Pickup Crate)
             s.setFloat("uFlash", 0f)
-            s.setFloat("uEmissive", 0.55f)
+            s.setFloat("uEmissive", 0.40f)
             for (pod in engine.lootPods) {
                 if (pod.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
                 val res = pod.resourceType
                 if (res != null) {
-                    s.setVec3("uTintColor", res.colorR, res.colorG, res.colorB)
+                    s.setVec3(
+                        "uTintColor",
+                        0.45f + res.colorR * 0.65f,
+                        0.45f + res.colorG * 0.65f,
+                        0.45f + res.colorB * 0.65f
+                    )
                 } else {
-                    s.setVec3("uTintColor", 1f, 0.85f, 0.25f)
+                    s.setVec3("uTintColor", 1.05f, 0.92f, 0.45f)
                 }
                 Mat4.composeTRS(
                     (pod.pos - smoothCamPos).toVec3(),
                     Quat.fromAxisAngle(Vec3(0.4f, 1f, 0.2f), pod.spinAngle),
-                    Vec3(24f, 24f, 24f),
+                    Vec3(22f, 22f, 22f),
                     modelMat
                 )
                 s.setMat4("uModel", modelMat)
-                drawLitObject(s, null, octaMesh, 0.55f)
+                drawLitObject(s, lootCrateModel, octaMesh, 0.55f)
             }
 
-            // Player Ship (Quaternius Spitfire / Imperial / Striker)
+            // Player Starships (6 Quaternius CC0 Starfighters & Cruisers)
             if (engine.cameraMode != CameraMode.COCKPIT) {
                 s.setVec3("uTintColor", 1f, 1f, 1f)
                 s.setFloat("uFlash", player.hitFlash)
@@ -617,8 +686,11 @@ class SpaceRenderer(
                 s.setMat4("uModel", modelMat)
                 val (shipModel, shipFallback) = when (player.hullType) {
                     ShipHullType.VANGUARD -> vanguardModel to vanguardMesh
+                    ShipHullType.DISPATCHER -> (dispatcherModel ?: phantomModel) to phantomMesh
                     ShipHullType.TITAN -> titanModel to titanMesh
+                    ShipHullType.CHALLENGER -> (challengerModel ?: vanguardModel) to vanguardMesh
                     ShipHullType.PHANTOM -> phantomModel to phantomMesh
+                    ShipHullType.ZENITH -> (zenithModel ?: titanModel) to titanMesh
                 }
                 drawLitObject(s, shipModel, shipFallback, 0.68f)
             }
@@ -676,16 +748,27 @@ class SpaceRenderer(
             fx.setInt("uFxMode", 0)
             for (proj in engine.projectiles) {
                 if (proj.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
-                val dir = proj.vel.normalized().toVec3()
+                val dirD = proj.vel.normalized()
+                val dir = dirD.toVec3()
                 val q = Quat.lookRotation(dir, Vec3.UP)
-                val sx = if (proj.isMissile) 5.5f else 2.8f
-                val sz = if (proj.isMissile) 28f else 52f
-                Mat4.composeTRS(
-                    (proj.pos - smoothCamPos).toVec3(),
-                    q,
-                    Vec3(sx, sx, sz),
-                    modelMat
-                )
+                if (proj.isMissile && missileModel != null) {
+                    // Glowing rocket exhaust trail behind the 3D torpedo model
+                    Mat4.composeTRS(
+                        (proj.pos - dirD * 22.0 - smoothCamPos).toVec3(),
+                        q,
+                        Vec3(3.6f, 3.6f, 22f),
+                        modelMat
+                    )
+                } else {
+                    val sx = if (proj.isMissile) 5.5f else 2.8f
+                    val sz = if (proj.isMissile) 28f else 52f
+                    Mat4.composeTRS(
+                        (proj.pos - smoothCamPos).toVec3(),
+                        q,
+                        Vec3(sx, sx, sz),
+                        modelMat
+                    )
+                }
                 fx.setMat4("uModel", modelMat)
                 fx.setVec4("uFxColor", proj.color.x * 1.4f, proj.color.y * 1.4f, proj.color.z * 1.4f, 0.95f)
                 unitBoxMesh?.draw()

@@ -53,6 +53,7 @@ object GlbParser {
         glbBytes: ByteArray,
         targetHalfExtent: Float = 1.0f,
         rotateY180: Boolean = false,
+        rotateXNeg90: Boolean = false,
         recenter: Boolean = true
     ): ParsedGlbModel {
         require(glbBytes.size >= 20) { "GLB file too small (${glbBytes.size} bytes)" }
@@ -309,7 +310,6 @@ object GlbParser {
         val cz = if (recenter) (minZ + maxZ) * 0.5f else 0f
         val halfSpan = max(max((maxX - minX) * 0.5f, (maxY - minY) * 0.5f), (maxZ - minZ) * 0.5f).coerceAtLeast(1e-5f)
         val normScale = if (targetHalfExtent > 0f) targetHalfExtent / halfSpan else 1f
-        val yFlip = if (rotateY180) -1f else 1f
 
         val finalPrims = ArrayList<ParsedPrimitive>(rawPrims.size)
         var totalTris = 0
@@ -325,12 +325,23 @@ object GlbParser {
             val vCount = rp.positions.size / 3
             val interleaved = FloatArray(vCount * 11)
             for (i in 0 until vCount) {
-                val px = (rp.positions[i * 3] - cx) * normScale * yFlip
-                val py = (rp.positions[i * 3 + 1] - cy) * normScale
-                val pz = (rp.positions[i * 3 + 2] - cz) * normScale * yFlip
-                val nx = rp.normals[i * 3] * yFlip
-                val ny = rp.normals[i * 3 + 1]
-                val nz = rp.normals[i * 3 + 2] * yFlip
+                var px = (rp.positions[i * 3] - cx) * normScale
+                var py = (rp.positions[i * 3 + 1] - cy) * normScale
+                var pz = (rp.positions[i * 3 + 2] - cz) * normScale
+                var nx = rp.normals[i * 3]
+                var ny = rp.normals[i * 3 + 1]
+                var nz = rp.normals[i * 3 + 2]
+
+                if (rotateXNeg90) {
+                    val ty = py; val tz = pz
+                    py = tz; pz = -ty
+                    val tny = ny; val tnz = nz
+                    ny = tnz; nz = -tny
+                }
+                if (rotateY180) {
+                    px = -px; pz = -pz
+                    nx = -nx; nz = -nz
+                }
 
                 if (px < outMinX) outMinX = px; if (px > outMaxX) outMaxX = px
                 if (py < outMinY) outMinY = py; if (py > outMaxY) outMaxY = py

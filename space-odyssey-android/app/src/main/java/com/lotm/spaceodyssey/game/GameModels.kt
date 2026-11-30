@@ -36,23 +36,44 @@ enum class ShipHullType(
     VANGUARD(
         "vanguard",
         "فانغارد - كشافة", "Vanguard Scout",
-        "مقاتلة سريعة مجهزة بمحرك طيران فوق ضوئي لاستكشاف المجرة",
-        "Nimble starfighter equipped with Frame Shift Supercruise",
+        "مقاتلة متوازنة بمحركات رباعية مزدوجة ومحرك فوق ضوئي",
+        "Balanced quad-nacelle starfighter with Frame Shift Supercruise",
         0, 1_450.0, 120f, 90f, 24, 0.17f, 4
+    ),
+    DISPATCHER(
+        "dispatcher",
+        "ديسباتشر - مطاردة", "Dispatcher Interceptor",
+        "مركبة رشيقة بمقدمتين حادتين وسرعة مناورة عالية جداً",
+        "Twin-pronged high-speed recon dart built for agile dogfights",
+        2400, 1_850.0, 110f, 88f, 18, 0.13f, 5
     ),
     TITAN(
         "titan",
         "تايتان - حاملة ثقيلة", "Titan Heavy Hauler",
         "سفينة مدرعة بسعة شحن ضخمة ودروع قوية للتجارة والتعدين",
-        "Armored freighter with huge cargo hold & heavy shields",
-        4500, 1_100.0, 250f, 175f, 65, 0.21f, 6
+        "Armored capital freighter with huge cargo hold & heavy shields",
+        4500, 1_100.0, 260f, 185f, 72, 0.21f, 6
+    ),
+    CHALLENGER(
+        "challenger",
+        "تشالنجر - كورفيت هجومية", "Challenger Corvette",
+        "كورفيت قتالية ثقيلة بأجنحة مدججة بمدافع ليزر وصواريخ موجهة",
+        "Heavy strike corvette armed for deep-space pirate bounties",
+        7200, 1_620.0, 210f, 165f, 36, 0.13f, 9
     ),
     PHANTOM(
         "phantom",
-        "فانتوم - مقاتلة شبحية", "Phantom Interceptor",
-        "أسرع مركبة هجومية بمدافع ليزر سريعة وقدرة صواريخ عالية",
-        "Ultra-fast assault interceptor with rapid twin cannons",
-        9800, 2_100.0, 165f, 140f, 32, 0.11f, 10
+        "فانتوم - مقاتلة شبحية", "Phantom Stealth",
+        "مقاتلة هجومية فائقة السرعة بأجنحة مائلة ومدافع سريعة",
+        "Ultra-fast swept-wing assault fighter with rapid twin cannons",
+        9800, 2_150.0, 175f, 150f, 32, 0.105f, 11
+    ),
+    ZENITH(
+        "zenith",
+        "زينيث - طراد ألكوبير", "Zenith Warp Cruiser",
+        "سفينة استكشاف رائدة بحلقة التواء فضائي وأقوى دروع ومحرك",
+        "Flagship Alcubierre warp-ring explorer with top shields & speed",
+        14500, 2_400.0, 240f, 220f, 54, 0.10f, 14
     )
 }
 

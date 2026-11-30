@@ -160,8 +160,13 @@ class GalaxyAndGameTest {
 
         assertTrue(engine.upgradeSubsystem(UpgradeType.ENGINE))
         assertEquals(2, engine.player.upgrades[UpgradeType.ENGINE])
+        assertEquals(6, ShipHullType.entries.size)
         assertTrue(engine.buyOrEquipShip(ShipHullType.TITAN))
         assertEquals(ShipHullType.TITAN, engine.player.hullType)
+        engine.player.credits = 40000
+        assertTrue(engine.buyOrEquipShip(ShipHullType.ZENITH))
+        assertEquals(ShipHullType.ZENITH, engine.player.hullType)
+        assertTrue(engine.player.maxSublightSpeed() > 2_000.0)
 
         // Hyperjump to Sagittarius A* Supermassive Black Hole
         assertTrue(engine.triggerWarpToStorySystem(5))

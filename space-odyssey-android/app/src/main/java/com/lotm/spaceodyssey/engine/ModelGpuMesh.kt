@@ -170,12 +170,18 @@ class ModelGpuMesh(parsed: GlbParser.ParsedGlbModel) {
             assets: AssetManager?,
             assetPath: String,
             targetHalfExtent: Float,
-            rotateY180: Boolean = false
+            rotateY180: Boolean = false,
+            rotateXNeg90: Boolean = false
         ): ModelGpuMesh? {
             if (assets == null) return null
             return try {
                 val bytes = assets.open(assetPath).use { it.readBytes() }
-                val parsed = GlbParser.parseGlb(bytes, targetHalfExtent = targetHalfExtent, rotateY180 = rotateY180)
+                val parsed = GlbParser.parseGlb(
+                    bytes,
+                    targetHalfExtent = targetHalfExtent,
+                    rotateY180 = rotateY180,
+                    rotateXNeg90 = rotateXNeg90
+                )
                 ModelGpuMesh(parsed)
             } catch (t: Throwable) {
                 Log.w(TAG, "Failed to load GLB '$assetPath': ${t.message}")
