@@ -47,11 +47,22 @@ jobs:
           gradle-version: '8.7'
 
       - name: Run Unit Tests
-        run: gradle testDebugUnitTest --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          if ! gradle testDebugUnitTest --no-daemon --console=plain --stacktrace 2>&1 | tee /tmp/test.log; then
+            ERR=$(grep -E "^(e: |> Task |FAILURE:|org\.junit|java\.lang|Exception|Error)" /tmp/test.log | tail -n 30 | tr '\n' ' ')
+            echo "::error::UnitTest failed: $ERR"
+            exit 1
+          fi
 
       - name: Build Debug APK
         run: |
-          gradle assembleDebug --no-daemon --stacktrace
+          set -o pipefail
+          if ! gradle assembleDebug --no-daemon --console=plain --stacktrace 2>&1 | tee /tmp/build.log; then
+            ERR=$(grep -E "^(e: |> Task |FAILURE:|ERROR:|AAPT)" /tmp/build.log | tail -n 30 | tr '\n' ' ')
+            echo "::error::Build failed: $ERR"
+            exit 1
+          fi
           cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/SpaceOdyssey3D.apk
           ls -lh app/build/outputs/apk/debug/SpaceOdyssey3D.apk
 

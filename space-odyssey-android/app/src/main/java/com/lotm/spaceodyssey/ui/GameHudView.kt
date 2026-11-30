@@ -112,17 +112,17 @@ class GameHudView(
         NONE, DOCK, WARP, ORBITAL
     }
 
-    init {
-        isFocusable = true
-        isClickable = true
-        post(frameInvalidateRunnable)
-    }
-
     private val frameInvalidateRunnable = object : Runnable {
         override fun run() {
             invalidate()
             postDelayed(this, 16L)
         }
+    }
+
+    init {
+        isFocusable = true
+        isClickable = true
+        post(frameInvalidateRunnable)
     }
 
     override fun onDetachedFromWindow() {
