@@ -680,6 +680,86 @@ enum class FireGroup(val nameAr: String, val nameEn: String) {
     GROUP_2("المجموعة 2 (تشويش EMP/ثقيل)", "Group 2 (EMP/Overcharge)")
 }
 
+enum class WeaponType(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val price: Int,
+    val isThermal: Boolean,
+    val isKinetic: Boolean,
+    val speedMps: Double,
+    val dmgMult: Float,
+    val heatCost: Float,
+    val fireRateMult: Float
+) {
+    PULSE_LASER("pulse", "ليزر نبضي حراري", "Pulse Laser", 0, true, false, 9_500.0, 1.0f, 2.5f, 1.0f),
+    BEAM_LASER("beam", "ليزر إشعاعي مستمر", "Beam Laser", 950, true, false, 11_000.0, 0.78f, 3.8f, 0.45f),
+    BURST_LASER("burst", "ليزر انفجاري ثلاثي", "Burst Laser", 1_150, true, false, 9_800.0, 0.65f, 3.2f, 1.15f),
+    MULTI_CANNON("multicannon", "مدفع رشاش متعدد السبطانات", "Multi-Cannon", 850, false, true, 7_800.0, 1.15f, 1.0f, 0.58f),
+    RAILGUN("railgun", "مدفع ريلغن حركي خارق", "Railgun (Long Range)", 1_850, false, true, 24_000.0, 2.35f, 9.5f, 2.2f),
+    PLASMA_ACCEL("plasma", "مسرّع البلازما الحراري-الحركي", "Plasma Accelerator", 2_100, true, true, 4_800.0, 2.85f, 11.0f, 2.4f),
+    FRAG_CANNON("frag", "مدفع الشظايا القريب", "Fragmentation Cannon", 1_250, false, true, 6_400.0, 0.85f, 2.2f, 1.35f),
+    EMP_CANNON("emp", "مدفع تعطيل EMP", "EMP Disruption Cannon", 1_650, true, false, 8_600.0, 0.80f, 5.5f, 1.7f),
+    REPULSOR_BEAM("repulsor", "شعاع الجاذبية العكسية", "Repulsor Gravity Beam", 1_550, false, true, 12_500.0, 0.60f, 4.0f, 1.3f)
+}
+
+enum class OrdnanceType(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val price: Int
+) {
+    HOMING_MISSILE("homing", "صاروخ موجه قياسي", "Homing Missile", 0),
+    PHOTON_TORPEDO("torpedo", "طوربيد فوتوني ثقيل", "Photon Torpedo", 950),
+    SHIELD_BREAKER("shield_breaker", "طوربيد كاسر للدروع", "Shield-Breaker Torpedo", 1_150),
+    SWARM_MISSILE("swarm", "صاروخ عنقودي (6 رؤوس)", "Swarm Cluster Missile", 1_450),
+    SPACE_MINE("mine", "لغم فضائي متفجر", "Space Mine Launcher", 750),
+    GRAVITY_BOMB("grav_bomb", "قنبلة جاذبية (إبطاء 1كم)", "Tactical Gravity Bomb", 1_300),
+    BOARDING_POD("boarding", "كبسولة اقتحام وسيطرة", "Marine Boarding Pod", 1_700)
+}
+
+enum class EnemyRank(val tagAr: String, val tagEn: String, val badgeColor: Int) {
+    NOVICE("مبتدئ", "NOVICE", 0xFF94A3B8.toInt()),
+    VETERAN("مخضرم", "VETERAN", 0xFFFACC15.toInt()),
+    ELITE("نخبة", "ELITE", 0xFFF97316.toInt()),
+    SNIPER("قناص", "SNIPER", 0xFFC084FC.toInt()),
+    BOSS("زعيم", "BOSS", 0xFFFF1E56.toInt()),
+    CAPITAL("بارجة عملاقة", "CAPITAL", 0xFFEF4444.toInt()),
+    SENTINEL("حارس أثري", "SENTINEL", 0xFF22D3EE.toInt()),
+    ALLY_PATROL("دورية حليفة", "ALLY", 0xFF34D399.toInt()),
+    SECURITY("أمن النظام", "SECURITY", 0xFF38BDF8.toInt())
+}
+
+enum class EnemyFaction {
+    PIRATE, ALLIED_PATROL, SECURITY, SENTINEL
+}
+
+enum class WingmanCommand(val nameAr: String, val nameEn: String) {
+    ATTACK_TARGET("هاجم هدفي", "ATK TGT"),
+    DEFEND_PLAYER("احمِ سفينتي", "DEFEND"),
+    HOLD_FORMATION("تشكيل V", "FORM V"),
+    RETREAT("تراجع", "RETREAT")
+}
+
+class HighWakeAnomaly(
+    val id: String,
+    val pos: Vec3d,
+    val targetSystemIndex: Int,
+    val fugitiveNameAr: String,
+    val fugitiveNameEn: String,
+    val bountyBonus: Int,
+    var scanned: Boolean = false,
+    var life: Float = 90f
+)
+
+class DeployedMineOrHazard(
+    val id: String,
+    val pos: Vec3d,
+    val isGravityBomb: Boolean,
+    val radiusMeters: Double,
+    var life: Float = 28f
+)
+
 class DecoyCountermeasure(
     var pos: Vec3d,
     var vel: Vec3d,
@@ -720,9 +800,25 @@ class EnemyShip(
     val subMaxHp: Float = maxHp * 0.45f,
     var enginesHp: Float = maxHp * 0.45f,
     var shieldsGenHp: Float = maxHp * 0.45f,
-    var weaponsHp: Float = maxHp * 0.45f
+    var weaponsHp: Float = maxHp * 0.45f,
+    val faction: EnemyFaction = EnemyFaction.PIRATE,
+    val rank: EnemyRank = if (isBoss) EnemyRank.BOSS else if (bountyCredits >= 450) EnemyRank.ELITE else if (bountyCredits >= 300) EnemyRank.VETERAN else EnemyRank.NOVICE,
+    val isCapitalShip: Boolean = false,
+    val isSniper: Boolean = false,
+    var bossPhase: Int = 1,
+    var chaffCooldown: Float = 8f,
+    var chaffActiveTimer: Float = 0f,
+    var scbCooldown: Float = 14f,
+    var empDisabledTimer: Float = 0f,
+    var dragSlowTimer: Float = 0f,
+    var cargoDemanded: Boolean = false,
+    var demandAccepted: Boolean = false,
+    var surrendered: Boolean = false,
+    var spinOutAngle: Float = 0f,
+    var weakPointFlash: Float = 0f
 ) {
-    val alive: Boolean get() = hp > 0f
+    val alive: Boolean get() = hp > 0f && !surrendered
+    val isHostileToPlayer: Boolean get() = faction == EnemyFaction.PIRATE || faction == EnemyFaction.SENTINEL
     val enginesDisabled: Boolean get() = enginesHp <= 0f
     val shieldsDisabled: Boolean get() = shieldsGenHp <= 0f
     val weaponsDisabled: Boolean get() = weaponsHp <= 0f
@@ -735,7 +831,10 @@ class WingmanDrone(
     var vel: Vec3d = Vec3d.ZERO,
     var orientation: Quat = Quat.IDENTITY,
     var fireCooldown: Float = 0f,
-    var orbitPhase: Float = 0f
+    var missileCooldown: Float = 0f,
+    var orbitPhase: Float = 0f,
+    var command: WingmanCommand = WingmanCommand.DEFEND_PLAYER,
+    var squadCount: Int = 1
 )
 
 class Projectile(
@@ -746,7 +845,18 @@ class Projectile(
     val targetEnemyId: String?,
     val damage: Float,
     var life: Float,
-    val color: Vec3
+    val color: Vec3,
+    val isThermal: Boolean = !isMissile,
+    val isKinetic: Boolean = isMissile,
+    val isEmp: Boolean = false,
+    val isRepulsor: Boolean = false,
+    val isSwarmParent: Boolean = false,
+    val isTorpedo: Boolean = false,
+    val isShieldBreaker: Boolean = false,
+    val isDragMunition: Boolean = false,
+    val isMiningBeam: Boolean = false,
+    val isThermalShock: Boolean = false,
+    val sourceFaction: EnemyFaction = EnemyFaction.PIRATE
 )
 
 class LootPod(
@@ -1020,6 +1130,29 @@ class PlayerState {
     var interiorRoomIdx: Int = 0 // 0=Bridge, 1=Corridor, 2=Reactor Bay
     var interiorWalkZ: Float = 0f
 
+    // Section 7: Tactical Weapons, Ordnance, Squadrons, Notoriety & Combat Telemetry
+    var equippedWeapon: WeaponType = WeaponType.PULSE_LASER
+    val unlockedWeapons: MutableSet<WeaponType> = hashSetOf(WeaponType.PULSE_LASER)
+    var equippedOrdnance: OrdnanceType = OrdnanceType.HOMING_MISSILE
+    val unlockedOrdnance: MutableSet<OrdnanceType> = hashSetOf(OrdnanceType.HOMING_MISSILE)
+    var multiCannonAmmo: Int = 240
+    val maxMultiCannonAmmo: Int = 240
+    var specialOrdnanceAmmo: Int = 6
+    var wakeScannerOwned: Boolean = true
+    var notorietyLevel: Int = 0
+    var playerBountyCredits: Int = 0
+    var killStreak: Int = 0
+    var killStreakTimer: Float = 0f
+    var critHitCount: Int = 0
+    var totalHitsCount: Int = 0
+    var stationUnderSiege: Boolean = false
+    var fleetBattleActive: Boolean = false
+    var lastPirateDemandId: String? = null
+    var lastCritBannerTimer: Float = 0f
+    var flipCooldown: Float = 0f
+    var allySupportCooldown: Float = 0f
+    val combatLogEntries: MutableList<String> = mutableListOf()
+
     fun maxFuelCapacity(): Float = maxFuel + extraFuelTanksCount * 40f
 
     fun powerCapacityWatts(): Int {
@@ -1274,5 +1407,20 @@ data class HudSnapshot(
     val totalWatts: Int = 700,
     val fleetCarrierOwned: Boolean = false,
     val autoDockingActive: Boolean = false,
-    val distressBeaconActive: Boolean = false
+    val distressBeaconActive: Boolean = false,
+    val equippedWeapon: WeaponType = WeaponType.PULSE_LASER,
+    val equippedOrdnance: OrdnanceType = OrdnanceType.HOMING_MISSILE,
+    val multiCannonAmmo: Int = 240,
+    val specialOrdnanceAmmo: Int = 6,
+    val wingmanCommand: WingmanCommand = WingmanCommand.DEFEND_PLAYER,
+    val wingmanSquadCount: Int = 1,
+    val notorietyLevel: Int = 0,
+    val playerBountyCredits: Int = 0,
+    val killStreak: Int = 0,
+    val critFlashActive: Boolean = false,
+    val pirateDemandActive: Boolean = false,
+    val wakeAnomalyNear: Boolean = false,
+    val noFireZoneActive: Boolean = false,
+    val stationUnderSiege: Boolean = false,
+    val fleetBattleActive: Boolean = false
 )

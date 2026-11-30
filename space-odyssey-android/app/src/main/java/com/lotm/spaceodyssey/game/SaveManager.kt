@@ -89,6 +89,17 @@ object SaveManager {
         root.put("scbCharges", player.scbCharges)
         root.put("afmuCharges", player.afmuCharges)
 
+        // Section 7: Combat Weapons, Ordnance, Wingman Squad & Bounty
+        root.put("primaryWeapon", player.primaryWeapon.id)
+        root.put("secondaryOrdnance", player.secondaryOrdnance.id)
+        root.put("torpedoes", player.torpedoes)
+        root.put("mines", player.mines)
+        root.put("gravityBombs", player.gravityBombs)
+        root.put("notorietyLevel", player.notorietyLevel)
+        root.put("playerBountyCredits", player.playerBountyCredits)
+        root.put("wingmanSquadCount", wingman.squadCount)
+        root.put("wingmanCommand", wingman.command.id)
+
         val visitedArr = JSONArray()
         for (vs in player.visitedSeeds) visitedArr.put(vs)
         root.put("visitedSeeds", visitedArr)
@@ -231,6 +242,19 @@ object SaveManager {
         player.flareCharges = root.optInt("flareCharges", 6).coerceIn(0, 6)
         player.scbCharges = root.optInt("scbCharges", 3).coerceIn(0, 3)
         player.afmuCharges = root.optInt("afmuCharges", 4).coerceIn(0, 4)
+
+        val primId = root.optString("primaryWeapon", WeaponType.PULSE_LASER.id)
+        player.primaryWeapon = WeaponType.entries.firstOrNull { it.id == primId } ?: WeaponType.PULSE_LASER
+        val ordId = root.optString("secondaryOrdnance", OrdnanceType.SEEKER_MISSILE.id)
+        player.secondaryOrdnance = OrdnanceType.entries.firstOrNull { it.id == ordId } ?: OrdnanceType.SEEKER_MISSILE
+        player.torpedoes = root.optInt("torpedoes", 4).coerceIn(0, 8)
+        player.mines = root.optInt("mines", 6).coerceIn(0, 12)
+        player.gravityBombs = root.optInt("gravityBombs", 2).coerceIn(0, 6)
+        player.notorietyLevel = root.optInt("notorietyLevel", 0).coerceIn(0, 5)
+        player.playerBountyCredits = root.optInt("playerBountyCredits", 0).coerceAtLeast(0)
+        engine.wingman.squadCount = root.optInt("wingmanSquadCount", 1).coerceIn(1, 3)
+        val cmdId = root.optString("wingmanCommand", WingmanCommand.ESCORT.id)
+        engine.wingman.command = WingmanCommand.entries.firstOrNull { it.id == cmdId } ?: WingmanCommand.ESCORT
 
         val visitedArr = root.optJSONArray("visitedSeeds")
         if (visitedArr != null) {

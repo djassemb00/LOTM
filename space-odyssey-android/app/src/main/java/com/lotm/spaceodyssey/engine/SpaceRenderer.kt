@@ -6,6 +6,7 @@ import android.opengl.GLSurfaceView
 import com.lotm.spaceodyssey.game.ActiveComet
 import com.lotm.spaceodyssey.game.CameraMode
 import com.lotm.spaceodyssey.game.CompanionStar
+import com.lotm.spaceodyssey.game.EnemyFaction
 import com.lotm.spaceodyssey.game.FireGroup
 import com.lotm.spaceodyssey.game.FlightDomain
 import com.lotm.spaceodyssey.game.GameEngine
@@ -1283,62 +1284,102 @@ class SpaceRenderer(
                 drawLitObject(s, cometNucleusModel ?: asteroidModels[8], asteroidMeshes[0], 0.55f)
             }
 
-            // Enemy Pirate Scouts, Speeders, Miners, Raiders, Executioners & Boss Dreadnoughts (6 variants)
+            // Enemy Raiders, Snipers, Sentinels, Allied Patrols & Capital Dreadnoughts (#301-#303, #330, #340, #345)
             s.setFloat("uEmissive", 0.16f)
             for (e in sys.enemies) {
                 if (!e.alive) continue
                 if (e.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val drawOrient = if (e.enginesDisabled) {
+                    e.orientation * Quat.fromAxisAngle(Vec3(0.4f, 0.7f, 1.0f).normalized(), e.spinOutAngle)
+                } else {
+                    e.orientation
+                }
                 Mat4.composeTRS(
                     (e.pos - smoothCamPos).toVec3(),
-                    e.orientation,
+                    drawOrient,
                     Vec3(e.scaleMeters, e.scaleMeters, e.scaleMeters),
                     modelMat
                 )
                 s.setMat4("uModel", modelMat)
                 s.setFloat("uFlash", e.hitFlash)
-                val enemyModel = if (e.isBoss) {
-                    s.setVec3("uTintColor", 1.24f, 0.70f, 0.56f)
-                    pirateBossModel ?: pirateModel
-                } else {
-                    when (abs(e.id.hashCode()) % 5) {
-                        0 -> {
-                            s.setVec3("uTintColor", 1.06f, 0.92f, 0.92f)
-                            pirateScoutModel ?: pirateModel
-                        }
-                        1 -> {
-                            s.setVec3("uTintColor", 1.12f, 0.78f, 0.74f)
-                            pirateModel
-                        }
-                        2 -> {
-                            s.setVec3("uTintColor", 1.10f, 0.86f, 0.82f)
-                            pirateSpeederModel ?: pirateModel
-                        }
-                        3 -> {
-                            s.setVec3("uTintColor", 1.04f, 0.88f, 0.78f)
-                            pirateMinerModel ?: pirateModel
-                        }
-                        else -> {
-                            s.setVec3("uTintColor", 1.08f, 0.84f, 0.84f)
-                            pirateRaiderModel ?: pirateModel
+                val enemyModel = when {
+                    e.faction == EnemyFaction.ALLIED_PATROL || e.faction == EnemyFaction.SECURITY -> {
+                        s.setVec3("uTintColor", 0.45f, 0.96f, 1.25f)
+                        valkyrieModel ?: wingmanModel ?: pirateScoutModel
+                    }
+                    e.faction == EnemyFaction.SENTINEL -> {
+                        s.setVec3("uTintColor", 0.85f, 0.45f, 1.35f)
+                        saucerModel ?: pirateRaiderModel
+                    }
+                    e.isBoss -> {
+                        s.setVec3("uTintColor", if (e.isCapitalShip) 1.32f else 1.24f, 0.68f, 0.52f)
+                        pirateBossModel ?: pirateModel
+                    }
+                    else -> {
+                        when (abs(e.id.hashCode()) % 5) {
+                            0 -> {
+                                s.setVec3("uTintColor", 1.06f, 0.92f, 0.92f)
+                                pirateScoutModel ?: pirateModel
+                            }
+                            1 -> {
+                                s.setVec3("uTintColor", 1.12f, 0.78f, 0.74f)
+                                pirateModel
+                            }
+                            2 -> {
+                                s.setVec3("uTintColor", 1.10f, 0.86f, 0.82f)
+                                pirateSpeederModel ?: pirateModel
+                            }
+                            3 -> {
+                                s.setVec3("uTintColor", 1.04f, 0.88f, 0.78f)
+                                pirateMinerModel ?: pirateModel
+                            }
+                            else -> {
+                                s.setVec3("uTintColor", 1.08f, 0.84f, 0.84f)
+                                pirateRaiderModel ?: pirateModel
+                            }
                         }
                     }
                 }
                 drawLitObject(s, enemyModel, pirateMesh, 0.58f)
+
+                // Section 7 (#326): Glowing Boss/Capital Weakpoints (Reactor Core & Side Turrets)
+                if (e.isBoss) {
+                    val eRel = (e.pos - smoothCamPos).toVec3()
+                    val wpPulse = 0.6f + 0.4f * sin(engine.totalTime * 7f)
+                    val wpCol = if (e.weakPointFlash > 0.1f) Vec3(1.5f, 1.2f, 0.4f) else Vec3(1.25f, 0.25f, 0.20f)
+                    val wpScale = e.scaleMeters * 0.65f
+                    Mat4.composeTRS(eRel - drawOrient.forward() * (e.scaleMeters * 2.2f), drawOrient, Vec3(wpScale, wpScale, wpScale), modelMat)
+                    s.setMat4("uModel", modelMat)
+                    s.setVec3("uTintColor", wpCol * wpPulse)
+                    s.setFloat("uEmissive", 0.95f)
+                    drawLitObject(s, null, octaMesh, 0.8f)
+                    s.setFloat("uEmissive", 0.16f)
+                }
             }
 
-            // Allied Wingman Escort Drone (Quaternius Spaceship-D)
+            // Allied Wingman Escort Squadron (up to 3 Fighters in V-Formation #317)
             if (engine.wingman.owned && engine.wingman.pos.distanceSqTo(smoothCamPos) <= localDrawMaxSq) {
-                Mat4.composeTRS(
-                    (engine.wingman.pos - smoothCamPos).toVec3(),
-                    engine.wingman.orientation,
-                    Vec3(6.2f, 6.2f, 6.2f),
-                    modelMat
-                )
-                s.setMat4("uModel", modelMat)
-                s.setFloat("uFlash", 0f)
-                s.setVec3("uTintColor", 0.88f, 1.02f, 1.00f)
-                s.setFloat("uEmissive", 0.22f)
-                drawLitObject(s, wingmanModel, wingmanMesh, 0.62f)
+                val sqCount = engine.wingman.squadCount.coerceIn(1, 3)
+                val wRight = engine.wingman.orientation.rightDouble()
+                val wFwd = engine.wingman.orientation.forwardDouble()
+                for (wi in 0 until sqCount) {
+                    val vOff = when (wi) {
+                        0 -> Vec3d.ZERO
+                        1 -> -wRight * 65.0 - wFwd * 55.0
+                        else -> wRight * 65.0 - wFwd * 55.0
+                    }
+                    Mat4.composeTRS(
+                        (engine.wingman.pos + vOff - smoothCamPos).toVec3(),
+                        engine.wingman.orientation,
+                        Vec3(6.2f, 6.2f, 6.2f),
+                        modelMat
+                    )
+                    s.setMat4("uModel", modelMat)
+                    s.setFloat("uFlash", 0f)
+                    s.setVec3("uTintColor", 0.72f, 1.05f, 0.98f)
+                    s.setFloat("uEmissive", 0.24f)
+                    drawLitObject(s, wingmanModel, wingmanMesh, 0.62f)
+                }
             }
 
             // Homing 3D Torpedo Missiles (Kenney Rocket-A for agile fighters, Heavy Rocket-B for heavy ships & enemies)
@@ -1765,8 +1806,17 @@ class SpaceRenderer(
                         modelMat
                     )
                 } else {
-                    val sx = if (proj.isMissile) 5.5f else 2.8f
-                    val sz = if (proj.isMissile) 28f else 52f
+                    val sx = when {
+                        proj.isTorpedo -> 9.0f
+                        proj.isEmp -> 7.5f
+                        proj.isMissile -> 5.5f
+                        else -> 3.0f
+                    }
+                    val sz = when {
+                        proj.isTorpedo -> 36f
+                        proj.isMissile -> 28f
+                        else -> 58f
+                    }
                     Mat4.composeTRS(
                         (proj.pos - smoothCamPos).toVec3(),
                         q,
@@ -1778,6 +1828,36 @@ class SpaceRenderer(
                 fx.setVec4("uFxColor", proj.color.x * 1.4f, proj.color.y * 1.4f, proj.color.z * 1.4f, 0.95f)
                 unitBoxMesh?.draw()
             }
+
+            // Section 7 (#310, #320, #339): Space Mines, Gravity Bombs & High-Wake FSD Anomalies
+            for (hz in engine.deployedHazards) {
+                if (hz.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val hPos = (hz.pos - smoothCamPos).toVec3()
+                if (hz.isGravityBomb) {
+                    val gRad = 65f + 12f * sin(engine.totalTime * 5f)
+                    Mat4.composeTRS(hPos, Quat.IDENTITY, Vec3(gRad, gRad, gRad), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 1)
+                    fx.setVec4("uFxColor", 0.55f, 0.25f, 1.0f, 0.45f)
+                    sphereMesh?.draw()
+                } else {
+                    val mPulse = 0.65f + 0.35f * sin(engine.totalTime * 9f)
+                    Mat4.composeTRS(hPos, Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 2.5f), Vec3(16f, 16f, 16f), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 1)
+                    fx.setVec4("uFxColor", 1.0f, 0.25f, 0.15f, 0.90f * mPulse)
+                    sphereMesh?.draw()
+                }
+            }
+            for (wk in engine.highWakes) {
+                if (wk.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                Mat4.composeTRS((wk.pos - smoothCamPos).toVec3(), Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 1.4f), Vec3(95f, 1f, 95f), modelMat)
+                fx.setMat4("uModel", modelMat)
+                fx.setInt("uFxMode", 4)
+                fx.setVec4("uFxColor", 0.72f, 0.35f, 1.0f, 0.85f)
+                ringMesh?.draw()
+            }
+            fx.setInt("uFxMode", 0)
 
             val beamTarget = engine.miningBeamTarget
             if (beamTarget != null) {

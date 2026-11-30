@@ -1824,35 +1824,100 @@ object GalaxyGenerator {
         bossNameEn: String,
         rng: Random
     ): MutableList<EnemyShip> {
-        val enemies = ArrayList<EnemyShip>(count + 1)
+        val enemies = ArrayList<EnemyShip>(count + 4)
         for (i in 0 until count) {
             val a = rng.nextDouble() * (2.0 * PI)
             val d = 8_000.0 + rng.nextDouble() * 32_000.0
             val anchor = center + Vec3d(cos(a) * d, (rng.nextDouble() - 0.5) * 6_000.0, sin(a) * d)
-            val maxHp = 80f + danger * 35f
-            val maxSh = 45f + danger * 28f
+            val isSniper = i == count - 1 && count >= 3
+            val rank = when {
+                isSniper -> EnemyRank.SNIPER
+                i % 3 == 2 || danger >= 4 -> EnemyRank.ELITE
+                i % 2 == 1 || danger >= 2 -> EnemyRank.VETERAN
+                else -> EnemyRank.NOVICE
+            }
+            val rankMult = when (rank) {
+                EnemyRank.ELITE -> 1.45f
+                EnemyRank.VETERAN -> 1.2f
+                EnemyRank.SNIPER -> 1.15f
+                else -> 1.0f
+            }
+            val maxHp = (80f + danger * 35f) * rankMult
+            val maxSh = (45f + danger * 28f) * rankMult
             enemies.add(
                 EnemyShip(
                     id = "${prefix}_pirate_$i",
-                    nameAr = "قرصان فضائي #${i + 1}",
-                    nameEn = "Space Raider #${i + 1}",
+                    nameAr = if (isSniper) "قناص ريلغن #${i + 1}" else "قرصان ${rank.tagAr} #${i + 1}",
+                    nameEn = if (isSniper) "Railgun Sniper #${i + 1}" else "${rank.tagEn} Raider #${i + 1}",
                     pos = anchor,
                     hp = maxHp,
                     maxHp = maxHp,
                     shield = maxSh,
                     maxShield = maxSh,
-                    scaleMeters = 14f,
+                    scaleMeters = if (isSniper) 16f else 14f,
                     isBoss = false,
-                    bountyCredits = 220 + danger * 110,
+                    bountyCredits = ((220 + danger * 110) * rankMult).toInt(),
                     homeAnchor = anchor,
-                    patrolAngle = rng.nextFloat() * 6.28f
+                    patrolAngle = rng.nextFloat() * 6.28f,
+                    faction = EnemyFaction.PIRATE,
+                    rank = rank,
+                    isSniper = isSniper
+                )
+            )
+        }
+        // Section 7 (#301, #328): System Security / Allied Fleet Patrols for multi-faction battles!
+        val allyCount = if (danger <= 2) 2 else 1
+        for (ai in 0 until allyCount) {
+            val a = (ai + 0.5) * 2.2
+            val posA = center + Vec3d(cos(a) * 10_000.0, 900.0, sin(a) * 10_000.0)
+            val isSec = ai == 0
+            enemies.add(
+                EnemyShip(
+                    id = "${prefix}_ally_$ai",
+                    nameAr = if (isSec) "دورية أمن النظام #${ai + 1}" else "حليف الأسطول #${ai + 1}",
+                    nameEn = if (isSec) "System Security #${ai + 1}" else "Allied Escort #${ai + 1}",
+                    pos = posA,
+                    hp = 150f + danger * 35f,
+                    maxHp = 150f + danger * 35f,
+                    shield = 110f + danger * 25f,
+                    maxShield = 110f + danger * 25f,
+                    scaleMeters = 15f,
+                    isBoss = false,
+                    bountyCredits = 0,
+                    homeAnchor = posA,
+                    patrolAngle = rng.nextFloat() * 6.28f,
+                    faction = if (isSec) EnemyFaction.SECURITY else EnemyFaction.ALLIED_PATROL,
+                    rank = if (isSec) EnemyRank.SECURITY else EnemyRank.ALLY_PATROL
+                )
+            )
+        }
+        // Section 7 (#330): Ancient Sentinel Drone guarding high-danger/ruin sectors
+        if (danger >= 3) {
+            val sPos = center + Vec3d(-16_000.0, 3_500.0, 14_000.0)
+            enemies.add(
+                EnemyShip(
+                    id = "${prefix}_sentinel",
+                    nameAr = "حارس آلي أثري (Sentinel)",
+                    nameEn = "Ancient Sentinel Drone",
+                    pos = sPos,
+                    hp = 140f + danger * 40f,
+                    maxHp = 140f + danger * 40f,
+                    shield = 120f + danger * 30f,
+                    maxShield = 120f + danger * 30f,
+                    scaleMeters = 18f,
+                    isBoss = false,
+                    bountyCredits = 650 + danger * 150,
+                    homeAnchor = sPos,
+                    faction = EnemyFaction.SENTINEL,
+                    rank = EnemyRank.SENTINEL
                 )
             )
         }
         if (hasBoss) {
             val bossPos = center + Vec3d(0.0, 2_500.0, -24_000.0)
-            val hp = 520f + danger * 95f
-            val sh = 320f + danger * 75f
+            val isCap = danger >= 3
+            val hp = (if (isCap) 780f else 520f) + danger * 110f
+            val sh = (if (isCap) 460f else 320f) + danger * 85f
             enemies.add(
                 EnemyShip(
                     id = "${prefix}_boss",
@@ -1863,10 +1928,13 @@ object GalaxyGenerator {
                     maxHp = hp,
                     shield = sh,
                     maxShield = sh,
-                    scaleMeters = 38f,
+                    scaleMeters = if (isCap) 46f else 38f,
                     isBoss = true,
-                    bountyCredits = 1800 + danger * 400,
-                    homeAnchor = bossPos
+                    bountyCredits = 1800 + danger * 450,
+                    homeAnchor = bossPos,
+                    faction = EnemyFaction.PIRATE,
+                    rank = if (isCap) EnemyRank.CAPITAL else EnemyRank.BOSS,
+                    isCapitalShip = isCap
                 )
             )
         }

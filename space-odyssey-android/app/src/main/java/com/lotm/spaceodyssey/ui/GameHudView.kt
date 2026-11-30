@@ -125,6 +125,14 @@ class GameHudView(
     private val btnInterior = RectF()
     private val btnFireGroup = RectF()
 
+    // Section 7: Space Combat Weapons, Ordnance, Wingman Squad & Tactical Maneuver Pills
+    private val btnWeaponType = RectF()
+    private val btnOrdnanceType = RectF()
+    private val btnWingCmd = RectF()
+    private val btnFlip180 = RectF()
+    private val btnBoarding = RectF()
+    private val btnScanWake = RectF()
+
     // Top-right mini buttons
     private val btnCam = RectF()
     private val btnNav = RectF()
@@ -140,7 +148,7 @@ class GameHudView(
     private var lastSnapshot: HudSnapshot? = null
 
     private enum class ContextMode {
-        NONE, DOCK, WARP, WORMHOLE, ORBITAL, SIGNAL, LAND_PLANET, SURFACE_POI, WELD_SHIP, STARPORT
+        NONE, DOCK, WARP, WORMHOLE, ORBITAL, SIGNAL, LAND_PLANET, SURFACE_POI, WELD_SHIP, STARPORT, RANSOM
     }
 
     private val frameInvalidateRunnable = object : Runnable {
@@ -210,6 +218,14 @@ class GameHudView(
         btnAfmu.set(81f * d, 204f * d, 152f * d, 228f * d)
         btnCloak.set(157f * d, 204f * d, 218f * d, 228f * d)
         btnLights.set(223f * d, 204f * d, 284f * d, 228f * d)
+
+        // Section 7 Combat Arsenal & Tactical Maneuvers Rows (left)
+        btnWeaponType.set(12f * d, 233f * d, 102f * d, 257f * d)
+        btnOrdnanceType.set(107f * d, 233f * d, 194f * d, 257f * d)
+        btnWingCmd.set(199f * d, 233f * d, 268f * d, 257f * d)
+        btnFlip180.set(12f * d, 262f * d, 86f * d, 286f * d)
+        btnBoarding.set(91f * d, 262f * d, 160f * d, 286f * d)
+        btnScanWake.set(165f * d, 262f * d, 236f * d, 286f * d)
 
         btnStrafeUp.set(52f * d, this.h * 0.42f, 84f * d, this.h * 0.42f + 34f * d)
         btnStrafeDn.set(52f * d, this.h * 0.42f + 42f * d, 84f * d, this.h * 0.42f + 76f * d)
@@ -584,6 +600,14 @@ class GameHudView(
             drawSec6Pill(btnAfmu, Localization.btnAfmu(snap.language, snap.afmuCharges), snap.afmuCharges > 0, Color.rgb(52, 211, 153))
             drawSec6Pill(btnCloak, Localization.btnCloak(snap.language, snap.cloakActive), snap.cloakActive, Color.rgb(192, 132, 252))
             drawSec6Pill(btnLights, Localization.btnLights(snap.language, snap.headlightsOn), snap.headlightsOn, Color.rgb(250, 204, 21))
+
+            // Section 7 Tactical Combat Arsenal & Wingman Squadron Controls
+            drawSec6Pill(btnWeaponType, Localization.btnWeaponType(snap.language, snap.primaryWeapon), true, Color.rgb(34, 211, 238))
+            drawSec6Pill(btnOrdnanceType, Localization.btnOrdnanceType(snap.language, snap.secondaryOrdnance, snap), true, Color.rgb(249, 115, 22))
+            drawSec6Pill(btnWingCmd, Localization.btnWingCmd(snap.language, snap.wingmanCommand, snap.wingmanSquadCount), snap.wingmanSquadCount > 0, Color.rgb(52, 211, 153))
+            drawSec6Pill(btnFlip180, Localization.btnFlip180(snap.language), false, Color.rgb(250, 204, 21))
+            drawSec6Pill(btnBoarding, Localization.btnBoarding(snap.language), false, Color.rgb(244, 63, 94))
+            drawSec6Pill(btnScanWake, Localization.btnScanWake(snap.language), snap.highWakeNearby, Color.rgb(168, 85, 247))
         }
         textPaint.textAlign = Paint.Align.LEFT
     }
@@ -699,9 +723,18 @@ class GameHudView(
                 canvas.drawText(orbitLine, boxLeft + 10f * d, boxTop + 121f * d, subTextPaint)
             }
             val wattOverload = snap.usedWatts > snap.totalWatts
-            subTextPaint.color = if (wattOverload || snap.hullStressPct > 70f) Color.rgb(248, 113, 113) else Color.rgb(148, 163, 184)
+            subTextPaint.color = if (wattOverload || snap.hullStressPct > 70f || snap.notorietyLevel > 0 || snap.inNoFireZone) Color.rgb(248, 113, 113) else Color.rgb(148, 163, 184)
+            val sec7Status = buildString {
+                append("⚡${snap.usedWatts}/${snap.totalWatts}W")
+                if (snap.fleetCarrierOwned) append(" ★FC")
+                if (snap.killstreakCount >= 2) append(" 🔥${snap.killstreakCount}x")
+                if (snap.notorietyLevel > 0) append(" ☠N${snap.notorietyLevel}")
+                if (snap.inNoFireZone) append(" [NO-FIRE]")
+                if (snap.stationUnderSiege) append(" [SIEGE!]")
+                if (snap.nebulaSensorDisruption) append(" [JAM]")
+            }
             canvas.drawText(
-                "⚡${snap.usedWatts}/${snap.totalWatts}W | Stress ${snap.hullStressPct.toInt()}%${if (snap.fleetCarrierOwned) " | ★FC" else ""}",
+                sec7Status,
                 boxLeft + 10f * d,
                 boxTop + 135f * d,
                 subTextPaint
@@ -788,6 +821,11 @@ class GameHudView(
                 contextMode = ContextMode.WELD_SHIP
                 label = Localization.btnWeldShip(snap.language)
                 color = Color.rgb(34, 211, 238)
+            }
+            snap.pirateRansomCredits > 0 -> {
+                contextMode = ContextMode.RANSOM
+                label = Localization.btnRansom(snap.language, snap.pirateRansomCredits)
+                color = Color.rgb(250, 204, 21)
             }
             snap.nearSurfacePoiLabel != null -> {
                 contextMode = ContextMode.SURFACE_POI
@@ -908,7 +946,7 @@ class GameHudView(
 
         drawRoundBtn(btnLaser, Localization.btnFireLaser(snap.language), Color.rgb(34, 211, 238), engine.fireLaserHeld)
         drawRoundBtn(btnMine, Localization.btnMineScan(snap.language), Color.rgb(52, 211, 153), engine.mineScanHeld)
-        drawRoundBtn(btnMissile, "${Localization.btnMissile(snap.language)} (${snap.missiles})", Color.rgb(249, 115, 22), false)
+        drawRoundBtn(btnMissile, Localization.btnOrdnanceType(snap.language, snap.secondaryOrdnance, snap), Color.rgb(249, 115, 22), false)
         drawRoundBtn(btnBoost, Localization.btnBoost(snap.language), Color.rgb(250, 204, 21), engine.boostHeld)
         drawRoundBtn(btnLock, Localization.btnLockTarget(snap.language), Color.rgb(248, 113, 113), false)
         drawRoundBtn(btnFsd, Localization.btnSupercruise(snap.language, snap.supercruiseActive), Color.rgb(192, 132, 252), snap.supercruiseActive)
@@ -971,6 +1009,12 @@ class GameHudView(
             btnAfmu.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.activateAfmuRepair(); return }
             btnCloak.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.toggleCloakingDevice(); return }
             btnLights.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.toggleHeadlights(); return }
+            btnWeaponType.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.cycleWeaponType(); return }
+            btnOrdnanceType.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.cycleOrdnanceType(); return }
+            btnWingCmd.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.cycleWingmanCommand(); return }
+            btnFlip180.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.performBoostFlip180(); return }
+            btnBoarding.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.launchBoardingPod(); return }
+            btnScanWake.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.scanHighWake(); return }
             btnPurge.contains(x, y) -> {
                 when (lastSnapshot?.flightDomain) {
                     FlightDomain.SPACE, null -> engine.triggerFuelPurge()
@@ -1035,6 +1079,7 @@ class GameHudView(
                     ContextMode.SURFACE_POI -> engine.interactNearestSurfacePoi()
                     ContextMode.WELD_SHIP -> engine.weldShipHullOnSurface()
                     ContextMode.STARPORT -> callbacks.onDockClicked()
+                    ContextMode.RANSOM -> { engine.acceptPirateSurrender() }
                     ContextMode.NONE -> Unit
                 }
                 return

@@ -651,7 +651,56 @@ object OverlayDialogs {
             if (engine.hireOrUpgradeWingman()) onChanged()
         }
         wingCard.addView(wBtn)
-        box.addView(wingCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // Section 7 (#317): Expand Wingman Squadron up to 3 Fighters (V-Formation)
+        if (wOwned) {
+            val sqCount = engine.wingman.squadCount
+            val sqMax = sqCount >= 3
+            val sqCost = 2200 * sqCount
+            val sqBtnText = if (sqMax) {
+                Localization.text(lang, "تشكيل V-Formation مكتمل (3/3)", "V-Formation Squadron Full (3/3)")
+            } else {
+                Localization.text(lang, "إضافة مقاتلة للسرب ($sqCount/3) - $sqCost CR", "Add Squadron Wingman ($sqCount/3) - $sqCost CR")
+            }
+            val sqBtn = makeButton(ctx, sqBtnText, 0xFF0284C7.toInt(), enabled = !sqMax && engine.player.credits >= sqCost) {
+                if (engine.expandWingmanSquadron()) onChanged()
+            }
+            wingCard.addView(sqBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8 })
+        }
+        box.addView(wingCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 12 })
+
+        // Section 7 (#327, #328, #329): Notoriety & Black-Market Bounty Clearing
+        val notLv = engine.player.notorietyLevel
+        val btyCr = engine.player.playerBountyCredits
+        val bCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = sciFiCardBg(0xFF0F172A.toInt(), if (notLv > 0) 0xFFEF4444.toInt() else 0xFF38BDF8.toInt())
+            setPadding(16, 12, 16, 12)
+        }
+        bCard.addView(
+            makeText(
+                ctx,
+                Localization.text(
+                    lang,
+                    "☠ السجل الأمني: سمعة إجرامية [$notLv/5] | باونتي عليك: $btyCr CR",
+                    "☠ Security Record: Notoriety [$notLv/5] | Bounty on Head: $btyCr CR"
+                ),
+                12.5f,
+                if (notLv > 0) 0xFFF87171.toInt() else 0xFF93C5FD.toInt(),
+                true
+            )
+        )
+        val launderFee = (btyCr * 0.65f).toInt().coerceAtLeast(150)
+        val launderBtn = makeButton(
+            ctx,
+            Localization.text(lang, "تبييض السجل الجنائي بالسوق السوداء (-$launderFee CR)", "Launder Bounty via Black Market (-$launderFee CR)"),
+            0xFFB91C1C.toInt(),
+            enabled = (notLv > 0 || btyCr > 0) && engine.player.credits >= launderFee
+        ) {
+            if (engine.launderBountyAtBlackMarket()) onChanged()
+        }
+        bCard.addView(launderBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8 })
+        box.addView(bCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
     private fun buildEngineeringTab(ctx: Context, engine: GameEngine, box: LinearLayout, inStation: Boolean, onChanged: () -> Unit) {

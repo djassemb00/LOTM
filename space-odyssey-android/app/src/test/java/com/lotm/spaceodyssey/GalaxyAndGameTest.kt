@@ -678,4 +678,123 @@ class GalaxyAndGameTest {
         assertTrue(restored.player.fleetCarrierOwned)
         assertEquals(1, restored.player.shieldBoostersCount)
     }
+
+    @Test
+    fun testSection7TacticalCombatAiAndWeapons() {
+        val engine = GameEngine(soundEngine = null)
+        engine.player.credits = 60_000
+
+        // 1. Multi-Faction Fleet Battles, Sniper, Sentinel & Capital Dreadnoughts (#301-#303, #330, #340)
+        val dangerSys = engine.storySystems[3]
+        assertTrue("System must have Piracy Raiders", dangerSys.enemies.any { it.faction == EnemyFaction.PIRATE })
+        assertTrue("System must have System Security / Allied Escorts", dangerSys.enemies.any { it.faction == EnemyFaction.SECURITY || it.faction == EnemyFaction.ALLIED_PATROL })
+        assertTrue("High-danger system must spawn Ancient Sentinel Drone", dangerSys.enemies.any { it.faction == EnemyFaction.SENTINEL })
+        assertTrue("High-danger system must spawn Capital Dreadnought", dangerSys.enemies.any { it.isCapitalShip && it.rank == EnemyRank.CAPITAL })
+        assertTrue("System must spawn Railgun Sniper", dangerSys.enemies.any { it.isSniper && it.rank == EnemyRank.SNIPER })
+
+        // 2. Primary Weapons (Railgun, EMP Disruptor) & Secondary Ordnance (Torpedo, Space Mine, Gravity Bomb) (#304-#313, #339)
+        engine.throttle = 0f
+        engine.player.vel = Vec3d.ZERO
+        engine.cycleWeaponType()
+        assertEquals(WeaponType.RAILGUN, engine.player.primaryWeapon)
+        val targetPirate = engine.currentSystem().enemies.first { it.faction == EnemyFaction.PIRATE }
+        targetPirate.vel = Vec3d.ZERO
+        engine.lockedTargetId = targetPirate.id
+        engine.player.pos = targetPirate.pos + Vec3d(0.0, 0.0, 320.0)
+        engine.player.orientation = com.lotm.spaceodyssey.engine.Quat.IDENTITY
+        engine.fireLaserHeld = true
+        engine.update(0.03f)
+        engine.fireLaserHeld = false
+        assertTrue("Railgun projectiles should launch with rail flag", engine.projectiles.any { it.isRailgun && it.isPlayer })
+
+        // Cycle to EMP Disruptor and disable target shields/subsystems
+        while (engine.player.primaryWeapon != WeaponType.EMP_DISRUPTOR) {
+            engine.cycleWeaponType()
+        }
+        engine.player.laserCooldown = 0f
+        engine.player.pos = targetPirate.pos + Vec3d(0.0, 0.0, 320.0)
+        engine.player.vel = Vec3d.ZERO
+        engine.fireLaserHeld = true
+        repeat(8) { engine.update(0.05f) }
+        engine.fireLaserHeld = false
+        assertTrue("EMP Disruptor should disrupt target systems", targetPirate.empDisruptedTimer > 0f)
+
+        // Heavy Torpedo, Proximity Space Mine, and Gravity Bomb
+        engine.cycleOrdnanceType()
+        assertEquals(OrdnanceType.HEAVY_TORPEDO, engine.player.secondaryOrdnance)
+        val torpBefore = engine.player.torpedoes
+        engine.fireMissile()
+        assertEquals(torpBefore - 1, engine.player.torpedoes)
+        assertTrue(engine.projectiles.any { it.isTorpedo && it.isPlayer })
+
+        engine.cycleOrdnanceType()
+        assertEquals(OrdnanceType.SPACE_MINE, engine.player.secondaryOrdnance)
+        engine.player.ordnanceCooldown = 0f
+        engine.fireMissile()
+        assertTrue("Space mine should be deployed in world", engine.deployedHazards.any { !it.isGravityBomb })
+
+        engine.cycleOrdnanceType()
+        assertEquals(OrdnanceType.GRAVITY_BOMB, engine.player.secondaryOrdnance)
+        engine.player.ordnanceCooldown = 0f
+        engine.fireMissile()
+        assertTrue("Gravity bomb should be deployed in world", engine.deployedHazards.any { it.isGravityBomb })
+
+        // 3. Wingman Squadron (up to 3 V-Formation) & Tactical Commands (#316, #317)
+        assertTrue(engine.hireOrUpgradeWingman())
+        assertTrue(engine.expandWingmanSquadron())
+        assertTrue(engine.expandWingmanSquadron())
+        assertEquals(3, engine.wingman.squadCount)
+        engine.cycleWingmanCommand()
+        assertEquals(WingmanCommand.ATTACK_TARGET, engine.wingman.command)
+
+        // 4. Tactical 180° Boost Flip Maneuver (#336)
+        val fwdBefore = engine.player.orientation.forwardDouble()
+        assertTrue(engine.performBoostFlip180())
+        val fwdAfter = engine.player.orientation.forwardDouble()
+        assertTrue("180° Boost Flip must reverse ship nose", fwdBefore.dot(fwdAfter) < -0.9)
+
+        // 5. Pirate Ransom Surrender, High-Wake Scan & Boarding Pod (#320, #321, #348)
+        val boardTarget = engine.currentSystem().enemies.first { it.alive && it.faction == EnemyFaction.PIRATE && !it.isBoss }
+        boardTarget.enginesHp = 0f
+        engine.player.pos = boardTarget.pos + Vec3d(0.0, 0.0, 450.0)
+        engine.lockedTargetId = boardTarget.id
+        val creditsBeforeBoard = engine.player.credits
+        assertTrue(engine.launchBoardingPod())
+        assertFalse("Boarded enemy must be captured/cleared", boardTarget.alive)
+        assertTrue(engine.player.credits > creditsBeforeBoard)
+
+        engine.highWakes.add(HighWakeAnomaly("test_wake", engine.player.pos + Vec3d(0.0, 0.0, -500.0), "قرصان", "Raider", 500))
+        assertTrue(engine.scanHighWake())
+
+        // 6. Notoriety & Black Market Bounty Clearing (#327-#329) & Save/Load Persistence
+        val secShip = engine.currentSystem().enemies.first { it.faction == EnemyFaction.SECURITY && it.alive }
+        secShip.vel = Vec3d.ZERO
+        engine.player.vel = Vec3d.ZERO
+        engine.player.pos = secShip.pos + Vec3d(0.0, 0.0, 320.0)
+        engine.player.orientation = com.lotm.spaceodyssey.engine.Quat.IDENTITY
+        engine.lockedTargetId = secShip.id
+        engine.player.primaryWeapon = WeaponType.PULSE_LASER
+        engine.player.laserCooldown = 0f
+        engine.fireLaserHeld = true
+        repeat(10) { engine.update(0.05f) }
+        engine.fireLaserHeld = false
+        assertTrue("Attacking Security must increase Notoriety & Bounty", engine.player.notorietyLevel >= 1 && engine.player.playerBountyCredits > 0)
+        assertTrue(engine.launderBountyAtBlackMarket())
+        assertEquals(0, engine.player.notorietyLevel)
+        assertEquals(0, engine.player.playerBountyCredits)
+
+        val json = SaveManager.serializeState(
+            engine.player,
+            engine.missions,
+            engine.storySystems,
+            engine.currentSystem(),
+            engine.wingman,
+            LoadedSettings()
+        )
+        val restored = GameEngine(soundEngine = null)
+        SaveManager.deserializeState(json, restored)
+        assertEquals(3, restored.wingman.squadCount)
+        assertEquals(WingmanCommand.ATTACK_TARGET, restored.wingman.command)
+        assertEquals(OrdnanceType.GRAVITY_BOMB, restored.player.secondaryOrdnance)
+    }
 }

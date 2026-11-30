@@ -227,4 +227,25 @@ object Localization {
     fun btnDistress(lang: Language, on: Boolean) = if (on) text(lang, "استغاثة!", "SOS:ON") else text(lang, "استغاثة", "SOS")
     fun btnFireGroup(fg: FireGroup) = if (fg == FireGroup.GROUP_1) "G1" else "G2"
     fun tabShipyardEngineering(lang: Language) = text(lang, "هندسة وتخصيص", "Engineering & Mods")
+
+    // Section 7: Space Combat, Weapons, Ordnance, Wingman Squad & Tactical Maneuvers
+    fun btnWeaponType(lang: Language, w: WeaponType) = text(lang, w.nameAr, w.nameEn)
+    fun btnOrdnanceType(lang: Language, o: OrdnanceType, snap: HudSnapshot): String = when (o) {
+        OrdnanceType.SEEKER_MISSILE -> text(lang, "صاروخ:${snap.missiles}", "MSL:${snap.missiles}")
+        OrdnanceType.HEAVY_TORPEDO -> text(lang, "طوربيد:${snap.torpedoes}", "TORP:${snap.torpedoes}")
+        OrdnanceType.SPACE_MINE -> text(lang, "لغم:${snap.mines}", "MINE:${snap.mines}")
+        OrdnanceType.GRAVITY_BOMB -> text(lang, "جاذبية:${snap.gravityBombs}", "GRAV:${snap.gravityBombs}")
+    }
+    fun btnWingCmd(lang: Language, cmd: WingmanCommand, count: Int): String = if (count <= 0) {
+        text(lang, "سرب:0", "SQD:0")
+    } else when (cmd) {
+        WingmanCommand.ESCORT -> text(lang, "مرافقة($count)", "ESC($count)")
+        WingmanCommand.ATTACK_TARGET -> text(lang, "هجوم($count)", "ATK($count)")
+        WingmanCommand.DEFEND_PLAYER -> text(lang, "دفاع($count)", "DEF($count)")
+        WingmanCommand.RECALL -> text(lang, "تراجع($count)", "RCL($count)")
+    }
+    fun btnFlip180(lang: Language) = text(lang, "التفاف180", "FLIP180")
+    fun btnBoarding(lang: Language) = text(lang, "اقتحام", "BOARD")
+    fun btnScanWake(lang: Language) = text(lang, "مسح قفز", "WAKE")
+    fun btnRansom(lang: Language, cr: Int) = text(lang, "قبول فدية +$cr", "ACCEPT RANSOM +$cr")
 }

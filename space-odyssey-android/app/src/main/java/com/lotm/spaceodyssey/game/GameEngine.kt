@@ -35,11 +35,14 @@ class GameEngine(
     val deployedProbes = ArrayList<DeployedProbe>(6)
     val shockwaves = ArrayList<ShockwaveRing>(8)
     val decoys = ArrayList<DecoyCountermeasure>(16)
+    val highWakes = ArrayList<HighWakeAnomaly>(8)
+    val deployedHazards = ArrayList<DeployedMineOrHazard>(16)
     val fighterDrone = ShipFighterDrone()
     val particles = ParticleSystem(540)
 
     var fleetCarrierPos: Vec3d = Vec3d(2_200.0, 220.0, -3_200.0)
     private var pointDefenseCooldown: Float = 0f
+    private var stationTurretCooldown: Float = 0f
     private var hullLeakAccum: Float = 0f
     private var distressRescueTimer: Float = 0f
 
@@ -360,7 +363,27 @@ class GameEngine(
             player.interiorRoomIdx = 0
             player.interiorWalkZ = 0f
             decoys.clear()
+            highWakes.clear()
+            deployedHazards.clear()
             fighterDrone.active = false
+
+            player.primaryWeapon = WeaponType.PULSE_LASER
+            player.secondaryOrdnance = OrdnanceType.SEEKER_MISSILE
+            player.torpedoes = 4
+            player.mines = 6
+            player.gravityBombs = 2
+            player.ordnanceCooldown = 0f
+            player.notorietyLevel = 0
+            player.playerBountyCredits = 0
+            player.killstreakCount = 0
+            player.killstreakTimer = 0f
+            player.boostFlipCooldown = 0f
+            player.inNoFireZone = false
+            player.noFireViolationTimer = 0f
+            player.pirateRansomEnemyId = null
+            player.pirateRansomCredits = 0
+            player.nebulaSensorDisruption = false
+            player.stationUnderSiege = false
 
             player.totalLyTraveled = 0.0
             player.visitedSeeds.clear()
@@ -373,6 +396,8 @@ class GameEngine(
 
             wingman.owned = false
             wingman.level = 1
+            wingman.squadCount = 1
+            wingman.command = WingmanCommand.ESCORT
             wingman.pos = player.pos + Vec3d(120.0, 24.0, 45.0)
 
             for (sys in storySystems) {
@@ -463,7 +488,15 @@ class GameEngine(
                 player.heat = (player.heat + dt * 5.2f).coerceAtMost(155f)
             }
             if (player.cloakCooldown > 0f) player.cloakCooldown = (player.cloakCooldown - dt).coerceAtLeast(0f)
+            if (player.ordnanceCooldown > 0f) player.ordnanceCooldown = (player.ordnanceCooldown - dt).coerceAtLeast(0f)
+            if (player.boostFlipCooldown > 0f) player.boostFlipCooldown = (player.boostFlipCooldown - dt).coerceAtLeast(0f)
+            if (player.killstreakTimer > 0f) {
+                player.killstreakTimer = (player.killstreakTimer - dt).coerceAtLeast(0f)
+                if (player.killstreakTimer <= 0f) player.killstreakCount = 0
+            }
+            if (player.noFireViolationTimer > 0f) player.noFireViolationTimer = (player.noFireViolationTimer - dt).coerceAtLeast(0f)
             if (pointDefenseCooldown > 0f) pointDefenseCooldown = (pointDefenseCooldown - dt).coerceAtLeast(0f)
+            if (stationTurretCooldown > 0f) stationTurretCooldown = (stationTurretCooldown - dt).coerceAtLeast(0f)
             if (slingshotBannerCooldown > 0f) slingshotBannerCooldown = (slingshotBannerCooldown - dt).coerceAtLeast(0f)
 
             val sys = currentSystem()
@@ -548,6 +581,7 @@ class GameEngine(
 
             updatePlayerFlight(dt, sys)
             updateSection6Subsystems(dt, sys)
+            updateSection7Systems(dt, sys)
             updateWingman(dt, sys)
             updateProbesAndDebris(dt, sys)
             updateWeaponsAndMining(dt, sys)
@@ -790,9 +824,11 @@ class GameEngine(
             )
         }
 
+        player.nebulaSensorDisruption = false
         for (nc in sys.nebulaClouds) {
             if (player.pos.distanceTo(nc.pos) <= nc.radiusMeters) {
                 currentNebulaName = Localization.text(language, nc.nameAr, nc.nameEn)
+                player.nebulaSensorDisruption = true
                 when (nc.kind) {
                     NebulaCloudKind.IONIZED, NebulaCloudKind.PULSAR_WIND -> {
                         player.insideIonCloud = true
@@ -1342,6 +1378,13 @@ class GameEngine(
         if (player.missileCooldown > 0f) player.missileCooldown -= dt
     }
 
+    private fun isHostileToPlayer(e: EnemyShip): Boolean {
+        return when (e.faction) {
+            EnemyFaction.PIRATE, EnemyFaction.SENTINEL -> true
+            EnemyFaction.SECURITY, EnemyFaction.ALLIED_PATROL -> player.notorietyLevel > 0
+        }
+    }
+
     private fun updateWingman(dt: Float, sys: StarSystem) {
         if (!wingman.owned) return
         wingman.orbitPhase += dt * 0.85f
@@ -1350,33 +1393,47 @@ class GameEngine(
             player.orientation.upDouble() * (28.0 + sin(wingman.orbitPhase.toDouble()) * 14.0) -
             player.orientation.forwardDouble() * 45.0
 
-        val nearestHostile = if (player.supercruiseActive) null else {
-            sys.enemies.filter { it.alive && it.pos.distanceTo(player.pos) < 30_000.0 }
-                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+        val lockedHostile = sys.enemies.firstOrNull { it.id == lockedTargetId && it.alive && isHostileToPlayer(it) }
+        val nearestHostile = if (player.supercruiseActive || wingman.command == WingmanCommand.RECALL) {
+            null
+        } else when (wingman.command) {
+            WingmanCommand.ATTACK_TARGET -> lockedHostile ?: sys.enemies.filter { it.alive && isHostileToPlayer(it) && it.pos.distanceTo(player.pos) < 35_000.0 }.minByOrNull { it.pos.distanceSqTo(player.pos) }
+            WingmanCommand.DEFEND_PLAYER -> sys.enemies.filter { it.alive && isHostileToPlayer(it) && it.pos.distanceTo(player.pos) < 12_000.0 }.minByOrNull { it.pos.distanceSqTo(player.pos) }
+            WingmanCommand.ESCORT -> sys.enemies.filter { it.alive && isHostileToPlayer(it) && it.pos.distanceTo(player.pos) < 30_000.0 }.minByOrNull { it.pos.distanceSqTo(player.pos) }
+            WingmanCommand.RECALL -> null
         }
 
         if (nearestHostile != null) {
             val aimDir = (nearestHostile.pos - wingman.pos).normalized()
             val desiredQ = Quat.lookRotation(aimDir.toVec3(), Vec3.UP)
             wingman.orientation = wingman.orientation.slerp(desiredQ, (dt * 4f).coerceIn(0f, 1f))
-            val combatOrbit = formationPos.lerp(nearestHostile.pos - aimDir * 1_800.0, 0.35)
+            val combatOrbit = formationPos.lerp(nearestHostile.pos - aimDir * 1_800.0, if (wingman.command == WingmanCommand.DEFEND_PLAYER) 0.25 else 0.45)
             wingman.pos = wingman.pos.lerp(combatOrbit, (dt * 3.5).coerceIn(0.0, 1.0))
 
             wingman.fireCooldown -= dt
             if (wingman.fireCooldown <= 0f) {
-                wingman.fireCooldown = (0.85f - wingman.level * 0.11f).coerceAtLeast(0.28f)
-                projectiles.add(
-                    Projectile(
-                        pos = wingman.pos + aimDir * 18.0,
-                        vel = aimDir * 8_800.0,
-                        isPlayer = true,
-                        isMissile = false,
-                        targetEnemyId = null,
-                        damage = 10f + wingman.level * 5f,
-                        life = 2.4f,
-                        color = Vec3(0.25f, 1.0f, 0.72f)
+                wingman.fireCooldown = (0.85f - wingman.level * 0.11f).coerceAtLeast(0.26f)
+                val sq = wingman.squadCount.coerceIn(1, 3)
+                val wRight = wingman.orientation.rightDouble()
+                for (si in 0 until sq) {
+                    val latOff = when (si) {
+                        0 -> Vec3d.ZERO
+                        1 -> -wRight * 65.0
+                        else -> wRight * 65.0
+                    }
+                    projectiles.add(
+                        Projectile(
+                            pos = wingman.pos + latOff + aimDir * 18.0,
+                            vel = aimDir * 9_000.0,
+                            isPlayer = true,
+                            isMissile = false,
+                            targetEnemyId = null,
+                            damage = 10f + wingman.level * 4.5f,
+                            life = 2.4f,
+                            color = Vec3(0.25f, 1.0f, 0.72f)
+                        )
                     )
-                )
+                }
             }
         } else {
             wingman.pos = wingman.pos.lerp(formationPos, (dt * 4.5).coerceIn(0.0, 1.0))
@@ -1467,9 +1524,45 @@ class GameEngine(
                 player.cloakTimer = 0f
                 showBanner(Localization.text(language, "تم كشف الإخفاء بسبب إطلاق النار!", "Cloak Disengaged on Weapon Fire!"), 2.0f)
             }
+            // Section 7 (#337): Station No-Fire Zone infraction check
+            if (player.inNoFireZone && player.noFireViolationTimer <= 0f) {
+                player.noFireViolationTimer = 5.0f
+                player.playerBountyCredits += 150
+                if (player.notorietyLevel == 0) player.notorietyLevel = 1
+                soundEngine?.playAlert()
+                showBanner(Localization.text(language, "انتهاك منطقة حظر إطلاق النار قرب المحطة! غرامة +150 CR", "NO-FIRE ZONE VIOLATION! +150 CR Bounty Issued!"), 2.6f)
+            }
+
+            val wep = player.primaryWeapon
             val isGroup2 = player.fireGroup == FireGroup.GROUP_2
-            player.laserCooldown = if (isGroup2) player.fireRate() * 1.45f else player.fireRate()
-            player.heat = (player.heat + (if (isGroup2) 4.4f else 2.8f)).coerceAtMost(155f)
+            val baseRate = player.fireRate()
+            player.laserCooldown = when (wep) {
+                WeaponType.BEAM_LASER -> baseRate * 0.42f
+                WeaponType.AUTOCANNON -> baseRate * 0.65f
+                WeaponType.PULSE_LASER -> baseRate
+                WeaponType.PLASMA_CANNON -> baseRate * 2.1f
+                WeaponType.RAILGUN -> baseRate * 2.6f
+                WeaponType.EMP_DISRUPTOR -> baseRate * 2.3f
+            } * (if (isGroup2) 1.25f else 1.0f)
+
+            val heatAdd = when (wep) {
+                WeaponType.PLASMA_CANNON -> 8.2f
+                WeaponType.RAILGUN -> 7.4f
+                WeaponType.BEAM_LASER -> 3.4f
+                WeaponType.AUTOCANNON -> 1.1f
+                WeaponType.EMP_DISRUPTOR -> 5.0f
+                WeaponType.PULSE_LASER -> 2.8f
+            } * (if (isGroup2) 1.2f else 1.0f)
+            player.heat = (player.heat + heatAdd).coerceAtMost(155f)
+
+            val boltSpeed = when (wep) {
+                WeaponType.RAILGUN -> 24_000.0
+                WeaponType.BEAM_LASER -> 14_500.0
+                WeaponType.AUTOCANNON -> 11_000.0
+                WeaponType.PULSE_LASER -> 9_500.0
+                WeaponType.EMP_DISRUPTOR -> 8_800.0
+                WeaponType.PLASMA_CANNON -> 6_200.0
+            }
             var aimDir = fwdD
             val targetEnemy = sys.enemies.firstOrNull { it.id == lockedTargetId && it.alive }
             if (targetEnemy != null) {
@@ -1480,45 +1573,58 @@ class GameEngine(
                     WeaponMountMode.GIMBALLED -> 0.70
                     WeaponMountMode.FIXED -> 0.96
                 }
-                if (dist < 28_000.0 && toEnemy.normalized().dot(fwdD) >= trackCone) {
-                    // Second-order Lead Target Predictor (#100) + Gimbal/Turret Mount (#271)
+                if (dist < 34_000.0 && toEnemy.normalized().dot(fwdD) >= trackCone) {
                     val leadPos = OrbitalMechanics.computeLeadTargetPos(
-                        player.pos, player.vel, 9_500.0, targetEnemy.pos, targetEnemy.vel, targetEnemy.accel
+                        player.pos, player.vel, boltSpeed, targetEnemy.pos, targetEnemy.vel, targetEnemy.accel
                     )
                     aimDir = (leadPos - player.pos).normalized()
                 }
             }
-            val boltSpeed = if (isGroup2) 8_200.0 else 9_500.0
-            val dmg = player.laserDamage() * (if (isGroup2) 1.38f else 1.0f)
-            val boltColor = if (isGroup2) Vec3(1.0f, 0.45f, 0.20f) else Vec3(0.18f, 0.95f, 1.0f)
-            projectiles.add(
-                Projectile(
-                    pos = player.pos + rightD * 14.0 + fwdD * 12.0,
-                    vel = aimDir * boltSpeed + player.vel * 0.25,
-                    isPlayer = true,
-                    isMissile = false,
-                    targetEnemyId = null,
-                    damage = dmg * 0.5f,
-                    life = 2.6f,
-                    color = boltColor
+            val dmgMult = when (wep) {
+                WeaponType.RAILGUN -> 2.65f
+                WeaponType.PLASMA_CANNON -> 2.40f
+                WeaponType.EMP_DISRUPTOR -> 0.95f
+                WeaponType.AUTOCANNON -> 0.85f
+                WeaponType.BEAM_LASER -> 0.56f
+                WeaponType.PULSE_LASER -> 1.0f
+            } * (if (isGroup2) 1.32f else 1.0f)
+            val dmg = player.laserDamage() * dmgMult
+            val boltColor = when (wep) {
+                WeaponType.RAILGUN -> Vec3(0.55f, 0.95f, 1.0f)
+                WeaponType.PLASMA_CANNON -> Vec3(1.0f, 0.35f, 0.85f)
+                WeaponType.BEAM_LASER -> Vec3(1.0f, 0.22f, 0.22f)
+                WeaponType.AUTOCANNON -> Vec3(1.0f, 0.82f, 0.32f)
+                WeaponType.EMP_DISRUPTOR -> Vec3(0.35f, 0.65f, 1.0f)
+                WeaponType.PULSE_LASER -> if (isGroup2) Vec3(1.0f, 0.45f, 0.20f) else Vec3(0.18f, 0.95f, 1.0f)
+            }
+            val isRail = wep == WeaponType.RAILGUN
+            val isPlas = wep == WeaponType.PLASMA_CANNON
+            val isEmp = wep == WeaponType.EMP_DISRUPTOR
+            for (side in intArrayOf(1, -1)) {
+                projectiles.add(
+                    Projectile(
+                        pos = player.pos + rightD * (14.0 * side) + fwdD * 12.0,
+                        vel = aimDir * boltSpeed + player.vel * 0.25,
+                        isPlayer = true,
+                        isMissile = false,
+                        targetEnemyId = null,
+                        damage = dmg * 0.5f,
+                        life = if (isRail) 1.8f else 2.6f,
+                        color = boltColor,
+                        isRailgun = isRail,
+                        isPlasma = isPlas,
+                        isEmp = isEmp
+                    )
                 )
-            )
-            projectiles.add(
-                Projectile(
-                    pos = player.pos - rightD * 14.0 + fwdD * 12.0,
-                    vel = aimDir * boltSpeed + player.vel * 0.25,
-                    isPlayer = true,
-                    isMissile = false,
-                    targetEnemyId = null,
-                    damage = dmg * 0.5f,
-                    life = 2.6f,
-                    color = boltColor
-                )
-            )
-            // Cannon Kinetic Recoil (#76): lighter ships kick back noticeably
-            val recoilImpulse = 18.0 * (48.0 / player.totalMassTons()).coerceIn(0.35, 1.8)
+            }
+            val recoilImpulse = (if (isRail) 42.0 else if (isPlas) 34.0 else 18.0) * (48.0 / player.totalMassTons()).coerceIn(0.35, 1.8)
             player.vel = player.vel - aimDir * recoilImpulse
-            soundEngine?.playLaser()
+            when (wep) {
+                WeaponType.RAILGUN -> soundEngine?.playRailgun()
+                WeaponType.PLASMA_CANNON -> soundEngine?.playPlasma()
+                WeaponType.EMP_DISRUPTOR -> soundEngine?.playEmp()
+                else -> soundEngine?.playLaser()
+            }
         }
 
         miningBeamTarget = null
@@ -1691,35 +1797,109 @@ class GameEngine(
     fun fireMissile() {
         synchronized(stateLock) {
             if (paused || warpTimer > 0f || player.supercruiseActive) return
-            if (player.missiles <= 0) {
-                showBanner(Localization.text(language, "نفدت الصواريخ! اشترِ من المحطة", "Out of missiles! Restock at station"), 2f)
-                return
+            when (player.secondaryOrdnance) {
+                OrdnanceType.SEEKER_MISSILE -> {
+                    if (player.missiles <= 0) {
+                        showBanner(Localization.text(language, "نفدت الصواريخ! اشترِ من المحطة", "Out of missiles! Restock at station"), 2f)
+                        return
+                    }
+                    if (player.missileCooldown > 0f) return
+                    player.missiles -= 1
+                    player.missileCooldown = 0.65f
+                    player.heat = (player.heat + 7f).coerceAtMost(155f)
+                    val sys = currentSystem()
+                    val target = sys.enemies.firstOrNull { it.id == lockedTargetId && it.alive && isHostileToPlayer(it) }
+                        ?: sys.enemies.filter { it.alive && isHostileToPlayer(it) }.minByOrNull { it.pos.distanceSqTo(player.pos) }
+                    val fwd = player.orientation.forwardDouble()
+                    projectiles.add(
+                        Projectile(
+                            pos = player.pos + fwd * 18.0,
+                            vel = fwd * 5_500.0 + player.vel * 0.4,
+                            isPlayer = true,
+                            isMissile = true,
+                            targetEnemyId = target?.id,
+                            damage = 55f + (player.upgrades[UpgradeType.WEAPON]!! - 1) * 18f,
+                            life = 5.2f,
+                            color = Vec3(1.0f, 0.55f, 0.15f)
+                        )
+                    )
+                    val recoil = 75.0 * (48.0 / player.totalMassTons()).coerceIn(0.35, 1.8)
+                    player.vel = player.vel - fwd * recoil
+                    soundEngine?.playMissile()
+                }
+                OrdnanceType.HEAVY_TORPEDO -> {
+                    if (player.torpedoes <= 0) {
+                        showBanner(Localization.text(language, "نفدت الطوربيدات الثقيلة!", "Out of Heavy Torpedoes!"), 2f)
+                        return
+                    }
+                    if (player.ordnanceCooldown > 0f) return
+                    player.torpedoes -= 1
+                    player.ordnanceCooldown = 1.6f
+                    player.heat = (player.heat + 11f).coerceAtMost(155f)
+                    val sys = currentSystem()
+                    val target = sys.enemies.firstOrNull { it.id == lockedTargetId && it.alive }
+                    val fwd = player.orientation.forwardDouble()
+                    projectiles.add(
+                        Projectile(
+                            pos = player.pos + fwd * 24.0,
+                            vel = fwd * 3_400.0 + player.vel * 0.3,
+                            isPlayer = true,
+                            isMissile = true,
+                            targetEnemyId = target?.id,
+                            damage = 195f + (player.upgrades[UpgradeType.WEAPON]!! - 1) * 40f,
+                            life = 8.0f,
+                            color = Vec3(1.0f, 0.18f, 0.55f),
+                            isTorpedo = true
+                        )
+                    )
+                    soundEngine?.playMissile()
+                    showBanner(Localization.text(language, "إطلاق طوربيد ثقيل خارق للدروع!", "Heavy Armor-Piercing Torpedo Away!"), 2.0f)
+                }
+                OrdnanceType.SPACE_MINE -> {
+                    if (player.mines <= 0) {
+                        showBanner(Localization.text(language, "نفدت الألغام الفضائية!", "Out of Proximity Mines!"), 2f)
+                        return
+                    }
+                    if (player.ordnanceCooldown > 0f) return
+                    player.mines -= 1
+                    player.ordnanceCooldown = 0.9f
+                    val back = -player.orientation.forwardDouble()
+                    deployedHazards.add(
+                        DeployedMineOrHazard(
+                            id = "mine_${totalTime.toInt()}_${player.mines}",
+                            pos = player.pos + back * 35.0,
+                            isGravityBomb = false,
+                            life = 28f,
+                            radiusMeters = 680.0,
+                            damage = 140f
+                        )
+                    )
+                    soundEngine?.playChaffOrFlare()
+                    showBanner(Localization.text(language, "تم زرع لغم تقارب فضائي!", "Space Proximity Mine Deployed!"), 1.8f)
+                }
+                OrdnanceType.GRAVITY_BOMB -> {
+                    if (player.gravityBombs <= 0) {
+                        showBanner(Localization.text(language, "نفدت قنابل الجاذبية!", "Out of Gravity Bombs!"), 2f)
+                        return
+                    }
+                    if (player.ordnanceCooldown > 0f) return
+                    player.gravityBombs -= 1
+                    player.ordnanceCooldown = 2.5f
+                    val fwd = player.orientation.forwardDouble()
+                    deployedHazards.add(
+                        DeployedMineOrHazard(
+                            id = "grav_${totalTime.toInt()}_${player.gravityBombs}",
+                            pos = player.pos + fwd * 850.0,
+                            isGravityBomb = true,
+                            life = 7.5f,
+                            radiusMeters = 3_600.0,
+                            damage = 175f
+                        )
+                    )
+                    soundEngine?.playGravityBomb()
+                    showBanner(Localization.text(language, "إطلاق قنبلة جاذبية — سحب الأعداء!", "Gravity Vortex Bomb Deployed!"), 2.2f)
+                }
             }
-            if (player.missileCooldown > 0f) return
-
-            player.missiles -= 1
-            player.missileCooldown = 0.65f
-            player.heat = (player.heat + 7f).coerceAtMost(155f)
-            val sys = currentSystem()
-            val target = sys.enemies.firstOrNull { it.id == lockedTargetId && it.alive }
-                ?: sys.enemies.filter { it.alive }.minByOrNull { it.pos.distanceSqTo(player.pos) }
-
-            val fwd = player.orientation.forwardDouble()
-            projectiles.add(
-                Projectile(
-                    pos = player.pos + fwd * 18.0,
-                    vel = fwd * 5_500.0 + player.vel * 0.4,
-                    isPlayer = true,
-                    isMissile = true,
-                    targetEnemyId = target?.id,
-                    damage = 55f + (player.upgrades[UpgradeType.WEAPON]!! - 1) * 18f,
-                    life = 5.2f,
-                    color = Vec3(1.0f, 0.55f, 0.15f)
-                )
-            )
-            val recoil = 75.0 * (48.0 / player.totalMassTons()).coerceIn(0.35, 1.8)
-            player.vel = player.vel - fwd * recoil
-            soundEngine?.playMissile()
         }
     }
 
@@ -1821,10 +2001,23 @@ class GameEngine(
                     if (!enemy.alive) continue
                     val hitRadius = 18.0 * enemy.scaleMeters
                     if (proj.pos.distanceSqTo(enemy.pos) <= hitRadius * hitRadius) {
-                        damageEnemy(enemy, proj.damage)
+                        damageEnemy(
+                            enemy = enemy,
+                            dmg = proj.damage,
+                            isEmp = proj.isEmp,
+                            isRailgun = proj.isRailgun,
+                            isPlasma = proj.isPlasma,
+                            isTorpedo = proj.isTorpedo,
+                            fromPlayer = true
+                        )
                         particles.emitSparks((proj.pos - player.pos).toVec3(), 1f, 0.65f, 0.2f, if (proj.isMissile) 14 else 6)
-                        hitSomething = true
-                        break
+                        // Railgun pierces light shields and continues briefly (#305)!
+                        if (!proj.isRailgun) {
+                            hitSomething = true
+                            break
+                        } else {
+                            proj.damage *= 0.55f
+                        }
                     }
                 }
                 if (!hitSomething) {
@@ -1843,7 +2036,20 @@ class GameEngine(
                 }
                 if (hitSomething) it.remove()
             } else {
-                if (proj.pos.distanceSqTo(player.pos) <= 180.0 * 180.0) {
+                // Multi-faction NPC projectile hits (#301): Security/Allies fight Pirates/Sentinels!
+                var hitNpc = false
+                for (enemy in sys.enemies) {
+                    if (!enemy.alive || enemy.faction == proj.faction) continue
+                    val hitRadius = 18.0 * enemy.scaleMeters
+                    if (proj.pos.distanceSqTo(enemy.pos) <= hitRadius * hitRadius) {
+                        damageEnemy(enemy, proj.damage * 0.65f, fromPlayer = false)
+                        hitNpc = true
+                        break
+                    }
+                }
+                if (hitNpc) {
+                    it.remove()
+                } else if (proj.pos.distanceSqTo(player.pos) <= 180.0 * 180.0) {
                     damagePlayer(proj.damage, sys)
                     particles.emitSparks((proj.pos - player.pos).toVec3(), 1f, 0.25f, 0.25f, 6)
                     it.remove()
@@ -1852,30 +2058,67 @@ class GameEngine(
         }
     }
 
-    private fun damageEnemy(enemy: EnemyShip, dmg: Float) {
+    private fun damageEnemy(
+        enemy: EnemyShip,
+        dmg: Float,
+        isEmp: Boolean = false,
+        isRailgun: Boolean = false,
+        isPlasma: Boolean = false,
+        isTorpedo: Boolean = false,
+        fromPlayer: Boolean = true
+    ) {
         enemy.hitFlash = 1.0f
-        var rem = dmg
+
+        // Section 7 (#327, #328): Attacking System Security or Allied Patrol triggers Notoriety & Bounty!
+        if (fromPlayer && (enemy.faction == EnemyFaction.SECURITY || enemy.faction == EnemyFaction.ALLIED_PATROL)) {
+            player.notorietyLevel = (player.notorietyLevel + 1).coerceAtMost(5)
+            player.playerBountyCredits += 450
+            showBanner(Localization.text(language, "تحذير جنائي! أطلقت النار على قوات الأمن (سمعة إجرامية: ${player.notorietyLevel})!", "CRIME: Fired on Security! Notoriety ${player.notorietyLevel}, Bounty +450 CR!"), 2.8f)
+        }
+
+        // Section 7 (#311): EMP Disruptor temporarily cripples shields & systems
+        if (isEmp) {
+            enemy.empDisruptedTimer = 6.5f
+            enemy.shield = (enemy.shield - dmg * 2.4f).coerceAtLeast(0f)
+            if (fromPlayer) showBanner(Localization.text(language, "صدمة EMP شلّت أنظمة الهدف!", "EMP Disruptor Shocked Enemy Subsystems!"), 1.6f)
+        }
+
+        // Section 7 (#303, #326, #332): Weakpoint Strike & Critical Hit Multiplier!
+        var mult = 1.0f
+        if (enemy.isBoss && (player.targetSubSystem != SubTargetSystem.HULL || isRailgun || isTorpedo)) {
+            mult = 1.75f
+            enemy.weakPointFlash = 1.0f
+        } else if (fromPlayer && Random.nextFloat() < (0.14f + (player.upgrades[UpgradeType.WEAPON] ?: 1) * 0.03f)) {
+            mult = 2.0f
+            showBanner(Localization.text(language, "إصابة حرجة (2x)!", "CRITICAL HIT (2.0x)!"), 1.3f)
+        }
+
+        val effectiveDmg = dmg * mult
+        var rem = effectiveDmg
         if (enemy.shield > 0f && !enemy.shieldsDisabled) {
-            val shieldHit = if (player.targetSubSystem == SubTargetSystem.SHIELDS) dmg * 1.35f else dmg
+            // Railguns & Torpedoes pierce 45% straight through active enemy shields (#305, #309)!
+            val pierceFrac = if (isRailgun || isTorpedo) 0.45f else 0f
+            val shieldDmg = effectiveDmg * (1f - pierceFrac)
+            val shieldHit = if (player.targetSubSystem == SubTargetSystem.SHIELDS) shieldDmg * 1.4f else shieldDmg
             val absorbed = shieldHit.coerceAtMost(enemy.shield)
             enemy.shield -= absorbed
-            rem = (dmg - absorbed).coerceAtLeast(0f)
+            rem = (effectiveDmg - absorbed).coerceAtLeast(0f)
         }
         if (rem > 0f) {
-            // Section 6 (#251): Precise Sub-System Targeting (Engines / Shields / Weapons)!
+            val hullDmg = if (isPlasma || isTorpedo) rem * 1.25f else rem
             when (player.targetSubSystem) {
                 SubTargetSystem.ENGINES -> {
                     val wasOnline = !enemy.enginesDisabled
-                    enemy.enginesHp = (enemy.enginesHp - rem * 1.15f).coerceAtLeast(0f)
-                    enemy.hp -= rem * 0.72f
+                    enemy.enginesHp = (enemy.enginesHp - hullDmg * 1.15f).coerceAtLeast(0f)
+                    enemy.hp -= hullDmg * 0.72f
                     if (wasOnline && enemy.enginesDisabled) {
-                        showBanner(Localization.text(language, "تم تعطيل محركات الهدف! سرعة شبه منعدمة", "Target ENGINES Disabled! Thrusters Crippled!"), 2.4f)
+                        showBanner(Localization.text(language, "تم تعطيل محركات الهدف! سفينة العدو تدور بلا سيطرة", "Target ENGINES Disabled! Target Spinning Out!"), 2.4f)
                     }
                 }
                 SubTargetSystem.SHIELDS -> {
                     val wasOnline = !enemy.shieldsDisabled
-                    enemy.shieldsGenHp = (enemy.shieldsGenHp - rem * 1.15f).coerceAtLeast(0f)
-                    enemy.hp -= rem * 0.75f
+                    enemy.shieldsGenHp = (enemy.shieldsGenHp - hullDmg * 1.15f).coerceAtLeast(0f)
+                    enemy.hp -= hullDmg * 0.75f
                     if (wasOnline && enemy.shieldsDisabled) {
                         enemy.shield = 0f
                         showBanner(Localization.text(language, "تم تدمير مولد دروع العدو!", "Target SHIELD GENERATOR Destroyed!"), 2.4f)
@@ -1883,28 +2126,79 @@ class GameEngine(
                 }
                 SubTargetSystem.WEAPONS -> {
                     val wasOnline = !enemy.weaponsDisabled
-                    enemy.weaponsHp = (enemy.weaponsHp - rem * 1.15f).coerceAtLeast(0f)
-                    enemy.hp -= rem * 0.75f
+                    enemy.weaponsHp = (enemy.weaponsHp - hullDmg * 1.15f).coerceAtLeast(0f)
+                    enemy.hp -= hullDmg * 0.75f
                     if (wasOnline && enemy.weaponsDisabled) {
                         showBanner(Localization.text(language, "تم تعطيل أسلحة العدو! غير قادر على الإطلاق", "Target WEAPONS Hardpoints Neutralized!"), 2.4f)
                     }
                 }
                 SubTargetSystem.HULL -> {
-                    enemy.hp -= rem
+                    enemy.hp -= hullDmg
                 }
             }
         }
-        soundEngine?.playHit()
+        if (fromPlayer) soundEngine?.playHit()
+
+        // Section 7 (#325): Multi-Phase Boss Transitions (Phase 2 < 65% HP, Phase 3 < 30% HP)
+        if (enemy.alive && enemy.isBoss) {
+            val hpRatio = enemy.hp / enemy.maxHp.coerceAtLeast(1f)
+            if (enemy.bossPhase == 1 && hpRatio < 0.65f) {
+                enemy.bossPhase = 2
+                enemy.shield = enemy.maxShield * 0.65f
+                showBanner(Localization.text(language, "الزعيم: المرحلة القتالية 2 — شحن الدروع ووابل الصواريخ!", "BOSS PHASE 2: Emergency Shields & Missile Barrage!"), 3.0f)
+            } else if (enemy.bossPhase == 2 && hpRatio < 0.30f) {
+                enemy.bossPhase = 3
+                showBanner(Localization.text(language, "الزعيم: المرحلة النهائية 3 — هياج المفاعل!", "BOSS PHASE 3: Overdrive Enrage Mode!"), 3.0f)
+            }
+        }
+
+        // Section 7 (#321): Pirate Surrender & Ransom Offer when badly damaged
+        if (fromPlayer && enemy.alive && !enemy.isBoss && enemy.faction == EnemyFaction.PIRATE &&
+            !enemy.surrendered && enemy.hp < enemy.maxHp * 0.28f && player.pirateRansomEnemyId == null
+        ) {
+            enemy.surrendered = true
+            player.pirateRansomEnemyId = enemy.id
+            player.pirateRansomCredits = (enemy.bountyCredits * 0.85f).toInt().coerceAtLeast(180)
+            showBanner(
+                Localization.text(
+                    language,
+                    "القرصان يستسلم ويعرض فدية ${player.pirateRansomCredits} CR للنجاة!",
+                    "Raider Surrenders! Offering ${player.pirateRansomCredits} CR Ransom!"
+                ),
+                3.4f
+            )
+        }
 
         if (!enemy.alive) {
             particles.emitExplosion((enemy.pos - player.pos).toVec3(), if (enemy.isBoss) 55 else 26, if (enemy.isBoss) 10f else 5f)
             soundEngine?.playExplosion()
-            player.credits += enemy.bountyCredits
-            player.enemiesDefeatedCount += 1
-            gainXp(if (enemy.isBoss) 350 else 95)
-            advanceMission(MissionType.BOUNTY, 1)
+            if (player.pirateRansomEnemyId == enemy.id) {
+                player.pirateRansomEnemyId = null
+                player.pirateRansomCredits = 0
+            }
 
-            // Section 2 (#83): Persistent rotating hull debris chunks left in orbit
+            if (fromPlayer) {
+                // Section 7 (#333): Killstreak Multiplier Bonus!
+                player.killstreakCount += 1
+                player.killstreakTimer = 24f
+                val streakMult = 1.0f + ((player.killstreakCount - 1).coerceIn(0, 5) * 0.25f)
+                val totalReward = (enemy.bountyCredits * streakMult).toInt()
+                player.credits += totalReward
+                player.enemiesDefeatedCount += 1
+                gainXp(if (enemy.isBoss) 380 else 100)
+                advanceMission(MissionType.BOUNTY, 1)
+
+                val eName = Localization.text(language, enemy.nameAr, enemy.nameEn)
+                val streakTag = if (player.killstreakCount >= 2) " [${player.killstreakCount}x STREAK!]" else ""
+                showBanner(
+                    Localization.text(
+                        language,
+                        "تم إسقاط $eName!$streakTag +$totalReward رصيد",
+                        "Destroyed $eName!$streakTag +$totalReward CR"
+                    )
+                )
+            }
+
             val debCount = if (enemy.isBoss) 4 else 2
             for (di in 0 until debCount) {
                 val dir = Vec3d(Random.nextDouble() - 0.5, Random.nextDouble() - 0.5, Random.nextDouble() - 0.5).normalized()
@@ -1920,7 +2214,6 @@ class GameEngine(
                 )
             }
 
-            // Section 2 (#81): Boss dreadnought nuclear core detonation shockwave!
             if (enemy.isBoss) {
                 shockwaves.add(ShockwaveRing(enemy.pos, 40.0, 3_600.0, 1.8f, 1.8f, Vec3(1.0f, 0.62f, 0.20f)))
                 val pushVec = player.pos - enemy.pos
@@ -1931,7 +2224,10 @@ class GameEngine(
                 }
             }
 
-            val dropType = if (enemy.isBoss) ResourceType.ALIEN_RELICS else ResourceType.DARK_MATTER
+            val dropType = when {
+                enemy.isBoss || enemy.faction == EnemyFaction.SENTINEL -> ResourceType.ALIEN_RELICS
+                else -> ResourceType.DARK_MATTER
+            }
             lootPods.add(
                 LootPod(
                     id = "loot_enemy_${enemy.id}_${totalTime.toInt()}",
@@ -1939,15 +2235,7 @@ class GameEngine(
                     vel = Vec3d(0.0, 20.0, 0.0),
                     resourceType = dropType,
                     resourceAmount = if (enemy.isBoss) 4 else 1,
-                    credits = enemy.bountyCredits / 2
-                )
-            )
-            val eName = Localization.text(language, enemy.nameAr, enemy.nameEn)
-            showBanner(
-                Localization.text(
-                    language,
-                    "تم إسقاط $eName! +${enemy.bountyCredits} رصيد",
-                    "Destroyed $eName! +${enemy.bountyCredits} CR"
+                    credits = (enemy.bountyCredits / 2).coerceAtLeast(100)
                 )
             )
         }
@@ -2015,26 +2303,101 @@ class GameEngine(
     }
 
     private fun updateEnemies(dt: Float, sys: StarSystem) {
+        var hostileNearStationCount = 0
+        val mainStation = sys.stations.firstOrNull()
+
         for (enemy in sys.enemies) {
             if (!enemy.alive) continue
             if (enemy.hitFlash > 0f) enemy.hitFlash = (enemy.hitFlash - dt * 5f).coerceAtLeast(0f)
+            if (enemy.weakPointFlash > 0f) enemy.weakPointFlash = (enemy.weakPointFlash - dt * 3f).coerceAtLeast(0f)
+            if (enemy.chaffTimer > 0f) enemy.chaffTimer = (enemy.chaffTimer - dt).coerceAtLeast(0f)
+            if (enemy.empDisruptedTimer > 0f) enemy.empDisruptedTimer = (enemy.empDisruptedTimer - dt).coerceAtLeast(0f)
+            if (enemy.enginesDisabled || enemy.empDisruptedTimer > 0f) {
+                enemy.spinOutAngle += dt * 4.2f
+            }
 
+            val hostileToPlayer = isHostileToPlayer(enemy)
             val toPlayer = player.pos - enemy.pos
             val dist = toPlayer.length()
-            val nearStation = sys.stations.any { enemy.pos.distanceTo(it.pos) < 8_500.0 }
-            // Section 6 (#255, #291): Silent Running & Cloaking reduce enemy detection range drastically!
+            val nearStation = mainStation != null && enemy.pos.distanceTo(mainStation.pos) < 8_500.0
+            if (hostileToPlayer && nearStation) hostileNearStationCount += 1
+
+            // Section 7 (#323, #324): Enemy Chaff & Shield Cell Bank (SCB) Countermeasures
+            if (!enemy.isBoss && enemy.rank in listOf(EnemyRank.VETERAN, EnemyRank.ELITE, EnemyRank.SENTINEL)) {
+                if (!enemy.scbUsed && enemy.shield <= 5f && enemy.hp < enemy.maxHp * 0.7f && enemy.empDisruptedTimer <= 0f) {
+                    enemy.scbUsed = true
+                    enemy.shield = enemy.maxShield * 0.65f
+                }
+                if (enemy.chaffCooldown <= 0f && enemy.hp < enemy.maxHp * 0.85f && dist < 14_000.0) {
+                    enemy.chaffTimer = 3.5f
+                    enemy.chaffCooldown = 14f
+                }
+            }
+            if (enemy.chaffCooldown > 0f) enemy.chaffCooldown -= dt
+
+            // Section 7 (#320): Critically damaged Raiders may attempt High-Wake FSD Escape!
+            if (hostileToPlayer && !enemy.isBoss && enemy.faction == EnemyFaction.PIRATE &&
+                !enemy.enginesDisabled && enemy.empDisruptedTimer <= 0f &&
+                enemy.hp < enemy.maxHp * 0.14f && enemy.surrendered && Random.nextFloat() < dt * 0.18f
+            ) {
+                highWakes.add(
+                    HighWakeAnomaly(
+                        id = "wake_${enemy.id}_${totalTime.toInt()}",
+                        pos = enemy.pos,
+                        targetNameAr = enemy.nameAr,
+                        targetNameEn = enemy.nameEn,
+                        bountyReward = enemy.bountyCredits
+                    )
+                )
+                enemy.hp = 0f
+                showBanner(Localization.text(language, "هرب القرصان بقفزة FSD تاركاً أثر موجة عالية!", "Raider Escaped via High-Wake FSD! Scan Wake to Track!"), 2.8f)
+                continue
+            }
+
+            // Section 7 (#301): Multi-Faction Fleet Target Selection (Allies fight Pirates; Pirates fight Allies OR Player)
+            val npcRival = sys.enemies.firstOrNull { other ->
+                other.alive && other !== enemy && (
+                    ((enemy.faction == EnemyFaction.ALLIED_PATROL || enemy.faction == EnemyFaction.SECURITY) &&
+                        (other.faction == EnemyFaction.PIRATE || other.faction == EnemyFaction.SENTINEL) &&
+                        other.pos.distanceTo(enemy.pos) < 22_000.0) ||
+                    ((enemy.faction == EnemyFaction.PIRATE || enemy.faction == EnemyFaction.SENTINEL) &&
+                        (other.faction == EnemyFaction.ALLIED_PATROL || other.faction == EnemyFaction.SECURITY) &&
+                        other.pos.distanceTo(enemy.pos) < 16_000.0)
+                )
+            }
+
             val stealthRadius = when {
                 player.cloakTimer > 0f -> 900.0
                 player.silentRunning -> 2_200.0
                 else -> 52_000.0
             }
 
+            val nearestAstCover = if (enemy.shield <= 0f && enemy.hp < enemy.maxHp * 0.45f) {
+                sys.asteroids.filter { it.alive && it.pos.distanceTo(enemy.pos) < 6_500.0 }.minByOrNull { it.pos.distanceSqTo(enemy.pos) }
+            } else null
+
             enemy.aiState = when {
-                nearStation || (enemy.shield <= 0f && enemy.hp < enemy.maxHp * 0.28f && dist < 8_000.0) -> EnemyAiState.EVADE
-                dist < stealthRadius && !player.supercruiseActive -> EnemyAiState.ENGAGE
+                enemy.surrendered || (nearStation && enemy.faction == EnemyFaction.PIRATE) ||
+                    (enemy.shield <= 0f && enemy.hp < enemy.maxHp * 0.28f && dist < 8_000.0) -> EnemyAiState.EVADE
+                (hostileToPlayer && dist < stealthRadius && !player.supercruiseActive) || npcRival != null -> EnemyAiState.ENGAGE
                 else -> EnemyAiState.PATROL
             }
 
+            val combatTargetPos: Vec3d
+            val combatTargetVel: Vec3d
+            val firingAtPlayer: Boolean
+            if (npcRival != null && (!hostileToPlayer || npcRival.pos.distanceSqTo(enemy.pos) < dist * dist)) {
+                combatTargetPos = npcRival.pos
+                combatTargetVel = npcRival.vel
+                firingAtPlayer = false
+            } else {
+                combatTargetPos = player.pos
+                combatTargetVel = player.vel
+                firingAtPlayer = hostileToPlayer
+            }
+
+            val toTarget = combatTargetPos - enemy.pos
+            val targetDist = toTarget.length()
             val desiredDir: Vec3d
             val baseSpeed: Double
             when (enemy.aiState) {
@@ -2049,19 +2412,31 @@ class GameEngine(
                     baseSpeed = 650.0
                 }
                 EnemyAiState.ENGAGE -> {
-                    desiredDir = if (dist > 4_200.0) {
-                        toPlayer.normalized()
+                    desiredDir = if (enemy.isSniper && targetDist < 9_500.0) {
+                        -toTarget.normalized()
+                    } else if (targetDist > 4_200.0) {
+                        toTarget.normalized()
                     } else {
-                        toPlayer.normalized().cross(Vec3d.UP).normalized()
+                        toTarget.normalized().cross(Vec3d.UP).normalized()
                     }
-                    baseSpeed = if (enemy.isBoss) 950.0 else 1_350.0
+                    baseSpeed = when {
+                        enemy.isBoss -> if (enemy.bossPhase == 3) 1_250.0 else 950.0
+                        enemy.isSniper -> 1_100.0
+                        else -> 1_380.0
+                    }
                 }
                 EnemyAiState.EVADE -> {
-                    desiredDir = (enemy.pos - player.pos).normalized()
+                    desiredDir = if (nearestAstCover != null) {
+                        // Asteroid Cover AI (#318): duck behind an asteroid away from player
+                        val awayDir = (nearestAstCover.pos - player.pos).normalized()
+                        (nearestAstCover.pos + awayDir * (nearestAstCover.radiusMeters + 350.0) - enemy.pos).normalized()
+                    } else {
+                        (enemy.pos - player.pos).normalized()
+                    }
                     baseSpeed = 1_550.0
                 }
             }
-            val speed = if (enemy.enginesDisabled) baseSpeed * 0.16 else baseSpeed
+            val speed = if (enemy.enginesDisabled || enemy.empDisruptedTimer > 0f) baseSpeed * 0.14 else baseSpeed
 
             val targetQ = Quat.lookRotation(desiredDir.toVec3(), Vec3.UP)
             enemy.orientation = enemy.orientation.slerp(targetQ, (dt * 2.5f).coerceIn(0f, 1f))
@@ -2071,23 +2446,162 @@ class GameEngine(
             enemy.pos = enemy.pos + enemy.vel * dt.toDouble()
 
             enemy.fireCooldown -= dt
-            if (!enemy.weaponsDisabled && enemy.aiState == EnemyAiState.ENGAGE && dist < 18_000.0 && enemy.fireCooldown <= 0f) {
-                enemy.fireCooldown = if (enemy.isBoss) 0.55f else 1.25f + Random.nextFloat() * 0.5f
-                val aim = (player.pos + player.vel * 0.35 - enemy.pos).normalized()
-                // Bosses & high-danger pirates occasionally fire evadable PN homing torpedoes!
-                val fireHoming = (enemy.isBoss || sys.dangerLevel >= 3) && Random.nextFloat() < 0.22f
+            val fireRange = if (enemy.isSniper) 32_000.0 else 19_000.0
+            if (!enemy.weaponsDisabled && enemy.empDisruptedTimer <= 0f && !enemy.surrendered &&
+                enemy.aiState == EnemyAiState.ENGAGE && targetDist < fireRange && enemy.fireCooldown <= 0f
+            ) {
+                enemy.fireCooldown = when {
+                    enemy.isBoss && enemy.bossPhase == 3 -> 0.35f
+                    enemy.isBoss -> 0.55f
+                    enemy.isSniper -> 2.1f
+                    else -> 1.25f + Random.nextFloat() * 0.5f
+                }
+                val aim = (combatTargetPos + combatTargetVel * 0.35 - enemy.pos).normalized()
+                val fireHoming = (enemy.isBoss || sys.dangerLevel >= 3) && Random.nextFloat() < (if (enemy.bossPhase >= 2) 0.42f else 0.22f)
+                val projSpd = if (enemy.isSniper) 17_500.0 else if (fireHoming) 5_600.0 else 7_200.0
+                val projCol = when (enemy.faction) {
+                    EnemyFaction.ALLIED_PATROL, EnemyFaction.SECURITY -> Vec3(0.25f, 0.85f, 1.0f)
+                    EnemyFaction.SENTINEL -> Vec3(0.85f, 0.35f, 1.0f)
+                    EnemyFaction.PIRATE -> if (fireHoming) Vec3(1.0f, 0.55f, 0.12f) else if (enemy.isSniper) Vec3(0.4f, 1.0f, 1.0f) else Vec3(1.0f, 0.22f, 0.25f)
+                }
                 projectiles.add(
                     Projectile(
                         pos = enemy.pos + aim * (30.0 * enemy.scaleMeters),
-                        vel = aim * (if (fireHoming) 5_600.0 else 7_200.0),
+                        vel = aim * projSpd,
                         isPlayer = false,
                         isMissile = fireHoming,
-                        targetEnemyId = if (fireHoming) "player" else null,
-                        damage = if (fireHoming) 26f else if (enemy.isBoss) 18f else 9f + sys.dangerLevel * 2.2f,
+                        targetEnemyId = if (fireHoming && firingAtPlayer) "player" else null,
+                        damage = if (fireHoming) 26f else if (enemy.isBoss) 18f else if (enemy.isSniper) 24f else 9f + sys.dangerLevel * 2.2f,
                         life = if (fireHoming) 4.2f else 2.8f,
-                        color = if (fireHoming) Vec3(1.0f, 0.55f, 0.12f) else Vec3(1.0f, 0.22f, 0.25f)
+                        color = projCol,
+                        isRailgun = enemy.isSniper,
+                        faction = enemy.faction
                     )
                 )
+            }
+        }
+        player.stationUnderSiege = hostileNearStationCount > 0
+    }
+
+    // =========================================================================
+    // Section 7: Space Combat Mines, Gravity Bombs, High-Wakes, Ramming & Station Defense
+    // =========================================================================
+
+    private fun updateSection7Systems(dt: Float, sys: StarSystem) {
+        // 1. Station No-Fire Zone & Automated Defense Turrets (#337, #341, #347)
+        val st = sys.stations.firstOrNull()
+        player.inNoFireZone = st != null && st.pos.distanceTo(player.pos) < 3_800.0
+        if (st != null && stationTurretCooldown <= 0f) {
+            val targetThreat = if (player.notorietyLevel >= 2 && st.pos.distanceTo(player.pos) < 6_500.0) {
+                null to true
+            } else {
+                val pirate = sys.enemies.firstOrNull { it.alive && it.faction == EnemyFaction.PIRATE && it.pos.distanceTo(st.pos) < 9_000.0 }
+                pirate to false
+            }
+            if (targetThreat.second) {
+                stationTurretCooldown = 1.2f
+                val aim = (player.pos - st.pos).normalized()
+                projectiles.add(
+                    Projectile(
+                        pos = st.pos + aim * 450.0,
+                        vel = aim * 9_500.0,
+                        isPlayer = false,
+                        isMissile = false,
+                        targetEnemyId = null,
+                        damage = 16f,
+                        life = 2.0f,
+                        color = Vec3(1.0f, 0.35f, 0.2f),
+                        faction = EnemyFaction.SECURITY
+                    )
+                )
+            } else if (targetThreat.first != null) {
+                val p = targetThreat.first!!
+                stationTurretCooldown = 0.85f
+                val aim = (p.pos - st.pos).normalized()
+                projectiles.add(
+                    Projectile(
+                        pos = st.pos + aim * 450.0,
+                        vel = aim * 10_000.0,
+                        isPlayer = true,
+                        isMissile = false,
+                        targetEnemyId = null,
+                        damage = 28f,
+                        life = 2.2f,
+                        color = Vec3(0.25f, 1.0f, 0.65f),
+                        faction = EnemyFaction.SECURITY
+                    )
+                )
+            }
+        }
+
+        // 2. Deployed Space Mines & Gravity Vortex Bombs (#310, #339)
+        val hzIt = deployedHazards.iterator()
+        while (hzIt.hasNext()) {
+            val hz = hzIt.next()
+            hz.life -= dt
+            if (hz.life <= 0f) {
+                if (hz.isGravityBomb) {
+                    shockwaves.add(ShockwaveRing(hz.pos, 40.0, 2_200.0, 1.2f, 1.2f, Vec3(0.65f, 0.3f, 1.0f)))
+                    for (e in sys.enemies) {
+                        if (e.alive && isHostileToPlayer(e) && e.pos.distanceTo(hz.pos) < hz.radiusMeters) {
+                            damageEnemy(e, hz.damage, isPlasma = true, fromPlayer = true)
+                        }
+                    }
+                    soundEngine?.playExplosion()
+                }
+                hzIt.remove()
+                continue
+            }
+
+            if (hz.isGravityBomb) {
+                // Pull hostile ships & enemy projectiles toward vortex center!
+                for (e in sys.enemies) {
+                    if (!e.alive || !isHostileToPlayer(e)) continue
+                    val rel = hz.pos - e.pos
+                    val d = rel.length()
+                    if (d in 120.0..hz.radiusMeters) {
+                        e.pos = e.pos + (rel / d) * (720.0 * dt)
+                    }
+                }
+            } else {
+                // Space Proximity Mine explodes when any hostile enters trigger radius!
+                val victim = sys.enemies.firstOrNull { it.alive && isHostileToPlayer(it) && it.pos.distanceTo(hz.pos) <= hz.radiusMeters }
+                if (victim != null) {
+                    particles.emitExplosion((hz.pos - player.pos).toVec3(), 26, 6f)
+                    soundEngine?.playExplosion()
+                    for (e in sys.enemies) {
+                        if (e.alive && isHostileToPlayer(e) && e.pos.distanceTo(hz.pos) <= hz.radiusMeters * 1.4) {
+                            damageEnemy(e, hz.damage, isPlasma = true, fromPlayer = true)
+                        }
+                    }
+                    hzIt.remove()
+                }
+            }
+        }
+
+        // 3. Expire High-Wake FSD Anomalies (#320)
+        val wkIt = highWakes.iterator()
+        while (wkIt.hasNext()) {
+            val wk = wkIt.next()
+            wk.life -= dt
+            if (wk.life <= 0f) wkIt.remove()
+        }
+
+        // 4. Tactical Ramming Shield Bash (#334)
+        if (!player.supercruiseActive && player.vel.length() > 750.0) {
+            for (e in sys.enemies) {
+                if (!e.alive || !isHostileToPlayer(e)) continue
+                val colR = 24.0 * e.scaleMeters
+                if (player.pos.distanceTo(e.pos) < colR) {
+                    val push = (e.pos - player.pos).normalized()
+                    e.pos = player.pos + push * (colR + 80.0)
+                    val ramDmg = ((player.totalMassTons() / 35.0) * (player.vel.length() / 240.0)).toFloat().coerceIn(25f, 180f)
+                    damageEnemy(e, ramDmg, fromPlayer = true)
+                    damagePlayer(if (player.shield > 15f) 10f else 22f, sys)
+                    soundEngine?.playExplosion()
+                    showBanner(Localization.text(language, "صدمة دروع تكتيكية! ضرر ${ramDmg.toInt()} للعدو!", "Tactical Ramming Bash! ${ramDmg.toInt()} Damage!"), 1.8f)
+                    break
+                }
             }
         }
     }
@@ -2826,6 +3340,9 @@ class GameEngine(
         player.shield = player.maxShield()
         player.fuel = player.maxFuelCapacity()
         player.missiles = player.maxMissiles()
+        player.torpedoes = 4
+        player.mines = 6
+        player.gravityBombs = 2
         player.chaffCharges = 6
         player.flareCharges = 6
         player.scbCharges = 3
@@ -2845,9 +3362,148 @@ class GameEngine(
         val needHull = (player.maxHull() - player.hull).coerceAtLeast(0f)
         val needFuel = (player.maxFuelCapacity() - player.fuel).coerceAtLeast(0f)
         val needMissiles = (player.maxMissiles() - player.missiles).coerceAtLeast(0)
-        val needAmmo = ((6 - player.chaffCharges) + (6 - player.flareCharges) + (3 - player.scbCharges) * 2 + (4 - player.afmuCharges) * 2).coerceAtLeast(0)
+        val needAmmo = ((6 - player.chaffCharges) + (6 - player.flareCharges) + (3 - player.scbCharges) * 2 + (4 - player.afmuCharges) * 2 + (4 - player.torpedoes) * 3 + (6 - player.mines) + (2 - player.gravityBombs) * 3).coerceAtLeast(0)
         val solarFix = if (player.solarPanelsBroken || player.canopyCracked) 140 else 0
         (needHull * 1.2f + needFuel * 1.5f + needMissiles * 45f + needAmmo * 25f).toInt() + solarFix
+    }
+
+    // =========================================================================
+    // Section 7: Space Combat Weapons, Ordnance, Wingman Squad & Tactical Maneuvers
+    // =========================================================================
+
+    fun cycleWeaponType() = synchronized(stateLock) {
+        val all = WeaponType.entries
+        player.primaryWeapon = all[(player.primaryWeapon.ordinal + 1) % all.size]
+        soundEngine?.playClick()
+        val lbl = Localization.text(language, player.primaryWeapon.nameAr, player.primaryWeapon.nameEn)
+        showBanner(Localization.text(language, "السلاح الأساسي: $lbl", "Primary Weapon: $lbl"), 2.0f)
+    }
+
+    fun cycleOrdnanceType() = synchronized(stateLock) {
+        val all = OrdnanceType.entries
+        player.secondaryOrdnance = all[(player.secondaryOrdnance.ordinal + 1) % all.size]
+        soundEngine?.playClick()
+        val lbl = Localization.text(language, player.secondaryOrdnance.nameAr, player.secondaryOrdnance.nameEn)
+        showBanner(Localization.text(language, "الذخيرة الثقيلة: $lbl", "Secondary Ordnance: $lbl"), 2.0f)
+    }
+
+    fun cycleWingmanCommand() = synchronized(stateLock) {
+        if (!wingman.owned) {
+            showBanner(Localization.text(language, "لا تملك مرافقاً بعد! استأجره من المحطة", "No Wingman Hired — Recruit at Station!"), 2.0f)
+            return
+        }
+        val all = WingmanCommand.entries
+        wingman.command = all[(wingman.command.ordinal + 1) % all.size]
+        soundEngine?.playClick()
+        val lbl = Localization.text(language, wingman.command.nameAr, wingman.command.nameEn)
+        showBanner(Localization.text(language, "أمر السرب المرافق: $lbl", "Wingman Order: $lbl"), 2.0f)
+    }
+
+    fun expandWingmanSquadron(): Boolean = synchronized(stateLock) {
+        if (!wingman.owned) return hireOrUpgradeWingman()
+        if (wingman.squadCount >= 3) return false
+        val cost = 2200 * wingman.squadCount
+        if (player.credits < cost) return false
+        player.credits -= cost
+        wingman.squadCount += 1
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "انضمت مقاتلة مرافقة جديدة! السرب: ${wingman.squadCount}/3", "Wingman Squadron Expanded (${wingman.squadCount}/3 V-Formation)!"), 2.6f)
+        return true
+    }
+
+    fun performBoostFlip180(): Boolean = synchronized(stateLock) {
+        if (player.supercruiseActive || player.boostFlipCooldown > 0f) return false
+        if (player.fuel < 4f) {
+            showBanner(Localization.text(language, "وقود غير كافٍ لمناورة الالتفاف 180°!", "Insufficient Fuel for 180° Boost Flip!"), 1.8f)
+            return false
+        }
+        player.fuel -= 4f
+        player.boostFlipCooldown = 3.5f
+        val flipRot = Quat.fromAxisAngle(player.orientation.up(), PI.toFloat())
+        player.orientation = (flipRot * player.orientation).normalized()
+        soundEngine?.playSupercruise()
+        showBanner(Localization.text(language, "مناورة Boost Flip 180° — قتال عكسي فوري!", "180° Boost Flip Executed — Rear Guns on Target!"), 2.0f)
+        return true
+    }
+
+    fun acceptPirateSurrender(): Boolean = synchronized(stateLock) {
+        val eid = player.pirateRansomEnemyId ?: return false
+        val sys = currentSystem()
+        val enemy = sys.enemies.firstOrNull { it.id == eid && it.alive }
+        val ransom = player.pirateRansomCredits
+        player.pirateRansomEnemyId = null
+        player.pirateRansomCredits = 0
+        if (enemy != null) {
+            enemy.hp = 0f
+            player.credits += ransom
+            lootPods.add(
+                LootPod(
+                    id = "ransom_${enemy.id}",
+                    pos = enemy.pos,
+                    vel = Vec3d.ZERO,
+                    resourceType = ResourceType.PLATINUM,
+                    resourceAmount = 2,
+                    credits = 0
+                )
+            )
+            soundEngine?.playScanComplete()
+            showBanner(Localization.text(language, "تم قبول استسلام القرصان! +$ransom CR وبضائع", "Pirate Surrender Accepted! +$ransom CR & Cargo!"), 2.8f)
+            return true
+        }
+        return false
+    }
+
+    fun scanHighWake(): Boolean = synchronized(stateLock) {
+        val nearestWake = highWakes.minByOrNull { it.pos.distanceSqTo(player.pos) }
+        if (nearestWake == null || nearestWake.pos.distanceTo(player.pos) > 12_000.0) {
+            showBanner(Localization.text(language, "لا يوجد أثر قفز FSD قريب للمسح!", "No High-Wake FSD Signature Within Scanner Range!"), 2.0f)
+            return false
+        }
+        highWakes.remove(nearestWake)
+        val reward = (nearestWake.bountyReward * 0.7f).toInt().coerceAtLeast(200)
+        player.credits += reward
+        gainXp(110)
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "تم مسح أثر قفز ${nearestWake.targetNameAr}! بيانات تكتيكية +$reward CR", "High-Wake Scanned (${nearestWake.targetNameEn})! Telemetry +$reward CR"), 2.8f)
+        return true
+    }
+
+    fun launchBoardingPod(): Boolean = synchronized(stateLock) {
+        val sys = currentSystem()
+        val target = sys.enemies.firstOrNull { it.id == lockedTargetId && it.alive && isHostileToPlayer(it) }
+            ?: sys.enemies.filter { it.alive && isHostileToPlayer(it) && (it.enginesDisabled || it.hp < it.maxHp * 0.45f) }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+        if (target == null || target.pos.distanceTo(player.pos) > 4_800.0) {
+            showBanner(Localization.text(language, "اقترب (<4.8km) وأضعف سفينة معادية لإرسال كبسولة الاقتحام!", "Approach (<4.8km) & Disable Hostile Ship to Board!"), 2.4f)
+            return false
+        }
+        val prize = target.bountyCredits * 2 + 450
+        target.hp = 0f
+        player.credits += prize
+        player.addCargo(ResourceType.ALIEN_RELICS, 1)
+        player.addCargo(ResourceType.TITANIUM, 2)
+        player.enemiesDefeatedCount += 1
+        gainXp(260)
+        advanceMission(MissionType.BOUNTY, 1)
+        soundEngine?.playScanComplete()
+        val eName = Localization.text(language, target.nameAr, target.nameEn)
+        showBanner(Localization.text(language, "تم الاستيلاء على $eName بكبسولة الاقتحام! +$prize CR وغنائم", "Boarding Pod Captured $eName! +$prize CR & Loot!"), 3.2f)
+        return true
+    }
+
+    fun launderBountyAtBlackMarket(): Boolean = synchronized(stateLock) {
+        if (player.notorietyLevel == 0 && player.playerBountyCredits == 0) {
+            showBanner(Localization.text(language, "سجلك الجنائي نظيف بالفعل!", "Your Criminal Record is Clean!"), 2.0f)
+            return false
+        }
+        val fee = (player.playerBountyCredits * 0.65f).toInt().coerceAtLeast(150)
+        if (player.credits < fee) return false
+        player.credits -= fee
+        player.notorietyLevel = 0
+        player.playerBountyCredits = 0
+        soundEngine?.playPickup()
+        showBanner(Localization.text(language, "تم مسح الجوائز والسمعة الإجرامية في السوق السوداء (-$fee CR)!", "Bounty & Notoriety Cleared via Black Market (-$fee CR)!"), 2.8f)
+        return true
     }
 
     // =========================================================================
@@ -3388,8 +4044,18 @@ class GameEngine(
             if (!sb.salvaged) addBlip(sb.pos, 0xFFF59E0B.toInt(), 5.0f, clampRim = true)
         }
         if (wingman.owned) addBlip(wingman.pos, 0xFF34D399.toInt(), 4.5f)
+        for (wk in highWakes) addBlip(wk.pos, 0xFFA855F7.toInt(), 5.0f)
+        // Nebula Sensor Disruption (#331) obscures far enemy radar blips
+        val enemyRadarLimit = if (player.nebulaSensorDisruption) 18_000.0 else 95_000.0
         for (e in sys.enemies) {
-            if (e.alive) addBlip(e.pos, if (e.isBoss) 0xFFFF1E56.toInt() else 0xFFEF4444.toInt(), if (e.isBoss) 6.5f else 4.2f)
+            if (!e.alive || e.pos.distanceTo(player.pos) > enemyRadarLimit) continue
+            val blipCol = when {
+                !isHostileToPlayer(e) -> 0xFF38BDF8.toInt()
+                e.faction == EnemyFaction.SENTINEL -> 0xFFC084FC.toInt()
+                e.isBoss -> 0xFFFF1E56.toInt()
+                else -> 0xFFEF4444.toInt()
+            }
+            addBlip(e.pos, blipCol, if (e.isBoss) 6.5f else 4.2f)
         }
         for (pod in lootPods) addBlip(pod.pos, 0xFFFACC15.toInt(), 3.0f)
 
@@ -3433,24 +4099,42 @@ class GameEngine(
                 }
             }
         }
+        for (wk in highWakes) {
+            if (wk.pos.distanceTo(player.pos) < 35_000.0) {
+                addMarker(wk.id, Localization.text(language, "أثر قفز: ${wk.targetNameAr}", "High Wake: ${wk.targetNameEn}"), wk.pos, 0xFFA855F7.toInt())
+            }
+        }
         var leadProj: ScreenProjection? = null
+        val activeBoltSpd = when (player.primaryWeapon) {
+            WeaponType.RAILGUN -> 24_000.0
+            WeaponType.BEAM_LASER -> 14_500.0
+            WeaponType.AUTOCANNON -> 11_000.0
+            WeaponType.PULSE_LASER -> 9_500.0
+            WeaponType.EMP_DISRUPTOR -> 8_800.0
+            WeaponType.PLASMA_CANNON -> 6_200.0
+        }
         for (e in sys.enemies) {
             if (!e.alive) continue
             val d = e.pos.distanceTo(player.pos)
             if (d < 55_000.0 || e.id == lockedTargetId) {
                 val frac = ((e.hp + e.shield) / (e.maxHp + e.maxShield)).coerceIn(0f, 1f)
                 val isLocked = e.id == lockedTargetId
+                val mCol = when {
+                    !isHostileToPlayer(e) -> 0xFF38BDF8.toInt()
+                    e.faction == EnemyFaction.SENTINEL -> 0xFFC084FC.toInt()
+                    else -> 0xFFEF4444.toInt()
+                }
                 addMarker(
                     e.id,
                     Localization.text(language, e.nameAr, e.nameEn),
                     e.pos,
-                    0xFFEF4444.toInt(),
+                    mCol,
                     frac,
                     isLocked
                 )
                 if (isLocked && d < 32_000.0) {
                     val leadPos = OrbitalMechanics.computeLeadTargetPos(
-                        player.pos, player.vel, 9_500.0, e.pos, e.vel, e.accel
+                        player.pos, player.vel, activeBoltSpd, e.pos, e.vel, e.accel
                     )
                     leadProj = Mat4.projectRelativeDouble(
                         leadPos - lastCameraPos,
@@ -3707,7 +4391,22 @@ class GameEngine(
             totalWatts = player.powerCapacityWatts(),
             fleetCarrierOwned = player.fleetCarrierOwned,
             autoDockingActive = player.autoDockingActive,
-            distressBeaconActive = player.distressBeaconActive
+            distressBeaconActive = player.distressBeaconActive,
+            primaryWeapon = player.primaryWeapon,
+            secondaryOrdnance = player.secondaryOrdnance,
+            torpedoes = player.torpedoes,
+            mines = player.mines,
+            gravityBombs = player.gravityBombs,
+            wingmanSquadCount = if (wingman.owned) wingman.squadCount else 0,
+            wingmanCommand = wingman.command,
+            notorietyLevel = player.notorietyLevel,
+            playerBountyCredits = player.playerBountyCredits,
+            killstreakCount = player.killstreakCount,
+            inNoFireZone = player.inNoFireZone,
+            pirateRansomCredits = player.pirateRansomCredits,
+            nebulaSensorDisruption = player.nebulaSensorDisruption,
+            stationUnderSiege = player.stationUnderSiege,
+            highWakeNearby = highWakes.any { it.pos.distanceTo(player.pos) < 12_000.0 }
         )
     }
 }
