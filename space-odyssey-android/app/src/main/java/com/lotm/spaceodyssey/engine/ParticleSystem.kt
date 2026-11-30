@@ -115,6 +115,21 @@ class ParticleSystem(capacity: Int = 420) {
         )
     }
 
+    fun emitSpaceDust(shipVelDir: Vec3, right: Vec3, up: Vec3, speedRatio: Float) {
+        val rx = (Random.nextFloat() - 0.5f) * 180f
+        val ry = (Random.nextFloat() - 0.5f) * 120f
+        val start = shipVelDir * (140f + Random.nextFloat() * 90f) + right * rx + up * ry
+        val speed = 60f + speedRatio.coerceIn(0f, 3f) * 120f
+        spawn(
+            pos = start,
+            vel = -shipVelDir * speed,
+            r = 0.75f, g = 0.88f, b = 1.0f,
+            size = 0.18f,
+            maxLife = 0.85f,
+            streakLength = 3.5f + speedRatio * 8f
+        )
+    }
+
     fun update(dt: Float) {
         for (p in particles) {
             if (!p.active) continue

@@ -1,6 +1,5 @@
 package com.lotm.spaceodyssey.game
 
-import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.Quat
 import com.lotm.spaceodyssey.engine.ScreenProjection
 import com.lotm.spaceodyssey.engine.Vec3
@@ -8,6 +7,16 @@ import com.lotm.spaceodyssey.engine.Vec3d
 
 enum class CameraMode {
     CHASE, COCKPIT, ORBIT
+}
+
+enum class PowerFocus {
+    BALANCED, SYS, ENG, WEP
+}
+
+enum class StarKind(val shaderMode: Int) {
+    NORMAL(0),
+    PULSAR(1),
+    BLACK_HOLE(2)
 }
 
 enum class ShipHullType(
@@ -87,7 +96,42 @@ enum class PlanetType(val shaderId: Int) {
     GAS_GIANT(1),
     VOLCANIC(2),
     ICE(3),
-    RUINS(4)
+    RUINS(4),
+    MOON(5)
+}
+
+class Moon(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val seed: Float,
+    val type: PlanetType,
+    val orbitRadiusFromParentMeters: Double,
+    val orbitSpeed: Double,
+    var orbitAngle: Double,
+    val radiusMeters: Double,
+    val colorA: Vec3,
+    val colorB: Vec3,
+    val atmoColor: Vec3,
+    var scanned: Boolean = false
+) {
+    var pos: Vec3d = Vec3d.ZERO
+
+    fun minSafeDistanceMeters(): Double = radiusMeters + (radiusMeters * 0.01).coerceAtLeast(10_000.0)
+    fun orbitalScanRangeMeters(): Double = radiusMeters * 1.25 + 25_000.0
+}
+
+class CompanionStar(
+    val nameAr: String,
+    val nameEn: String,
+    val orbitRadiusMeters: Double,
+    val orbitSpeed: Double,
+    var orbitAngle: Double,
+    val radiusMeters: Double,
+    val coreColor: Vec3,
+    val edgeColor: Vec3
+) {
+    var pos: Vec3d = Vec3d.ZERO
 }
 
 class Planet(
@@ -110,7 +154,8 @@ class Planet(
     val anomalyResource: ResourceType = ResourceType.PLASMA_CRYSTAL,
     var scanned: Boolean = false,
     var anomalyHarvested: Boolean = false,
-    var axialSpin: Float = 0f
+    var axialSpin: Float = 0f,
+    val moons: MutableList<Moon> = mutableListOf()
 ) {
     var pos: Vec3d = Vec3d.ZERO
 
@@ -141,6 +186,20 @@ class WarpGate(
 ) {
     var spinAngle: Float = 0f
     val triggerRangeMeters: Double = 7_500.0
+}
+
+class SignalBeacon(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    val rewardCredits: Int,
+    val rewardResource: ResourceType,
+    val rewardAmount: Int,
+    var salvaged: Boolean = false,
+    var spinAngle: Float = 0f
+) {
+    val interactRangeMeters: Double = 4_800.0
 }
 
 class Asteroid(
@@ -185,6 +244,16 @@ class EnemyShip(
 ) {
     val alive: Boolean get() = hp > 0f
 }
+
+class WingmanDrone(
+    var owned: Boolean = false,
+    var level: Int = 1,
+    var pos: Vec3d = Vec3d.ZERO,
+    var vel: Vec3d = Vec3d.ZERO,
+    var orientation: Quat = Quat.IDENTITY,
+    var fireCooldown: Float = 0f,
+    var orbitPhase: Float = 0f
+)
 
 class Projectile(
     var pos: Vec3d,
@@ -232,12 +301,13 @@ data class Mission(
 
 data class StarSummary(
     val seed: Long,
-    val storyIndex: Int, // 0..4 for story systems, -1 for any procedural star in the 100B-star galaxy
+    val storyIndex: Int,
     val nameAr: String,
     val nameEn: String,
     val descAr: String,
     val descEn: String,
     val spectralClass: String,
+    val starKind: StarKind,
     val dangerLevel: Int,
     val galPosLy: Vec3d,
     val sunRadiusMeters: Double,
@@ -249,7 +319,7 @@ data class StarSummary(
 )
 
 class StarSystem(
-    val index: Int, // 0..4 story systems or -1 procedural
+    val index: Int,
     val seed: Long,
     val id: String,
     val nameAr: String,
@@ -257,6 +327,7 @@ class StarSystem(
     val descAr: String,
     val descEn: String,
     val spectralClass: String,
+    val starKind: StarKind,
     val dangerLevel: Int,
     val galPosLy: Vec3d,
     val starCoreColor: Vec3,
@@ -269,7 +340,9 @@ class StarSystem(
     val stations: MutableList<SpaceStation>,
     val warpGates: MutableList<WarpGate>,
     val asteroids: MutableList<Asteroid>,
-    val enemies: MutableList<EnemyShip>
+    val enemies: MutableList<EnemyShip>,
+    val companionStar: CompanionStar? = null,
+    val signalBeacons: MutableList<SignalBeacon> = mutableListOf()
 ) {
     val sunPos: Vec3d = Vec3d.ZERO
 }
@@ -284,6 +357,10 @@ class PlayerState {
     var currentSystemIndex: Int = 0
 
     var supercruiseActive: Boolean = false
+    var autopilotActive: Boolean = false
+    var powerFocus: PowerFocus = PowerFocus.BALANCED
+    var heat: Float = 18f
+    var scoopingFuel: Boolean = false
 
     var hullType: ShipHullType = ShipHullType.VANGUARD
     val upgrades: MutableMap<UpgradeType, Int> = HashMap<UpgradeType, Int>().apply {
@@ -308,12 +385,36 @@ class PlayerState {
 
     val cargo: MutableMap<ResourceType, Int> = HashMap()
 
+    // Galactic Exploration Codex stats
+    var totalLyTraveled: Double = 0.0
+    val visitedSeeds: MutableSet<Long> = hashSetOf(1001L)
+    var planetsScannedCount: Int = 0
+    var enemiesDefeatedCount: Int = 0
+    var signalsRescuedCount: Int = 0
+
     fun maxHull(): Float = hullType.baseHull + (upgrades[UpgradeType.HULL]!! - 1) * 45f
     fun maxShield(): Float = hullType.baseShield + (upgrades[UpgradeType.SHIELD]!! - 1) * 35f
-    fun maxSublightSpeed(): Double = hullType.baseMaxSpeed + (upgrades[UpgradeType.ENGINE]!! - 1) * 320.0
-    fun maxSupercruiseC(): Double = 60.0 + (upgrades[UpgradeType.ENGINE]!! - 1) * 55.0
+
+    fun maxSublightSpeed(): Double {
+        val focusMult = when (powerFocus) {
+            PowerFocus.ENG -> 1.32
+            PowerFocus.BALANCED -> 1.0
+            else -> 0.88
+        }
+        return (hullType.baseMaxSpeed + (upgrades[UpgradeType.ENGINE]!! - 1) * 320.0) * focusMult
+    }
+
+    fun maxSupercruiseC(): Double {
+        val focusMult = if (powerFocus == PowerFocus.ENG) 1.25 else 1.0
+        return (60.0 + (upgrades[UpgradeType.ENGINE]!! - 1) * 55.0) * focusMult
+    }
+
     fun maxCargo(): Int = hullType.baseCargo + (upgrades[UpgradeType.CARGO]!! - 1) * 14
-    fun laserDamage(): Float = 16f + (upgrades[UpgradeType.WEAPON]!! - 1) * 7f
+    fun laserDamage(): Float {
+        val focusMult = if (powerFocus == PowerFocus.WEP) 1.25f else 1.0f
+        return (16f + (upgrades[UpgradeType.WEAPON]!! - 1) * 7f) * focusMult
+    }
+    fun fireRate(): Float = if (powerFocus == PowerFocus.WEP) hullType.baseFireRate * 0.72f else hullType.baseFireRate
     fun miningPower(): Float = 26f + (upgrades[UpgradeType.SCANNER]!! - 1) * 12f
     fun scanRangeMeters(): Double = 4_800.0 + (upgrades[UpgradeType.SCANNER]!! - 1) * 1_200.0
     fun maxMissiles(): Int = hullType.missileCap + (upgrades[UpgradeType.WEAPON]!! - 1)
@@ -362,10 +463,15 @@ data class HudSnapshot(
     val language: Language,
     val systemName: String,
     val spectralClass: String,
+    val starKind: StarKind,
     val dangerLevel: Int,
     val galCoordLabel: String,
     val speedFormatted: String,
     val supercruiseActive: Boolean,
+    val autopilotActive: Boolean,
+    val powerFocus: PowerFocus,
+    val heat: Float,
+    val scoopingFuel: Boolean,
     val throttle: Float,
     val boosting: Boolean,
     val hull: Float,
@@ -388,11 +494,13 @@ data class HudSnapshot(
     val nearWarpTargetIndex: Int,
     val nearOrbitalPlanetName: String?,
     val nearOrbitalCanHarvest: Boolean,
+    val nearSignalName: String?,
     val miningActive: Boolean,
     val miningProgress: Float,
     val warpTimer: Float,
     val statusBanner: String?,
     val activeMissionText: String?,
+    val lockedTargetLabel: String?,
     val cameraMode: CameraMode,
     val gyroEnabled: Boolean,
     val flightAssist: Boolean

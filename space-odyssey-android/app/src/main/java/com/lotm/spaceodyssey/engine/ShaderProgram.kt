@@ -95,7 +95,7 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
         private const val TAG = "ShaderProgram"
 
         // =====================================================================
-        // 1. SKYBOX SHADER (Procedural 3D Twinkling Stars + Colored Space Nebula)
+        // 1. SKYBOX SHADER (Milky Way Galactic Plane + Twinkling Stars + Warp)
         // =====================================================================
         val SKYBOX_VS = """
             #version 300 es
@@ -120,6 +120,7 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
             uniform vec3 uNebulaA;
             uniform vec3 uNebulaB;
             uniform vec3 uSunDir;
+            uniform vec3 uShipForward;
 
             float hash31(vec3 p) {
                 p = fract(p * vec3(443.897, 441.423, 437.195));
@@ -159,47 +160,57 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                 return v;
             }
 
-            float starLayer(vec3 dir, float scale, float threshold) {
+            vec3 starLayer(vec3 dir, float scale, float threshold) {
                 vec3 p = dir * scale;
                 vec3 cell = floor(p);
                 vec3 local = fract(p) - 0.5;
                 float h = hash31(cell);
-                if (h < threshold) return 0.0;
+                if (h < threshold) return vec3(0.0);
                 vec3 jitter = vec3(
                     hash31(cell + 13.1) - 0.5,
                     hash31(cell + 29.7) - 0.5,
                     hash31(cell + 53.3) - 0.5
                 ) * 0.6;
                 float d = length(local - jitter);
-                float twinkle = 0.72 + 0.28 * sin(uTime * (2.0 + h * 5.0) + h * 62.8);
-                float star = smoothstep(0.18, 0.01, d) * twinkle;
-                return star * ((h - threshold) / (1.0 - threshold));
+                float twinkle = 0.74 + 0.26 * sin(uTime * (2.0 + h * 5.0) + h * 62.8);
+                float star = smoothstep(0.18, 0.01, d) * twinkle * ((h - threshold) / (1.0 - threshold));
+                float temp = hash31(cell + 91.7);
+                vec3 tint = mix(vec3(1.0, 0.80, 0.62), vec3(0.75, 0.88, 1.0), temp);
+                return tint * star;
             }
 
             void main() {
                 vec3 dir = normalize(vDir);
-                vec3 bg = vec3(0.008, 0.012, 0.032);
+                vec3 bg = vec3(0.007, 0.010, 0.026);
 
-                // Galactic plane band + FBM nebula
-                float band = exp(-abs(dir.y * 0.85 + dir.x * 0.25) * 3.2);
+                // Galactic plane dust lane + Milky Way core glow
+                float band = exp(-abs(dir.y * 0.86 + dir.x * 0.22) * 3.8);
+                float dustRift = smoothstep(0.38, 0.62, fbm(dir * 6.5));
                 float n1 = fbm(dir * 2.6 + vec3(0.4, 0.9, 1.3));
-                float n2 = fbm(dir * 5.2 - vec3(1.1, 0.5, 2.7));
-                float cloud = smoothstep(0.32, 0.82, n1 * 0.7 + n2 * 0.45);
-                vec3 nebula = mix(uNebulaA, uNebulaB, n2) * (cloud * (0.28 + band * 0.55));
+                float n2 = fbm(dir * 5.4 - vec3(1.1, 0.5, 2.7));
+                float cloud = smoothstep(0.30, 0.82, n1 * 0.65 + n2 * 0.5);
+                vec3 nebula = mix(uNebulaA, uNebulaB, n2) * (cloud * (0.24 + band * 0.65));
+                nebula *= (1.0 - dustRift * band * 0.42);
                 bg += nebula;
+
+                // Galactic core faint golden bloom
+                float coreDir = max(dot(dir, normalize(vec3(0.1, 0.02, -1.0))), 0.0);
+                bg += vec3(0.95, 0.76, 0.48) * pow(coreDir, 6.0) * band * 0.14;
 
                 // Subtle solar scatter glow
                 float sunAlign = max(dot(dir, normalize(uSunDir)), 0.0);
-                bg += vec3(1.0, 0.85, 0.65) * pow(sunAlign, 18.0) * 0.28;
+                bg += vec3(1.0, 0.85, 0.65) * pow(sunAlign, 20.0) * 0.30;
 
-                // Multi-scale crisp stars
-                float s1 = starLayer(dir, 55.0, 0.955);
-                float s2 = starLayer(dir + vec3(0.37), 115.0, 0.968);
-                float s3 = starLayer(dir - vec3(0.71), 190.0, 0.978);
-                vec3 starCol = vec3(0.85, 0.92, 1.0) * (s1 * 1.4 + s2 * 0.9 + s3 * 0.6);
+                // Multi-scale crisp colored stars
+                vec3 s1 = starLayer(dir, 55.0, 0.955);
+                vec3 s2 = starLayer(dir + vec3(0.37), 115.0, 0.968);
+                vec3 s3 = starLayer(dir - vec3(0.71), 195.0, 0.978);
+                vec3 starCol = s1 * 1.45 + s2 * 0.95 + s3 * 0.65;
 
-                // Warp tunnel boost tint
-                bg += uNebulaB * (uWarpFactor * 0.22);
+                // Supercruise / Hyperdrive radial tunnel glow
+                float fwdAlign = abs(dot(dir, normalize(uShipForward)));
+                float tunnelRing = smoothstep(0.92, 0.30, fwdAlign);
+                bg += mix(uNebulaB, vec3(0.35, 0.92, 1.0), 0.55) * (uWarpFactor * (0.14 + tunnelRing * 0.25));
                 fragColor = vec4(bg + starCol, 1.0);
             }
         """.trimIndent()
@@ -269,7 +280,7 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
         """.trimIndent()
 
         // =====================================================================
-        // 3. PROCEDURAL 3D PLANET SHADER (Continents, Lava, Ice, Gas Bands + Rim)
+        // 3. PROCEDURAL 3D PLANET & MOON SHADER
         // =====================================================================
         val PLANET_VS = """
             #version 300 es
@@ -368,14 +379,12 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                         surface = mix(uColorB * 0.75, uColorB, smoothstep(0.48, 0.72, h));
                         surface = mix(surface, vec3(0.55, 0.52, 0.46), smoothstep(0.68, 0.85, detail));
                     }
-                    // Polar caps
                     float pole = smoothstep(0.72, 0.92, abs(vLocalPos.y) + h * 0.12);
                     surface = mix(surface, vec3(0.92, 0.96, 1.0), pole);
-                    // Clouds
                     float clouds = smoothstep(0.52, 0.78, fbm(p * 4.2 + vec3(uTime * 0.02, 0.0, uTime * 0.015)));
                     surface = mix(surface, vec3(0.95, 0.97, 1.0), clouds * 0.62);
                 } else if (uPlanetType == 1) {
-                    // Gas Giant: Turbulent Bands
+                    // Gas Giant: Turbulent Bands + Storm Spots
                     float warp = fbm(p * 3.5) * 0.45;
                     float band = sin((vLocalPos.y * 12.0 + warp * 8.0) + uSeed) * 0.5 + 0.5;
                     float swirl = fbm(vec3(p.x * 6.0, p.y * 14.0, p.z * 6.0));
@@ -396,13 +405,21 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                     surface = mix(uColorA, uColorB, smoothstep(0.3, 0.75, ice));
                     surface += vec3(0.35, 0.75, 0.95) * pow(clamp(ridge, 0.0, 1.0), 4.0) * 0.45;
                     specPower = 0.65;
-                } else {
+                } else if (uPlanetType == 4) {
                     // Ancient Desert / Dyson Ruin Planet
                     float dunes = fbm(p * 5.5);
                     surface = mix(uColorA, uColorB, smoothstep(0.28, 0.78, dunes));
                     float grid = step(0.94, abs(sin(vLocalPos.x * 32.0))) + step(0.94, abs(sin(vLocalPos.z * 32.0)));
                     emissive = uAtmoColor * clamp(grid, 0.0, 1.0) * 0.65;
                     specPower = 0.25;
+                } else {
+                    // Cratered Lunar / Rocky Moon Surface
+                    float regolith = fbm(p * 5.5);
+                    float c1 = smoothstep(0.58, 0.72, noise3(p * 9.0));
+                    float c2 = smoothstep(0.65, 0.78, noise3(p * 18.0));
+                    surface = mix(uColorA, uColorB, regolith);
+                    surface *= (1.0 - c1 * 0.28 - c2 * 0.18);
+                    specPower = 0.08;
                 }
 
                 float ndotl = dot(N, L);
@@ -418,10 +435,10 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                     emissive += vec3(1.0, 0.78, 0.35) * (nightMask * land * city * 0.9);
                 }
 
-                // Atmosphere Fresnel rim glow (stronger on sunlit limb)
+                // Atmosphere Fresnel rim glow
                 float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
                 float atmoSun = smoothstep(-0.35, 0.6, ndotl);
-                vec3 atmosphere = uAtmoColor * fresnel * (0.25 + 0.95 * atmoSun);
+                vec3 atmosphere = uAtmoColor * fresnel * (0.20 + 0.90 * atmoSun);
 
                 vec3 ambient = surface * vec3(0.07, 0.09, 0.14);
                 vec3 color = ambient + surface * uSunColor * diff + uSunColor * spec + emissive + atmosphere;
@@ -431,7 +448,7 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
         """.trimIndent()
 
         // =====================================================================
-        // 4. STAR / SUN PLASMA SHADER
+        // 4. STAR / PULSAR / BLACK HOLE EVENT HORIZON SHADER
         // =====================================================================
         val STAR_VS = """
             #version 300 es
@@ -464,6 +481,7 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
             out vec4 fragColor;
 
             uniform float uTime;
+            uniform int uStarMode;
             uniform vec3 uCoreColor;
             uniform vec3 uEdgeColor;
 
@@ -495,17 +513,32 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
             void main() {
                 vec3 N = normalize(vNormal);
                 vec3 V = normalize(-vRelPos);
+                float limb = 1.0 - max(dot(N, V), 0.0);
+
+                if (uStarMode == 2) {
+                    // Black Hole Event Horizon + Photon Sphere Ring
+                    float photonRing = smoothstep(0.66, 0.96, limb);
+                    float swirl = noise3(vLocalPos * 10.0 + vec3(uTime * 1.4, uTime * 0.5, -uTime * 1.1));
+                    vec3 col = mix(vec3(0.01, 0.005, 0.02), uEdgeColor * (1.2 + swirl), photonRing * photonRing);
+                    fragColor = vec4(col, 1.0);
+                    return;
+                }
+
                 float plasma = noise3(vLocalPos * 6.5 + vec3(uTime * 0.25, -uTime * 0.18, uTime * 0.12));
                 float fine = noise3(vLocalPos * 14.0 - vec3(uTime * 0.4));
                 float flare = plasma * 0.65 + fine * 0.35;
-                float limb = 1.0 - max(dot(N, V), 0.0);
+                if (uStarMode == 1) {
+                    // Pulsar magnetic poles pulse brightly
+                    float poles = pow(abs(vLocalPos.y), 4.0) * (0.8 + 0.5 * sin(uTime * 8.0));
+                    flare += poles;
+                }
                 vec3 col = mix(uCoreColor * 1.45, uEdgeColor, clamp(flare * 0.65 + limb * 0.7, 0.0, 1.0));
                 fragColor = vec4(col, 1.0);
             }
         """.trimIndent()
 
         // =====================================================================
-        // 5. FX / SHIELD / RING / BEAM / PARTICLE SHADER
+        // 5. FX / SHIELD / RING / ACCRETION DISK / BEAM / PARTICLE SHADER
         // =====================================================================
         val FX_VS = """
             #version 300 es
@@ -562,6 +595,15 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                     float edgeFade = smoothstep(0.55, 0.65, r) * (1.0 - smoothstep(0.92, 1.0, r));
                     vec3 col = mix(uFxColor.rgb * 0.6, uFxColor.rgb * 1.2, band);
                     fragColor = vec4(col, edgeFade * uFxColor.a * (0.45 + 0.55 * band));
+                } else if (uFxMode == 3) {
+                    // Relativistic Swirling Black Hole Accretion Disk
+                    float r = length(vLocalPos.xz);
+                    float ang = atan(vLocalPos.z, vLocalPos.x);
+                    float swirl = 0.5 + 0.5 * sin(ang * 5.0 + r * 28.0 - uTime * 4.5);
+                    float edgeFade = smoothstep(0.40, 0.52, r) * (1.0 - smoothstep(0.85, 1.0, r));
+                    vec3 innerHot = vec3(1.0, 0.94, 0.75);
+                    vec3 col = mix(uFxColor.rgb, innerHot, (1.0 - smoothstep(0.42, 0.80, r)) * 0.8 + swirl * 0.25);
+                    fragColor = vec4(col * (1.1 + swirl * 0.5), edgeFade * uFxColor.a);
                 } else {
                     // Solid / Additive Glow (Lasers, Beams, Thrusters, Particles)
                     fragColor = vec4(vColor * uFxColor.rgb, uFxColor.a);

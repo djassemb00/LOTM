@@ -14,6 +14,7 @@ object Localization {
     fun shieldLabel(lang: Language) = text(lang, "الدرع", "Shield")
     fun hullLabel(lang: Language) = text(lang, "الهيكل", "Hull")
     fun fuelLabel(lang: Language) = text(lang, "الوقود", "Fuel")
+    fun heatLabel(lang: Language) = text(lang, "الحرارة", "Heat")
     fun speedLabel(lang: Language) = text(lang, "السرعة", "Speed")
     fun cargoLabel(lang: Language) = text(lang, "الحمولة", "Cargo")
     fun levelLabel(lang: Language) = text(lang, "المستوى", "Level")
@@ -27,11 +28,24 @@ object Localization {
     fun btnSupercruise(lang: Language, active: Boolean) = if (active) {
         text(lang, "ضوئية ✓", "FSD ON")
     } else {
-        text(lang, "سرعة ضوئية", "SUPERCRUISE")
+        text(lang, "سرعة ضوئية", "FSD")
     }
+    fun btnAutopilot(lang: Language, active: Boolean) = if (active) {
+        text(lang, "طيار آلي ✓", "AUTO ✓")
+    } else {
+        text(lang, "طيار آلي", "AUTO")
+    }
+    fun btnPowerFocus(lang: Language, focus: PowerFocus): String = when (focus) {
+        PowerFocus.BALANCED -> text(lang, "طاقة: توازن", "PWR: BAL")
+        PowerFocus.SYS -> text(lang, "طاقة: دروع", "PWR: SYS")
+        PowerFocus.ENG -> text(lang, "طاقة: محرك", "PWR: ENG")
+        PowerFocus.WEP -> text(lang, "طاقة: سلاح", "PWR: WEP")
+    }
+
     fun btnDock(lang: Language) = text(lang, "رسو بالمحطة", "DOCK STATION")
     fun btnWarp(lang: Language) = text(lang, "قفز عبر البوابة", "WARP GATE")
     fun btnOrbitalHarvest(lang: Language) = text(lang, "جمع شذوذ الكوكب", "HARVEST ANOMALY")
+    fun btnSalvageSignal(lang: Language) = text(lang, "إنقاذ/تفكيك الحطام", "SALVAGE BEACON")
     fun btnLockTarget(lang: Language) = text(lang, "تثبيت هدف", "LOCK")
     fun btnCamera(lang: Language) = text(lang, "كاميرا", "CAM")
     fun btnMap(lang: Language) = text(lang, "المجرة", "GALAXY")
@@ -43,7 +57,7 @@ object Localization {
     fun tabMarket(lang: Language) = text(lang, "السوق", "Market")
     fun tabUpgrades(lang: Language) = text(lang, "التطوير", "Upgrades")
     fun tabShipyard(lang: Language) = text(lang, "السفن", "Shipyard")
-    fun tabService(lang: Language) = text(lang, "الصيانة", "Service")
+    fun tabService(lang: Language) = text(lang, "الصيانة والرفيق", "Service & Wingman")
 
     fun buy(lang: Language) = text(lang, "شراء", "Buy")
     fun sell(lang: Language) = text(lang, "بيع", "Sell")
@@ -55,6 +69,8 @@ object Localization {
     fun close(lang: Language) = text(lang, "إغلاق", "Close")
     fun repairHull(lang: Language) = text(lang, "إصلاح الهيكل بالكامل", "Full Hull Repair")
     fun refuelShip(lang: Language) = text(lang, "تعبئة الوقود", "Refuel Hyperdrive")
+    fun wingmanHire(lang: Language) = text(lang, "تجنيد رفيق قتالي آلي", "Hire Autonomous Wingman")
+    fun wingmanUpgrade(lang: Language) = text(lang, "ترقية الرفيق القتالي", "Upgrade Wingman Escort")
 
     fun galaxyMapTitle(lang: Language) = text(
         lang,
@@ -75,7 +91,7 @@ object Localization {
     fun claimReward(lang: Language) = text(lang, "استلام المكافأة", "Claim Reward")
     fun acceptQuest(lang: Language) = text(lang, "قبول المهمة", "Accept")
 
-    fun pauseTitle(lang: Language) = text(lang, "إعدادات اللعبة", "Game Menu & Settings")
+    fun pauseTitle(lang: Language) = text(lang, "إعدادات اللعبة وسجل الاستكشاف", "Game Menu & Galactic Codex")
     fun resume(lang: Language) = text(lang, "متابعة الطيران", "Resume Flight")
     fun toggleLang(lang: Language) = text(lang, "تغيير اللغة: العربية ⇄ English", "Language: English ⇄ العربية")
     fun toggleGyro(lang: Language, on: Boolean) = if (on) {
@@ -99,6 +115,18 @@ object Localization {
         lang,
         "دخول المدار الحقيقي للكوكب: $planetName",
         "ENTERING ORBITAL ZONE: $planetName"
+    )
+
+    fun fuelScoopMsg(lang: Language) = text(
+        lang,
+        "☀ تجميع وقود الهيدروجين من النجم...",
+        "☀ SOLAR FUEL SCOOP ACTIVE"
+    )
+
+    fun overheatMsg(lang: Language) = text(
+        lang,
+        "⚠ تحذير: حرارة السفينة مرتفعة!",
+        "⚠ WARNING: THERMAL OVERHEAT!"
     )
 
     fun shipDestroyedMsg(lang: Language) = text(

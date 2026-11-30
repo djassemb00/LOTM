@@ -22,6 +22,7 @@ object SaveManager {
         missions: List<Mission>,
         storySystems: List<StarSystem>,
         activeSystem: StarSystem,
+        wingman: WingmanDrone,
         settings: LoadedSettings
     ): String {
         val root = JSONObject()
@@ -48,6 +49,19 @@ object SaveManager {
         root.put("xp", player.xp)
         root.put("level", player.level)
         root.put("missiles", player.missiles)
+        root.put("powerFocus", player.powerFocus.name)
+
+        // Wingman & Codex
+        root.put("wingmanOwned", wingman.owned)
+        root.put("wingmanLevel", wingman.level)
+        root.put("totalLy", player.totalLyTraveled)
+        root.put("scannedCount", player.planetsScannedCount)
+        root.put("enemiesDefeated", player.enemiesDefeatedCount)
+        root.put("signalsRescued", player.signalsRescuedCount)
+
+        val visitedArr = JSONArray()
+        for (vs in player.visitedSeeds) visitedArr.put(vs)
+        root.put("visitedSeeds", visitedArr)
 
         val upgObj = JSONObject()
         for ((k, v) in player.upgrades) {
@@ -133,6 +147,27 @@ object SaveManager {
         val hullId = root.optString("hullType", ShipHullType.VANGUARD.id)
         player.hullType = ShipHullType.entries.firstOrNull { it.id == hullId } ?: ShipHullType.VANGUARD
 
+        val pfStr = root.optString("powerFocus", PowerFocus.BALANCED.name)
+        player.powerFocus = PowerFocus.entries.firstOrNull { it.name == pfStr } ?: PowerFocus.BALANCED
+
+        engine.wingman.owned = root.optBoolean("wingmanOwned", false)
+        engine.wingman.level = root.optInt("wingmanLevel", 1).coerceIn(1, 5)
+        if (engine.wingman.owned) {
+            engine.wingman.pos = player.pos + Vec3d(120.0, 25.0, 60.0)
+        }
+
+        player.totalLyTraveled = root.optDouble("totalLy", 0.0).coerceAtLeast(0.0)
+        player.planetsScannedCount = root.optInt("scannedCount", 0).coerceAtLeast(0)
+        player.enemiesDefeatedCount = root.optInt("enemiesDefeated", 0).coerceAtLeast(0)
+        player.signalsRescuedCount = root.optInt("signalsRescued", 0).coerceAtLeast(0)
+
+        val visitedArr = root.optJSONArray("visitedSeeds")
+        if (visitedArr != null) {
+            for (i in 0 until visitedArr.length()) {
+                player.visitedSeeds.add(visitedArr.optLong(i))
+            }
+        }
+
         val upgObj = root.optJSONObject("upgrades")
         if (upgObj != null) {
             for (u in UpgradeType.entries) {
@@ -206,6 +241,7 @@ object SaveManager {
                 engine.missions,
                 engine.storySystems,
                 engine.currentSystem(),
+                engine.wingman,
                 settings
             )
             context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)

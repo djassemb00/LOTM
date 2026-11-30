@@ -77,54 +77,73 @@ object ProceduralGalaxy {
 
             val specRoll = sr.nextDouble()
             val spectral: String
+            val starKind: StarKind
             val sunRad: Double
             val core: Vec3
             val edge: Vec3
             val light: Vec3
             when {
-                specRoll < 0.42 -> {
+                specRoll < 0.40 -> {
                     spectral = "M${sr.nextInt(9)}V"
+                    starKind = StarKind.NORMAL
                     sunRad = AstronomicalUnits.SUN_RADIUS_METERS * (0.35 + sr.nextDouble() * 0.35)
                     core = Vec3(1.0f, 0.72f, 0.48f)
                     edge = Vec3(0.95f, 0.24f, 0.08f)
                     light = Vec3(1.0f, 0.78f, 0.65f)
                 }
-                specRoll < 0.72 -> {
+                specRoll < 0.68 -> {
                     spectral = "K${sr.nextInt(9)}V"
+                    starKind = StarKind.NORMAL
                     sunRad = AstronomicalUnits.SUN_RADIUS_METERS * (0.72 + sr.nextDouble() * 0.22)
                     core = Vec3(1.0f, 0.88f, 0.65f)
                     edge = Vec3(1.0f, 0.45f, 0.14f)
                     light = Vec3(1.0f, 0.90f, 0.76f)
                 }
-                specRoll < 0.88 -> {
+                specRoll < 0.85 -> {
                     spectral = "G${sr.nextInt(9)}V"
+                    starKind = StarKind.NORMAL
                     sunRad = AstronomicalUnits.SUN_RADIUS_METERS * (0.92 + sr.nextDouble() * 0.25)
                     core = Vec3(1.0f, 0.97f, 0.76f)
                     edge = Vec3(1.0f, 0.58f, 0.15f)
                     light = Vec3(1.0f, 0.96f, 0.88f)
                 }
-                specRoll < 0.96 -> {
+                specRoll < 0.94 -> {
                     spectral = "A${sr.nextInt(9)}V"
+                    starKind = StarKind.NORMAL
                     sunRad = AstronomicalUnits.SUN_RADIUS_METERS * (1.5 + sr.nextDouble() * 0.9)
                     core = Vec3(0.88f, 0.96f, 1.0f)
                     edge = Vec3(0.32f, 0.65f, 1.0f)
                     light = Vec3(0.88f, 0.94f, 1.0f)
                 }
+                specRoll < 0.975 -> {
+                    spectral = "PSR-${sr.nextInt(99)}"
+                    starKind = StarKind.PULSAR
+                    sunRad = AstronomicalUnits.SUN_RADIUS_METERS * 0.42
+                    core = Vec3(0.82f, 0.94f, 1.0f)
+                    edge = Vec3(0.38f, 0.65f, 1.0f)
+                    light = Vec3(0.75f, 0.90f, 1.0f)
+                }
                 else -> {
-                    spectral = "B${sr.nextInt(9)}III"
-                    sunRad = AstronomicalUnits.SUN_RADIUS_METERS * (3.2 + sr.nextDouble() * 4.5)
-                    core = Vec3(0.80f, 0.90f, 1.0f)
-                    edge = Vec3(0.45f, 0.25f, 1.0f)
-                    light = Vec3(0.86f, 0.90f, 1.0f)
+                    spectral = "BH-${sr.nextInt(99)}"
+                    starKind = StarKind.BLACK_HOLE
+                    sunRad = AstronomicalUnits.SUN_RADIUS_METERS * 2.4
+                    core = Vec3(0.02f, 0.01f, 0.04f)
+                    edge = Vec3(1.0f, 0.55f, 0.18f)
+                    light = Vec3(0.95f, 0.72f, 0.55f)
                 }
             }
 
             val prefix = sectorPrefixes[abs((sx + sz + i)) % sectorPrefixes.size]
             val code = abs(starSeed % 9999L)
             val nameEn = "$prefix-$code $spectral"
-            val nameAr = "نجم $prefix-$code ($spectral)"
+            val nameAr = when (starKind) {
+                StarKind.BLACK_HOLE -> "ثقب أسود $prefix-$code"
+                StarKind.PULSAR -> "نجم نابض $prefix-$code"
+                StarKind.NORMAL -> "نجم $prefix-$code ($spectral)"
+            }
 
             val danger = when {
+                starKind == StarKind.BLACK_HOLE -> 5
                 rGal < 8_000.0 -> 5
                 rGal > 38_000.0 -> 4
                 sr.nextDouble() < 0.35 -> 3
@@ -143,6 +162,7 @@ object ProceduralGalaxy {
                     descAr = "نظام نجمي إجرائي على بُعد ${rGal.toInt()} سنة ضوئية من نواة المجرة",
                     descEn = "Procedural star system ${rGal.toInt()} ly from Galactic Core",
                     spectralClass = spectral,
+                    starKind = starKind,
                     dangerLevel = danger,
                     galPosLy = Vec3d(px, py, pz),
                     sunRadiusMeters = sunRad,
@@ -176,10 +196,10 @@ object ProceduralGalaxy {
             return storySystems[summary.storyIndex]
         }
         val rng = Random(summary.seed)
-        val planetCount = 2 + rng.nextInt(5) // 2..6 real-scale planets
+        val planetCount = 2 + rng.nextInt(5)
         val planets = ArrayList<Planet>(planetCount)
         val au = AstronomicalUnits.AU_METERS
-        var curAu = 0.38 + rng.nextDouble() * 0.25
+        var curAu = if (summary.starKind == StarKind.BLACK_HOLE) 1.4 else 0.38 + rng.nextDouble() * 0.25
 
         for (i in 0 until planetCount) {
             val typeRoll = rng.nextInt(5)
@@ -190,18 +210,44 @@ object ProceduralGalaxy {
                 PlanetType.VOLCANIC -> 2_400_000.0 + rng.nextDouble() * 2_400_000.0
                 PlanetType.ICE -> 3_200_000.0 + rng.nextDouble() * 19_000_000.0
                 PlanetType.RUINS -> 4_200_000.0 + rng.nextDouble() * 3_500_000.0
+                PlanetType.MOON -> 1_800_000.0
             }
             val (cA, cB, atmo) = when (pType) {
                 PlanetType.TERRAN -> Triple(Vec3(0.08f, 0.35f, 0.72f), Vec3(0.20f, 0.60f, 0.28f), Vec3(0.35f, 0.75f, 1.0f))
                 PlanetType.GAS_GIANT -> Triple(Vec3(0.84f, 0.62f, 0.36f), Vec3(0.45f, 0.28f, 0.18f), Vec3(0.92f, 0.72f, 0.45f))
                 PlanetType.VOLCANIC -> Triple(Vec3(0.14f, 0.08f, 0.09f), Vec3(1.0f, 0.30f, 0.06f), Vec3(1.0f, 0.35f, 0.12f))
                 PlanetType.ICE -> Triple(Vec3(0.65f, 0.85f, 0.98f), Vec3(0.24f, 0.54f, 0.82f), Vec3(0.48f, 0.88f, 1.0f))
-                PlanetType.RUINS -> Triple(Vec3(0.42f, 0.34f, 0.28f), Vec3(0.24f, 0.22f, 0.34f), Vec3(0.32f, 0.92f, 1.0f))
+                else -> Triple(Vec3(0.42f, 0.34f, 0.28f), Vec3(0.24f, 0.22f, 0.34f), Vec3(0.32f, 0.92f, 1.0f))
             }
             val orbitRadiusM = curAu * au
             val angle = rng.nextDouble() * 2.0 * PI
             val hasRings = (pType == PlanetType.GAS_GIANT && rng.nextDouble() < 0.75) || rng.nextDouble() < 0.15
             val resPool = ResourceType.entries
+
+            val moons = mutableListOf<Moon>()
+            val moonCount = if (pType == PlanetType.GAS_GIANT) 1 + rng.nextInt(2) else if (rng.nextDouble() < 0.45) 1 else 0
+            for (mIdx in 0 until moonCount) {
+                val mOrbit = radiusM * (3.5 + mIdx * 2.2) + 180_000_000.0
+                val mRad = 1_100_000.0 + rng.nextDouble() * 1_600_000.0
+                val mAng = rng.nextDouble() * 2.0 * PI
+                moons.add(
+                    Moon(
+                        id = "proc_${summary.seed}_p${i}_m$mIdx",
+                        nameAr = "قمر ${summary.nameEn} ${i + 1}-${mIdx + 1}",
+                        nameEn = "${summary.nameEn} ${roman(i + 1)}${('a' + mIdx)}",
+                        seed = (i * 19 + mIdx * 7).toFloat(),
+                        type = if (pType == PlanetType.ICE) PlanetType.ICE else PlanetType.MOON,
+                        orbitRadiusFromParentMeters = mOrbit,
+                        orbitSpeed = 0.0028 / (1.0 + mIdx),
+                        orbitAngle = mAng,
+                        radiusMeters = mRad,
+                        colorA = Vec3(0.55f, 0.56f, 0.60f),
+                        colorB = Vec3(0.34f, 0.35f, 0.40f),
+                        atmoColor = Vec3(0.4f, 0.55f, 0.75f)
+                    )
+                )
+            }
+
             val p = Planet(
                 id = "proc_${summary.seed}_p$i",
                 nameAr = "${summary.nameEn} - كوكب ${i + 1}",
@@ -219,14 +265,34 @@ object ProceduralGalaxy {
                 atmoColor = atmo,
                 hasRings = hasRings,
                 ringColor = Vec3(0.75f + rng.nextFloat() * 0.2f, 0.72f + rng.nextFloat() * 0.2f, 0.65f + rng.nextFloat() * 0.2f),
-                anomalyResource = resPool[rng.nextInt(resPool.size)]
+                anomalyResource = resPool[rng.nextInt(resPool.size)],
+                moons = moons
             )
             p.pos = Vec3d(cos(angle) * orbitRadiusM, 0.0, sin(angle) * orbitRadiusM)
+            for (m in moons) {
+                m.pos = p.pos + Vec3d(cos(m.orbitAngle) * m.orbitRadiusFromParentMeters, 0.0, sin(m.orbitAngle) * m.orbitRadiusFromParentMeters)
+            }
             planets.add(p)
             curAu *= (1.45 + rng.nextDouble() * 0.55)
         }
 
-        // Orbital Space Station around the first planet
+        val companion = if (summary.starKind == StarKind.NORMAL && rng.nextDouble() < 0.22) {
+            val compAngle = rng.nextDouble() * 2.0 * PI
+            val compOrbit = 0.16 * au
+            CompanionStar(
+                nameAr = "النجم المرافق ${summary.nameEn} B",
+                nameEn = "${summary.nameEn} B",
+                orbitRadiusMeters = compOrbit,
+                orbitSpeed = 0.0012,
+                orbitAngle = compAngle,
+                radiusMeters = summary.sunRadiusMeters * 0.45,
+                coreColor = Vec3(1.0f, 0.80f, 0.55f),
+                edgeColor = Vec3(1.0f, 0.32f, 0.12f)
+            ).apply {
+                pos = Vec3d(cos(compAngle) * orbitRadiusMeters, 0.0, sin(compAngle) * orbitRadiusMeters)
+            }
+        } else null
+
         val anchorPlanet = planets.first()
         val stationOffset = Vec3d(anchorPlanet.radiusMeters + 5_500_000.0, 220_000.0, 0.0)
         val stationPos = anchorPlanet.pos + stationOffset
@@ -242,7 +308,6 @@ object ProceduralGalaxy {
             marketMultipliers = market
         )
 
-        // Return Warp Gate to Solis Prime near station
         val returnSeed = storySystems.firstOrNull()?.seed ?: 1001L
         val gate = WarpGate(
             id = "gate_${summary.seed}",
@@ -252,6 +317,18 @@ object ProceduralGalaxy {
             targetSystemSeed = returnSeed,
             targetSystemIndex = 0,
             glowColor = Vec3(0.3f, 0.85f, 1.0f)
+        )
+
+        val beacons = mutableListOf(
+            SignalBeacon(
+                id = "sig_${summary.seed}_0",
+                nameAr = "إشارة استغاثة — حطام شحن",
+                nameEn = "Distress Signal — Cargo Wreck",
+                pos = stationPos + Vec3d(38_000.0, -3_200.0, 26_000.0),
+                rewardCredits = 550 + summary.dangerLevel * 220,
+                rewardResource = ResourceType.QUANTUM_CHIPS,
+                rewardAmount = 2
+            )
         )
 
         val asteroids = GalaxyGenerator.generateLocalAsteroidCluster(
@@ -282,6 +359,7 @@ object ProceduralGalaxy {
             descAr = summary.descAr,
             descEn = summary.descEn,
             spectralClass = summary.spectralClass,
+            starKind = summary.starKind,
             dangerLevel = summary.dangerLevel,
             galPosLy = summary.galPosLy,
             starCoreColor = summary.starCoreColor,
@@ -294,7 +372,9 @@ object ProceduralGalaxy {
             stations = mutableListOf(station),
             warpGates = mutableListOf(gate),
             asteroids = asteroids,
-            enemies = enemies
+            enemies = enemies,
+            companionStar = companion,
+            signalBeacons = beacons
         )
     }
 
@@ -307,10 +387,55 @@ object GalaxyGenerator {
 
     fun generateGalaxy(seed: Long = 2026L): List<StarSystem> {
         val rng = Random(seed)
-        val systems = ArrayList<StarSystem>(5)
+        val systems = ArrayList<StarSystem>(6)
         val au = AstronomicalUnits.AU_METERS
 
-        // 0: Solis Prime (Real Earth-Sun Astronomical Dimensions!)
+        // 0: Solis Prime (Real Earth-Sun-Moon Astronomical Dimensions!)
+        val luna = Moon(
+            id = "solis_luna",
+            nameAr = "القمر (لونا)",
+            nameEn = "Luna (Moon)",
+            seed = 77f,
+            type = PlanetType.MOON,
+            orbitRadiusFromParentMeters = 384_400_000.0, // Real 384,400 km!
+            orbitSpeed = 0.0022,
+            orbitAngle = 0.6,
+            radiusMeters = 1_737_400.0, // Real 1,737.4 km!
+            colorA = Vec3(0.68f, 0.69f, 0.72f),
+            colorB = Vec3(0.42f, 0.43f, 0.46f),
+            atmoColor = Vec3(0.55f, 0.62f, 0.72f)
+        )
+        val aureliaMoons = mutableListOf(
+            Moon(
+                id = "solis_io",
+                nameAr = "قمر أيو البركاني",
+                nameEn = "Io Prime",
+                seed = 33f,
+                type = PlanetType.VOLCANIC,
+                orbitRadiusFromParentMeters = 421_700_000.0,
+                orbitSpeed = 0.0035,
+                orbitAngle = 1.2,
+                radiusMeters = 1_821_600.0,
+                colorA = Vec3(0.88f, 0.74f, 0.25f),
+                colorB = Vec3(1.0f, 0.35f, 0.08f),
+                atmoColor = Vec3(1.0f, 0.65f, 0.22f)
+            ),
+            Moon(
+                id = "solis_titanis",
+                nameAr = "قمر تيتانيس",
+                nameEn = "Titanis",
+                seed = 55f,
+                type = PlanetType.ICE,
+                orbitRadiusFromParentMeters = 1_221_870_000.0,
+                orbitSpeed = 0.0014,
+                orbitAngle = 3.8,
+                radiusMeters = 2_575_000.0,
+                colorA = Vec3(0.75f, 0.85f, 0.96f),
+                colorB = Vec3(0.32f, 0.60f, 0.82f),
+                atmoColor = Vec3(0.55f, 0.85f, 1.0f)
+            )
+        )
+
         systems.add(
             buildStorySystem(
                 index = 0,
@@ -321,12 +446,13 @@ object GalaxyGenerator {
                 descAr = "النظام المركزي بأبعاد فلكية حقيقية (1 AU = 149.6M km)",
                 descEn = "Central system at true astronomical scale (1 AU = 149.6M km)",
                 spectral = "G2V",
+                starKind = StarKind.NORMAL,
                 danger = 1,
                 galPosLy = Vec3d(0.0, 22.0, 26_000.0),
                 starCore = Vec3(1.0f, 0.96f, 0.72f),
                 starEdge = Vec3(1.0f, 0.52f, 0.12f),
                 sunLight = Vec3(1.0f, 0.96f, 0.88f),
-                sunRadiusM = AstronomicalUnits.SUN_RADIUS_METERS, // 696,340 km!
+                sunRadiusM = AstronomicalUnits.SUN_RADIUS_METERS,
                 nebulaA = Vec3(0.05f, 0.16f, 0.42f),
                 nebulaB = Vec3(0.12f, 0.45f, 0.65f),
                 planets = mutableListOf(
@@ -340,20 +466,22 @@ object GalaxyGenerator {
                     ),
                     Planet(
                         "solis_terra", "تيرا نوفا (أبعاد الأرض)", "Terra Nova",
-                        "عالم حيوي عند 1.00 AU بنصف قطر حقيقي 6,371 كم",
-                        "Earth-sized world at 1.00 AU (exact 6,371 km radius)",
+                        "عالم حيوي عند 1.00 AU بنصف قطر حقيقي 6,371 كم وقمر لونا",
+                        "Earth-sized world at 1.00 AU (6,371 km radius) with Luna",
                         PlanetType.TERRAN, 42f, 1.00 * au, 0.00005, PI * 0.5, AstronomicalUnits.EARTH_RADIUS_METERS,
                         Vec3(0.10f, 0.34f, 0.72f), Vec3(0.20f, 0.58f, 0.28f), Vec3(0.32f, 0.72f, 1.0f),
-                        anomalyResource = ResourceType.QUANTUM_CHIPS
+                        anomalyResource = ResourceType.QUANTUM_CHIPS,
+                        moons = mutableListOf(luna)
                     ),
                     Planet(
                         "solis_aurelia", "أوريليا (عملاق غازي)", "Aurelia Major",
-                        "عملاق غازي عند 5.20 AU بنصف قطر 69,911 كم وحلقات ضخمة",
-                        "Jupiter-scale gas giant at 5.20 AU (69,911 km radius)",
+                        "عملاق غازي عند 5.20 AU بنصف قطر 69,911 كم وحلقات ضخمة وأقمار",
+                        "Jupiter-scale gas giant at 5.20 AU (69,911 km radius) with moons",
                         PlanetType.GAS_GIANT, 89f, 5.20 * au, 0.00001, 0.85, AstronomicalUnits.JUPITER_RADIUS_METERS,
                         Vec3(0.86f, 0.64f, 0.34f), Vec3(0.55f, 0.32f, 0.18f), Vec3(0.95f, 0.75f, 0.45f),
                         hasRings = true, ringColor = Vec3(0.92f, 0.82f, 0.64f),
-                        anomalyResource = ResourceType.PLASMA_CRYSTAL
+                        anomalyResource = ResourceType.PLASMA_CRYSTAL,
+                        moons = aureliaMoons
                     )
                 ),
                 primaryPlanetIdx = 1,
@@ -361,7 +489,7 @@ object GalaxyGenerator {
                 stationNameEn = "Citadel Alpha",
                 gateSpecs = listOf(
                     GateSpec("gate_sol_vega", "بوابة حدود فيغا (25 ly)", "Gate -> Vega Frontier (25 ly)", 1002L, 1, Vec3(0.2f, 0.85f, 1.0f)),
-                    GateSpec("gate_sol_aether", "بوابة نواة الأثير (26k ly)", "Gate -> Aether Core (26k ly)", 1005L, 4, Vec3(1.0f, 0.78f, 0.25f))
+                    GateSpec("gate_sol_sgr", "بوابة الرامي A* (مركز المجرة)", "Gate -> Sagittarius A* (Core)", 1006L, 5, Vec3(1.0f, 0.55f, 0.15f))
                 ),
                 pirateCount = 3,
                 hasBoss = false,
@@ -369,7 +497,7 @@ object GalaxyGenerator {
             )
         )
 
-        // 1: Vega Frontier (25.04 ly away!)
+        // 1: Vega Frontier
         systems.add(
             buildStorySystem(
                 index = 1,
@@ -380,6 +508,7 @@ object GalaxyGenerator {
                 descAr = "قطاع التعدين الحدودي على بُعد 25 سنة ضوئية",
                 descEn = "Mineral-rich mining sector 25.04 light-years from Solis",
                 spectral = "A0V",
+                starKind = StarKind.NORMAL,
                 danger = 2,
                 galPosLy = Vec3d(14.2, 18.0, 25_975.0),
                 starCore = Vec3(0.85f, 0.95f, 1.0f),
@@ -428,21 +557,22 @@ object GalaxyGenerator {
             )
         )
 
-        // 2: Nebula X-9
+        // 2: Nebula X-9 (Pulsar System!)
         systems.add(
             buildStorySystem(
                 index = 2,
                 sysSeed = 1003L,
                 id = "nebula",
-                nameAr = "سديم X-9",
-                nameEn = "Nebula X-9",
-                descAr = "سديم أرجواني على بُعد 3,600 سنة ضوئية يحتضن أطلال زينوس",
-                descEn = "Violet nebula 3,600 ly away hiding Xenos Ringworld",
+                nameAr = "سديم X-9 (نجم نابض)",
+                nameEn = "Nebula X-9 (Pulsar)",
+                descAr = "سديم أرجواني ونجم نابض سريع الدوران على بُعد 3,600 ly",
+                descEn = "Violet nebula with spinning Pulsar 3,600 ly away",
                 spectral = "PSR",
+                starKind = StarKind.PULSAR,
                 danger = 3,
                 galPosLy = Vec3d(-420.0, -140.0, 22_400.0),
-                starCore = Vec3(0.95f, 0.78f, 1.0f),
-                starEdge = Vec3(0.68f, 0.22f, 1.0f),
+                starCore = Vec3(0.92f, 0.96f, 1.0f),
+                starEdge = Vec3(0.55f, 0.30f, 1.0f),
                 sunLight = Vec3(0.92f, 0.84f, 1.0f),
                 sunRadiusM = AstronomicalUnits.SUN_RADIUS_METERS * 0.55,
                 nebulaA = Vec3(0.26f, 0.06f, 0.44f),
@@ -479,23 +609,24 @@ object GalaxyGenerator {
             )
         )
 
-        // 3: Crimson Void
+        // 3: Crimson Void (Red Giant + Binary Companion!)
         systems.add(
             buildStorySystem(
                 index = 3,
                 sysSeed = 1004L,
                 id = "crimson",
-                nameAr = "الفراغ القرمزي",
-                nameEn = "Crimson Void",
-                descAr = "قطاع عملاق أحمر في الذراع الداخلي للمجرة (13,500 ly)",
-                descEn = "Red Giant sector in the inner spiral arm (13,500 ly)",
+                nameAr = "الفراغ القرمزي (ثنائي)",
+                nameEn = "Crimson Void (Binary)",
+                descAr = "قطاع عملاق أحمر مع نجم مرافق في الذراع الداخلي للمجرة",
+                descEn = "Red Giant binary star system in the inner spiral arm",
                 spectral = "M1III",
+                starKind = StarKind.NORMAL,
                 danger = 5,
                 galPosLy = Vec3d(4_200.0, -90.0, 12_800.0),
                 starCore = Vec3(1.0f, 0.62f, 0.35f),
                 starEdge = Vec3(0.95f, 0.12f, 0.08f),
                 sunLight = Vec3(1.0f, 0.72f, 0.60f),
-                sunRadiusM = AstronomicalUnits.SUN_RADIUS_METERS * 18.0, // Red Giant!
+                sunRadiusM = AstronomicalUnits.SUN_RADIUS_METERS * 18.0,
                 nebulaA = Vec3(0.38f, 0.04f, 0.08f),
                 nebulaB = Vec3(0.72f, 0.18f, 0.12f),
                 planets = mutableListOf(
@@ -527,21 +658,32 @@ object GalaxyGenerator {
                 hasBoss = true,
                 bossNameAr = "المدمرة القرمزية",
                 bossNameEn = "Crimson Dreadnought",
+                companionStar = CompanionStar(
+                    nameAr = "النجم المرافق القرمزي B",
+                    nameEn = "Crimson B (Blue Dwarf)",
+                    orbitRadiusMeters = 0.22 * au,
+                    orbitSpeed = 0.001,
+                    orbitAngle = 0.4,
+                    radiusMeters = AstronomicalUnits.SUN_RADIUS_METERS * 1.4,
+                    coreColor = Vec3(0.85f, 0.95f, 1.0f),
+                    edgeColor = Vec3(0.32f, 0.68f, 1.0f)
+                ).apply { pos = Vec3d(cos(0.4) * orbitRadiusMeters, 0.0, sin(0.4) * orbitRadiusMeters) },
                 rng = rng
             )
         )
 
-        // 4: Aether Core (Galactic Core!)
+        // 4: Aether Core
         systems.add(
             buildStorySystem(
                 index = 4,
                 sysSeed = 1005L,
                 id = "aether",
-                nameAr = "نواة الأثير (مركز المجرة)",
-                nameEn = "Aether Core (Galactic Center)",
-                descAr = "قلب المجرة الذهبي على بُعد 300 سنة ضوئية من الثقب الأسود المركزي",
-                descEn = "Galactic heart 300 ly from Sagittarius A* central core",
+                nameAr = "نواة الأثير",
+                nameEn = "Aether Core",
+                descAr = "قلب المجرة الذهبي على بُعد 300 سنة ضوئية من الرامي A*",
+                descEn = "Galactic heart 300 ly from Sagittarius A*",
                 spectral = "O9V",
+                starKind = StarKind.NORMAL,
                 danger = 4,
                 galPosLy = Vec3d(120.0, 45.0, 280.0),
                 starCore = Vec3(1.0f, 0.98f, 0.85f),
@@ -574,12 +716,57 @@ object GalaxyGenerator {
                 stationNameEn = "Aether Grand Shipyard",
                 gateSpecs = listOf(
                     GateSpec("gate_aeth_sol", "بوابة سوليس برايم", "Gate -> Solis Prime", 1001L, 0, Vec3(0.3f, 0.85f, 1.0f)),
-                    GateSpec("gate_aeth_crim", "بوابة الفراغ القرمزي", "Gate -> Crimson Void", 1004L, 3, Vec3(1.0f, 0.28f, 0.25f))
+                    GateSpec("gate_aeth_sgr", "بوابة الثقب الأسود Sgr A*", "Gate -> Sagittarius A*", 1006L, 5, Vec3(1.0f, 0.55f, 0.12f))
                 ),
                 pirateCount = 4,
                 hasBoss = true,
                 bossNameAr = "الحارس الأثيري الشارد",
                 bossNameEn = "Rogue Aether Guardian",
+                rng = rng
+            )
+        )
+
+        // 5: Sagittarius A* (Supermassive Black Hole at exact Milky Way Center (0, 0, 0) ly!)
+        systems.add(
+            buildStorySystem(
+                index = 5,
+                sysSeed = 1006L,
+                id = "sgra",
+                nameAr = "الرامي A* (ثقب أسود فائق)",
+                nameEn = "Sagittarius A* (Black Hole)",
+                descAr = "الثقب الأسود العملاق في مركز مجرة درب التبانة (4.3M كتلة شمسية)",
+                descEn = "Supermassive Black Hole at exact center of the Milky Way (4.3M solar masses)",
+                spectral = "SMBH",
+                starKind = StarKind.BLACK_HOLE,
+                danger = 5,
+                galPosLy = Vec3d(0.0, 0.0, 0.0),
+                starCore = Vec3(0.01f, 0.01f, 0.02f),
+                starEdge = Vec3(1.0f, 0.52f, 0.14f),
+                sunLight = Vec3(1.0f, 0.82f, 0.58f),
+                sunRadiusM = 12_000_000_000.0, // Real 12M km Schwarzschild Event Horizon!
+                nebulaA = Vec3(0.28f, 0.10f, 0.04f),
+                nebulaB = Vec3(0.85f, 0.42f, 0.15f),
+                planets = mutableListOf(
+                    Planet(
+                        "sgra_horizon", "أفق الحدث X", "Horizon Vault",
+                        "محطة رصد وحطام نجمي يدور عند 1.85 AU حول الثقب الأسود",
+                        "Relativistic research world orbiting Sgr A* at 1.85 AU",
+                        PlanetType.RUINS, 777f, 1.85 * au, 0.00008, PI * 0.5, 6_800_000.0,
+                        Vec3(0.22f, 0.18f, 0.25f), Vec3(0.65f, 0.35f, 0.18f), Vec3(1.0f, 0.62f, 0.22f),
+                        anomalyResource = ResourceType.DARK_MATTER
+                    )
+                ),
+                primaryPlanetIdx = 0,
+                stationNameAr = "مرصد أفق الحدث",
+                stationNameEn = "Event Horizon Observatory",
+                gateSpecs = listOf(
+                    GateSpec("gate_sgr_aeth", "بوابة نواة الأثير", "Gate -> Aether Core", 1005L, 4, Vec3(1.0f, 0.82f, 0.30f)),
+                    GateSpec("gate_sgr_sol", "بوابة العودة -> سوليس", "Gate -> Solis Prime", 1001L, 0, Vec3(0.35f, 0.88f, 1.0f))
+                ),
+                pirateCount = 5,
+                hasBoss = true,
+                bossNameAr = "سيد الفراغ المظلم",
+                bossNameEn = "Void Leviathan",
                 rng = rng
             )
         )
@@ -598,6 +785,7 @@ object GalaxyGenerator {
         descAr: String,
         descEn: String,
         spectral: String,
+        starKind: StarKind,
         danger: Int,
         galPosLy: Vec3d,
         starCore: Vec3,
@@ -615,15 +803,18 @@ object GalaxyGenerator {
         hasBoss: Boolean,
         bossNameAr: String = "المدمرة",
         bossNameEn: String = "Dreadnought",
+        companionStar: CompanionStar? = null,
         rng: Random
     ): StarSystem {
         for (p in planets) {
             p.pos = Vec3d(cos(p.orbitAngle) * p.orbitRadiusMeters, 0.0, sin(p.orbitAngle) * p.orbitRadiusMeters)
+            for (m in p.moons) {
+                m.pos = p.pos + Vec3d(cos(m.orbitAngle) * m.orbitRadiusFromParentMeters, 0.0, sin(m.orbitAngle) * m.orbitRadiusFromParentMeters)
+            }
         }
 
         val host = planets[primaryPlanetIdx]
         val orbitOffsetDist = host.radiusMeters + (host.radiusMeters * 0.95).coerceAtLeast(5_200_000.0)
-        // Station sits in orbit towards the +Z side relative to host planet
         val stationPos = host.pos + Vec3d(0.0, 250_000.0, orbitOffsetDist)
 
         val market = HashMap<ResourceType, Float>()
@@ -635,7 +826,7 @@ object GalaxyGenerator {
                 index == 1 && res == ResourceType.IRON -> 1.25f
                 index == 2 && res == ResourceType.QUANTUM_CHIPS -> 1.35f
                 index == 3 && res == ResourceType.ALIEN_RELICS -> 1.55f
-                index == 4 && res == ResourceType.DARK_MATTER -> 1.48f
+                index >= 4 && res == ResourceType.DARK_MATTER -> 1.65f
                 else -> 1f
             }
             market[res] = (baseMult * dangerBonus * specialized).coerceIn(0.60f, 1.95f)
@@ -653,6 +844,18 @@ object GalaxyGenerator {
             val gOffset = Vec3d((idx * 2 - 1) * 26_000.0, 2_500.0, -34_000.0)
             WarpGate(g.id, g.nameAr, g.nameEn, stationPos + gOffset, g.targetSeed, g.targetIdx, g.color)
         }.toMutableList()
+
+        val beacons = mutableListOf(
+            SignalBeacon(
+                id = "sig_${id}_0",
+                nameAr = "حطام سفينة تجارية — إشارة استغاثة",
+                nameEn = "Distress Signal — Derelict Freighter",
+                pos = stationPos + Vec3d(42_000.0, -4_000.0, 22_000.0),
+                rewardCredits = 480 + danger * 240,
+                rewardResource = if (danger >= 4) ResourceType.ALIEN_RELICS else ResourceType.QUANTUM_CHIPS,
+                rewardAmount = 2
+            )
+        )
 
         val asteroids = generateLocalAsteroidCluster(
             prefix = id,
@@ -688,6 +891,7 @@ object GalaxyGenerator {
             descAr = descAr,
             descEn = descEn,
             spectralClass = spectral,
+            starKind = starKind,
             dangerLevel = danger,
             galPosLy = galPosLy,
             starCoreColor = starCore,
@@ -700,7 +904,9 @@ object GalaxyGenerator {
             stations = mutableListOf(station),
             warpGates = gates,
             asteroids = asteroids,
-            enemies = enemies
+            enemies = enemies,
+            companionStar = companionStar,
+            signalBeacons = beacons
         )
     }
 
@@ -802,10 +1008,10 @@ object GalaxyGenerator {
         Mission(
             id = "m_first_scan",
             type = MissionType.SCAN_PLANET,
-            titleAr = "مسح كوكب تيرا نوفا (6,371 كم)",
-            titleEn = "Scan Planet Terra Nova (6,371 km)",
-            descAr = "اقترب من مدار أي كوكب بالسرعة الضوئية واضغط تعدين/مسح لجمع البيانات",
-            descEn = "Supercruise into any planet's orbital zone and hold MINE/SCAN",
+            titleAr = "مسح كوكب أو قمر (6,371 كم)",
+            titleEn = "Scan Planet or Moon (6,371 km)",
+            descAr = "اقترب من مدار أي كوكب أو قمر بالسرعة الضوئية واضغط تعدين/مسح لجمع البيانات",
+            descEn = "Supercruise into any planet/moon orbital zone and hold MINE/SCAN",
             targetSystemIndex = 0,
             targetCount = 1,
             rewardCredits = 650,
@@ -843,8 +1049,8 @@ object GalaxyGenerator {
             type = MissionType.SCAN_PLANET,
             titleAr = "استكشاف سديم X-9",
             titleEn = "Explore Nebula X-9",
-            descAr = "اقفز إلى سديم X-9 (3,600 سنة ضوئية) وامسح كوكبين جديدين",
-            descEn = "Hyperjump to Nebula X-9 (3,600 ly) and scan 2 planets",
+            descAr = "اقفز إلى سديم X-9 (النجم النابض) وامسح كوكبين جديدين",
+            descEn = "Hyperjump to Nebula X-9 Pulsar and scan 2 worlds",
             targetSystemIndex = 2,
             targetCount = 2,
             rewardCredits = 2200,
@@ -856,8 +1062,8 @@ object GalaxyGenerator {
             type = MissionType.BOUNTY,
             titleAr = "صيد المدمرة القرمزية",
             titleEn = "Hunt Crimson Dreadnought",
-            descAr = "ادخل الفراغ القرمزي وأسقط 5 سفن معادية",
-            descEn = "Enter Crimson Void and defeat 5 hostile pirate ships",
+            descAr = "ادخل الفراغ القرمزي أو الثقب الأسود Sgr A* وأسقط 5 سفن معادية",
+            descEn = "Defeat 5 hostile ships in deep galaxy sectors",
             targetSystemIndex = 3,
             targetCount = 5,
             rewardCredits = 4500,

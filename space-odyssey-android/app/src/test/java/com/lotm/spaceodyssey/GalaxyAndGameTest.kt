@@ -6,10 +6,12 @@ import com.lotm.spaceodyssey.game.GalaxyGenerator
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.Language
 import com.lotm.spaceodyssey.game.LoadedSettings
+import com.lotm.spaceodyssey.game.PowerFocus
 import com.lotm.spaceodyssey.game.ProceduralGalaxy
 import com.lotm.spaceodyssey.game.ResourceType
 import com.lotm.spaceodyssey.game.SaveManager
 import com.lotm.spaceodyssey.game.ShipHullType
+import com.lotm.spaceodyssey.game.StarKind
 import com.lotm.spaceodyssey.game.UpgradeType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,20 +21,33 @@ import org.junit.Test
 class GalaxyAndGameTest {
 
     @Test
-    fun testRealScaleFiveStorySystems() {
+    fun testRealScaleSixStorySystemsIncludingMoonsAndSagittariusA() {
         val systems = GalaxyGenerator.generateGalaxy()
-        assertEquals(5, systems.size)
+        assertEquals(6, systems.size)
 
         val solis = systems[0]
         assertEquals(AstronomicalUnits.SUN_RADIUS_METERS, solis.sunRadiusMeters, 1.0)
-        // Earth-scale Terra Nova at 1 AU
+        // Earth-scale Terra Nova at 1 AU + real Moon Luna at 384,400 km
         val terra = solis.planets[1]
         assertEquals(AstronomicalUnits.EARTH_RADIUS_METERS, terra.radiusMeters, 1.0)
         assertEquals(1.0 * AstronomicalUnits.AU_METERS, terra.orbitRadiusMeters, 1_000.0)
-        // Jupiter-scale Aurelia at 5.2 AU
+        assertTrue(terra.moons.isNotEmpty())
+        val luna = terra.moons[0]
+        assertEquals(1_737_400.0, luna.radiusMeters, 1.0)
+        assertEquals(384_400_000.0, luna.orbitRadiusFromParentMeters, 1.0)
+
+        // Jupiter-scale Aurelia at 5.2 AU with moons
         val aurelia = solis.planets[2]
         assertEquals(AstronomicalUnits.JUPITER_RADIUS_METERS, aurelia.radiusMeters, 1.0)
         assertEquals(5.2 * AstronomicalUnits.AU_METERS, aurelia.orbitRadiusMeters, 1_000.0)
+        assertEquals(2, aurelia.moons.size)
+
+        // Nebula X-9 Pulsar & Crimson Void Binary & Sagittarius A* Supermassive Black Hole
+        assertEquals(StarKind.PULSAR, systems[2].starKind)
+        assertTrue(systems[3].companionStar != null)
+        val sgrA = systems[5]
+        assertEquals(StarKind.BLACK_HOLE, sgrA.starKind)
+        assertEquals(0.0, sgrA.galPosLy.length(), 1.0)
 
         for (sys in systems) {
             assertTrue(sys.planets.isNotEmpty())
@@ -40,20 +55,18 @@ class GalaxyAndGameTest {
             assertTrue(sys.warpGates.isNotEmpty())
             assertTrue(sys.asteroids.isNotEmpty())
             assertTrue(sys.enemies.isNotEmpty())
+            assertTrue(sys.signalBeacons.isNotEmpty())
         }
     }
 
     @Test
     fun testFull100kLyProceduralMilkyWayGalaxy() {
-        // Galactic center should be densely populated
         val coreStars = ProceduralGalaxy.findStarsNear(Vec3d(0.0, 0.0, 0.0), sectorRadius = 1, maxCount = 20)
         assertTrue("Galactic core should contain stars", coreStars.isNotEmpty())
 
-        // Solar neighborhood (~26,000 ly out)
         val solarNeighborhood = ProceduralGalaxy.findStarsNear(Vec3d(0.0, 22.0, 26_000.0), sectorRadius = 2, maxCount = 15)
         assertTrue("Orion Spur should contain procedural stars", solarNeighborhood.isNotEmpty())
 
-        // Deterministic generation of full real-scale StarSystem from StarSummary
         val story = GalaxyGenerator.generateGalaxy()
         val target = coreStars.first()
         val generatedA = ProceduralGalaxy.buildSystemFromSummary(target, story)
@@ -66,6 +79,50 @@ class GalaxyAndGameTest {
     }
 
     @Test
+    fun testPowerDistributorFuelScoopAutopilotWingmanAndSignalSalvage() {
+        val engine = GameEngine(soundEngine = null)
+
+        // Power distributor cycles cleanly & adjusts max sublight speed
+        assertEquals(PowerFocus.BALANCED, engine.player.powerFocus)
+        val balSpeed = engine.player.maxSublightSpeed()
+        engine.cyclePowerFocus() // SYS
+        assertEquals(PowerFocus.SYS, engine.player.powerFocus)
+        engine.cyclePowerFocus() // ENG
+        assertEquals(PowerFocus.ENG, engine.player.powerFocus)
+        assertTrue(engine.player.maxSublightSpeed() > balSpeed)
+        engine.cyclePowerFocus() // WEP
+        assertEquals(PowerFocus.WEP, engine.player.powerFocus)
+
+        // Solar Fuel Scooping near Solis sun
+        engine.player.fuel = 40f
+        engine.player.pos = Vec3d(0.0, 0.0, engine.currentSystem().sunRadiusMeters * 2.0)
+        engine.update(0.05f)
+        assertTrue("Solar fuel scoop should activate near star", engine.player.scoopingFuel)
+        assertTrue("Fuel should increase while scooping", engine.player.fuel > 40f)
+
+        // Wingman Drone hire & upgrade + Signal Beacon salvage
+        engine.player.credits = 15_000
+        assertTrue(engine.hireOrUpgradeWingman())
+        assertTrue(engine.wingman.owned)
+        assertEquals(1, engine.wingman.level)
+        assertTrue(engine.hireOrUpgradeWingman())
+        assertEquals(2, engine.wingman.level)
+
+        val beacon = engine.currentSystem().signalBeacons.first()
+        engine.player.pos = beacon.pos + Vec3d(100.0, 0.0, 0.0)
+        engine.salvageNearestSignal()
+        assertTrue(beacon.salvaged)
+        assertEquals(1, engine.player.signalsRescuedCount)
+
+        // Autopilot lock & toggle
+        val stId = engine.currentSystem().stations.first().id
+        engine.lockNavigationTarget(stId)
+        engine.toggleAutopilot()
+        assertTrue(engine.player.autopilotActive)
+        engine.update(0.03f)
+    }
+
+    @Test
     fun testFlightSupercruiseCombatEconomyAndGalacticWarp() {
         val engine = GameEngine(soundEngine = null)
         val startZ = engine.player.pos.z
@@ -73,7 +130,6 @@ class GalaxyAndGameTest {
         repeat(30) { engine.update(0.03f) }
         assertTrue("Ship should move forward along -Z in meters", engine.player.pos.z < startZ)
 
-        // Supercruise (FSD) accelerates to high-c in deep space
         engine.player.pos = Vec3d(0.0, 0.0, 2.5 * AstronomicalUnits.AU_METERS)
         engine.toggleSupercruise()
         assertTrue(engine.player.supercruiseActive)
@@ -86,16 +142,15 @@ class GalaxyAndGameTest {
         engine.toggleSupercruise()
         assertFalse(engine.player.supercruiseActive)
 
-        // Fire laser & missile
         engine.fireLaserHeld = true
         engine.update(0.02f)
         assertTrue(engine.projectiles.isNotEmpty())
+        assertTrue("Rapid fire should increase thermal heat", engine.player.heat > 18f)
         engine.fireLaserHeld = false
         val beforeMissiles = engine.player.missiles
         engine.fireMissile()
         assertEquals(beforeMissiles - 1, engine.player.missiles)
 
-        // Economy & Upgrades
         engine.player.credits = 20000
         assertTrue(engine.buyResource(ResourceType.IRON, 2))
         assertEquals(2, engine.player.cargo[ResourceType.IRON])
@@ -107,18 +162,17 @@ class GalaxyAndGameTest {
         assertTrue(engine.buyOrEquipShip(ShipHullType.TITAN))
         assertEquals(ShipHullType.TITAN, engine.player.hullType)
 
-        // Galactic Hyperjump to a Procedural Star across the Milky Way
-        val coreStar = ProceduralGalaxy.findStarsNear(Vec3d(0.0, 0.0, 0.0), sectorRadius = 1, maxCount = 5).first()
-        assertTrue(engine.triggerWarpToSummary(coreStar))
+        // Hyperjump to Sagittarius A* Supermassive Black Hole
+        assertTrue(engine.triggerWarpToStorySystem(5))
         repeat(60) { engine.update(0.04f) }
-        assertEquals(coreStar.seed, engine.currentSystem().seed)
-        assertEquals(-1, engine.player.currentSystemIndex)
+        assertEquals(5, engine.player.currentSystemIndex)
+        assertEquals(StarKind.BLACK_HOLE, engine.currentSystem().starKind)
+        assertTrue(engine.player.totalLyTraveled > 20_000.0)
     }
 
     @Test
     fun testSaveManagerRealScaleJsonRoundTrip() {
         val engine = GameEngine(soundEngine = null)
-        // Jump to a procedural star in the Milky Way first
         val deepStar = ProceduralGalaxy.findStarsNear(Vec3d(0.0, 0.0, 0.0), sectorRadius = 1, maxCount = 5).first()
         engine.triggerWarpToSummary(deepStar)
         repeat(60) { engine.update(0.04f) }
@@ -129,9 +183,15 @@ class GalaxyAndGameTest {
             hullType = ShipHullType.PHANTOM
             unlockedShips.add(ShipHullType.PHANTOM)
             upgrades[UpgradeType.WEAPON] = 3
+            powerFocus = PowerFocus.WEP
+            planetsScannedCount = 9
+            enemiesDefeatedCount = 12
+            signalsRescuedCount = 3
             addCargo(ResourceType.DARK_MATTER, 5)
             pos = Vec3d(123_456_789_012.5, -5_000_000.0, AstronomicalUnits.AU_METERS)
         }
+        engine.wingman.owned = true
+        engine.wingman.level = 3
         engine.storySystems[0].planets[0].scanned = true
         engine.missions[0].progress = 1
 
@@ -140,6 +200,7 @@ class GalaxyAndGameTest {
             engine.missions,
             engine.storySystems,
             engine.currentSystem(),
+            engine.wingman,
             LoadedSettings(Language.EN, gyroEnabled = true, flightAssist = false, muted = true)
         )
 
@@ -151,6 +212,13 @@ class GalaxyAndGameTest {
         assertEquals(deepStar.seed, restoredEngine.currentSystem().seed)
         assertEquals(deepStar.galPosLy.x, restoredEngine.currentSystem().galPosLy.x, 1e-3)
         assertEquals(ShipHullType.PHANTOM, restoredEngine.player.hullType)
+        assertEquals(PowerFocus.WEP, restoredEngine.player.powerFocus)
+        assertTrue(restoredEngine.wingman.owned)
+        assertEquals(3, restoredEngine.wingman.level)
+        assertEquals(9, restoredEngine.player.planetsScannedCount)
+        assertEquals(12, restoredEngine.player.enemiesDefeatedCount)
+        assertEquals(3, restoredEngine.player.signalsRescuedCount)
+        assertTrue(restoredEngine.player.totalLyTraveled > 20_000.0)
         assertTrue(restoredEngine.player.unlockedShips.contains(ShipHullType.PHANTOM))
         assertEquals(3, restoredEngine.player.upgrades[UpgradeType.WEAPON])
         assertEquals(5, restoredEngine.player.cargo[ResourceType.DARK_MATTER])

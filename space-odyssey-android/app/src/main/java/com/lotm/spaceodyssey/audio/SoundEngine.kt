@@ -26,9 +26,14 @@ class SoundEngine {
     private val explosionBuf = genExplosion(0.45f, 0.45f)
     private val pickupBuf = genChime(0.18f, 660f, 1120f, 0.28f)
     private val warpBuf = genSweep(0.55f, 120f, 880f, 0.34f, sawtooth = false)
+    private val supercruiseBuf = genSweep(0.45f, 160f, 640f, 0.28f, sawtooth = false)
+    private val lockBuf = genChime(0.14f, 920f, 1280f, 0.22f)
+    private val scanDoneBuf = genChime(0.32f, 523f, 784f, 0.30f)
+    private val alertBuf = genSweep(0.16f, 640f, 440f, 0.28f, sawtooth = true)
     private val clickBuf = genSweep(0.04f, 760f, 520f, 0.20f, sawtooth = false)
 
     private var lastMiningMs = 0L
+    private var lastAlertMs = 0L
 
     fun playLaser() = playBuffer(laserBuf)
     fun playMissile() = playBuffer(missileBuf)
@@ -36,7 +41,18 @@ class SoundEngine {
     fun playExplosion() = playBuffer(explosionBuf)
     fun playPickup() = playBuffer(pickupBuf)
     fun playWarp() = playBuffer(warpBuf)
+    fun playSupercruise() = playBuffer(supercruiseBuf)
+    fun playTargetLock() = playBuffer(lockBuf)
+    fun playScanComplete() = playBuffer(scanDoneBuf)
     fun playClick() = playBuffer(clickBuf)
+
+    fun playAlert() {
+        val now = System.currentTimeMillis()
+        if (now - lastAlertMs > 1200L) {
+            lastAlertMs = now
+            playBuffer(alertBuf)
+        }
+    }
 
     fun playMiningPulse() {
         val now = System.currentTimeMillis()

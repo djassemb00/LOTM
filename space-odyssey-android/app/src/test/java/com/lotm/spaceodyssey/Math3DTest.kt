@@ -86,6 +86,8 @@ class Math3DTest {
             MeshFactory.createPlayerShipTitan(),
             MeshFactory.createPlayerShipPhantom(),
             MeshFactory.createPirateShip(),
+            MeshFactory.createWingmanDrone(),
+            MeshFactory.createDerelictWreck(),
             MeshFactory.createSpaceStation(),
             MeshFactory.createWarpGate(),
             MeshFactory.createUnitBox()
