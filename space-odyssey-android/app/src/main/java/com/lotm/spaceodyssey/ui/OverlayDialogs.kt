@@ -308,6 +308,7 @@ object OverlayDialogs {
                 if (p.isTidallyLocked) append(" | 🔒")
                 if (p.hasRadiationBelt) append(" | ☢")
                 if (p.hasRingGap) append(" | ◎")
+                if (p.isLandable()) append(" | 🌍 ${String.format("%.2fg", p.surfaceGravityG())}")
                 if (p.eccentricity > 0.05) append(" | e=${String.format("%.2f", p.eccentricity)}")
                 append(" | ${Localization.hohmannHint(lang, hohmannDeg)}")
             }

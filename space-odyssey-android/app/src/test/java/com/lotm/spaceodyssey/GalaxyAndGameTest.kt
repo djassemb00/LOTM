@@ -365,4 +365,89 @@ class GalaxyAndGameTest {
         engine.update(0.04f)
         assertTrue("Time dilation factor must drop below 1.0 near black hole", engine.player.timeDilationFactor < 0.85)
     }
+
+    @Test
+    fun testSection3PlanetaryLandingSurfaceRoverEvaAndOutposts() {
+        val engine = GameEngine(soundEngine = null)
+        val sys = engine.currentSystem()
+        val terra = sys.planets.first { it.isLandable() && it.hasAtmosphere() }
+        val gasGiant = sys.planets.first { it.type == PlanetType.GAS_GIANT }
+
+        assertFalse("Gas giants are not landable", gasGiant.isLandable())
+        assertTrue("Terra worlds are landable", terra.isLandable())
+
+        // 1. Procedural terrain, flat starport pad & 3D mesh generation (#105-#108)
+        val surf = PlanetaryTerrain.generateSurfaceForPlanet(terra, sys.dangerLevel)
+        assertEquals(4f, PlanetaryTerrain.sampleHeight(surf.planetSeed, surf.planetType, 0f, 0f), 0.1f)
+        val terrainMesh = PlanetaryTerrain.buildTerrainMesh(surf, 0f, 0f, 1200f, 24)
+        assertTrue(terrainMesh.vertexCount > 500)
+        assertTrue(surf.pois.any { it.type == SurfacePoiType.CANYON_RING })
+        assertTrue(surf.pois.any { it.type == SurfacePoiType.PIRATE_OUTPOST })
+        assertTrue(surf.pois.any { it.type == SurfacePoiType.ALIEN_RUIN })
+
+        // 2. Seamless orbital -> atmospheric entry (#101, #102)
+        engine.enterPlanetarySurface(terra, null)
+        assertEquals(FlightDomain.ATMOSPHERIC_FLIGHT, engine.player.flightDomain)
+        assertTrue("Atmospheric entry should produce reentry heat", engine.player.reentryHeat > 10f)
+
+        // 3. Landing Gear & Surface Touchdown on Starport Pad (#108)
+        assertTrue(engine.toggleLandingGear())
+        assertTrue(engine.player.landingGearDown)
+        engine.player.surfaceShipPos = com.lotm.spaceodyssey.engine.Vec3(0f, 6f, 0f)
+        engine.player.surfaceShipVel = com.lotm.spaceodyssey.engine.Vec3(0f, -15f, 0f)
+        engine.throttle = 0f
+        engine.update(0.25f)
+        assertEquals(FlightDomain.LANDED_IN_SHIP, engine.player.flightDomain)
+
+        // 4. Deploy Surface Rover, drive tracks, interact with crystal & recall ship (#110, #120, #137, #143)
+        assertTrue(engine.deployOrDockRover())
+        assertEquals(FlightDomain.ROVER, engine.player.flightDomain)
+        assertTrue(engine.player.roverDeployed)
+        engine.throttle = 1.0f
+        repeat(20) { engine.update(0.05f) }
+        engine.throttle = 0f
+        assertTrue("Rover driving must leave surface tracks", engine.activeSurface!!.tracks.isNotEmpty())
+
+        // Move near crystal POI and harvest
+        val crystal = engine.activeSurface!!.pois.first { it.type == SurfacePoiType.GEOLOGY_CRYSTAL }
+        engine.player.roverPos = crystal.pos + com.lotm.spaceodyssey.engine.Vec3(3f, 1f, 0f)
+        assertTrue(engine.interactNearestSurfacePoi())
+        assertTrue(crystal.completed)
+
+        // Recall ship when rover is far away
+        engine.player.roverPos = com.lotm.spaceodyssey.engine.Vec3(400f, 10f, 400f)
+        assertTrue(engine.recallShipToRover())
+        assertTrue(engine.player.roverPos.distanceTo(engine.player.surfaceShipPos) < 48f)
+
+        // 5. Switch to EVA on foot, manual hull weld, place beacon & outpost (#123, #124, #135, #136)
+        assertTrue(engine.toggleEvaOnFoot())
+        assertEquals(FlightDomain.EVA_FOOT, engine.player.flightDomain)
+        engine.player.hull = 50f
+        engine.player.evaPos = engine.player.surfaceShipPos + com.lotm.spaceodyssey.engine.Vec3(4f, 0f, 0f)
+        assertTrue(engine.weldShipHullOnSurface())
+        assertTrue("EVA hull welding should restore hull", engine.player.hull > 55f)
+
+        assertTrue(engine.placeSurfaceBeacon())
+        assertEquals(1, engine.player.beaconsPlacedCount)
+        assertTrue(engine.buildSurfaceOutpost())
+        assertEquals(1, engine.player.outpostsBuiltCount)
+
+        // 6. Save/Load retains Section 3 surface progress
+        val json = SaveManager.serializeState(
+            engine.player,
+            engine.missions,
+            engine.storySystems,
+            engine.currentSystem(),
+            engine.wingman,
+            LoadedSettings()
+        )
+        val restored = GameEngine(soundEngine = null)
+        SaveManager.deserializeState(json, restored)
+        assertEquals(1, restored.player.beaconsPlacedCount)
+        assertEquals(1, restored.player.outpostsBuiltCount)
+
+        // 7. Return to Space (#101)
+        assertTrue(engine.returnToSpaceFromAtmosphere())
+        assertEquals(FlightDomain.SPACE, engine.player.flightDomain)
+    }
 }

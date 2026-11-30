@@ -261,11 +261,94 @@ class Planet(
     fun orbitalScanRangeMeters(): Double = radiusMeters * 1.18 + 30_000.0
     fun hasAtmosphere(): Boolean = type == PlanetType.TERRAN || type == PlanetType.GAS_GIANT || type == PlanetType.OCEAN || type == PlanetType.DESERT || type == PlanetType.VOLCANIC
     fun atmosphereTopMeters(): Double = radiusMeters * (if (type == PlanetType.GAS_GIANT) 1.16 else 1.09) + 60_000.0
+    fun isLandable(): Boolean = type != PlanetType.GAS_GIANT
+    fun entryAltitudeMeters(): Double = (radiusMeters * 0.032).coerceIn(18_000.0, 95_000.0)
+    fun surfaceGravityG(): Float = when (type) {
+        PlanetType.MOON -> 0.17f
+        PlanetType.ICE -> 0.58f
+        PlanetType.DESERT -> 0.85f
+        PlanetType.TERRAN -> 1.0f
+        PlanetType.OCEAN -> 1.18f
+        PlanetType.VOLCANIC -> 1.45f
+        PlanetType.ANCIENT_RUINS -> 0.92f
+        PlanetType.CARBON_DIAMOND -> 2.35f
+        PlanetType.ROGUE -> 1.65f
+        PlanetType.SHATTERED -> 0.72f
+        PlanetType.GAS_GIANT -> 2.50f
+    }
     fun gravitationalMu(): Double = when (type) {
         PlanetType.GAS_GIANT -> 1.266e17 * (radiusMeters / AstronomicalUnits.JUPITER_RADIUS_METERS)
         else -> 3.986e14 * (radiusMeters / AstronomicalUnits.EARTH_RADIUS_METERS)
     }
 }
+
+enum class FlightDomain {
+    SPACE, ATMOSPHERIC_FLIGHT, LANDED_IN_SHIP, ROVER, EVA_FOOT
+}
+
+enum class SurfacePoiType {
+    STARPORT_PAD,
+    GEOLOGY_CRYSTAL,
+    EXOBIOLOGY,
+    ALIEN_RUIN,
+    ABANDONED_MINE,
+    LAVA_TUBE,
+    GEYSER,
+    ESCAPE_POD,
+    PIRATE_OUTPOST,
+    CANYON_RING,
+    ICE_DEPOSIT,
+    PLAYER_BEACON,
+    PLAYER_OUTPOST
+}
+
+class SurfacePoi(
+    val id: String,
+    val type: SurfacePoiType,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3,
+    var radius: Float = 26f,
+    var completed: Boolean = false,
+    var hp: Float = 100f,
+    val maxHp: Float = 100f,
+    var turretCooldown: Float = 2.0f,
+    val ringOrder: Int = -1,
+    val rewardCredits: Int = 250,
+    val rewardResource: ResourceType? = null
+)
+
+data class SurfaceTrackPoint(
+    val pos: Vec3,
+    val isFootprint: Boolean
+)
+
+class CivilianRocket(
+    var pos: Vec3,
+    var speedY: Float = 95f,
+    var active: Boolean = true
+)
+
+class PlanetSurfaceState(
+    val planetId: String,
+    val planetSeed: Float,
+    val planetType: PlanetType,
+    val planetNameAr: String,
+    val planetNameEn: String,
+    val gravityG: Float,
+    val hasAtmosphere: Boolean,
+    val hasOceanOrLava: Boolean,
+    val isLavaWorld: Boolean,
+    val parentPlanetName: String? = null,
+    val parentPlanetColor: Vec3? = null,
+    val parentHasRings: Boolean = false,
+    val pois: MutableList<SurfacePoi> = mutableListOf(),
+    val tracks: MutableList<SurfaceTrackPoint> = mutableListOf(),
+    val rockets: MutableList<CivilianRocket> = mutableListOf(),
+    var dustStormTimer: Float = 0f,
+    var dustStormActive: Boolean = false,
+    var geyserBlastTimer: Float = 0f
+)
 
 class ActiveComet(
     val id: String,
@@ -638,6 +721,40 @@ class PlayerState {
     var solarPanelsBroken: Boolean = false
     var orbitPrediction: OrbitPrediction? = null
 
+    // Section 3: Planetary Entry, Landing, Rover & EVA Surface Exploration
+    var beaconsPlacedCount: Int = 0
+    var outpostsBuiltCount: Int = 0
+    var exobiologySamplesCount: Int = 0
+    var canyonRacesWonCount: Int = 0
+
+    var flightDomain: FlightDomain = FlightDomain.SPACE
+    var surfacePlanetId: String? = null
+    var surfaceShipPos: Vec3 = Vec3(0f, 3500f, 650f)
+    var surfaceShipVel: Vec3 = Vec3.ZERO
+    var surfaceShipOrient: Quat = Quat.IDENTITY
+
+    var roverDeployed: Boolean = false
+    var roverPos: Vec3 = Vec3.ZERO
+    var roverVel: Vec3 = Vec3.ZERO
+    var roverOrient: Quat = Quat.IDENTITY
+
+    var evaPos: Vec3 = Vec3.ZERO
+    var evaVel: Vec3 = Vec3.ZERO
+    var evaOrient: Quat = Quat.IDENTITY
+    var oxygen: Float = 100f
+    val maxOxygen: Float = 100f
+
+    var landingGearDown: Boolean = false
+    var altitudeMeters: Float = 0f
+    var verticalSpeedMps: Float = 0f
+    var groundElevationMeters: Float = 0f
+    var terrainSlopeDeg: Float = 0f
+    var reentryHeat: Float = 0f
+    var pullUpWarning: Boolean = false
+    var canyonRaceActive: Boolean = false
+    var canyonRaceTimer: Float = 0f
+    var canyonRingsCleared: Int = 0
+
     fun cargoMassTons(): Double = usedCargo() * 2.5
     fun totalMassTons(): Double = hullType.dryMassTons + cargoMassTons()
     fun massAccelFactor(): Double = (hullType.dryMassTons / totalMassTons().coerceAtLeast(1.0)).coerceIn(0.42, 1.0)
@@ -775,5 +892,24 @@ data class HudSnapshot(
     val aerobrakingActive: Boolean = false,
     val purgeCooldown: Float = 0f,
     val probeCooldown: Float = 0f,
-    val solarPanelsBroken: Boolean = false
+    val solarPanelsBroken: Boolean = false,
+    val flightDomain: FlightDomain = FlightDomain.SPACE,
+    val surfacePlanetName: String? = null,
+    val altitudeMeters: Float = 0f,
+    val verticalSpeedMps: Float = 0f,
+    val surfaceGravityG: Float = 1f,
+    val landingGearDown: Boolean = false,
+    val roverDeployed: Boolean = false,
+    val oxygen: Float = 100f,
+    val maxOxygen: Float = 100f,
+    val reentryHeat: Float = 0f,
+    val pullUpWarning: Boolean = false,
+    val terrainSlopeDeg: Float = 0f,
+    val surfaceDustStorm: Boolean = false,
+    val nearSurfacePoiLabel: String? = null,
+    val canBoardOrDockShip: Boolean = false,
+    val canRecallShip: Boolean = false,
+    val canWeldShip: Boolean = false,
+    val canyonRaceText: String? = null,
+    val nearStarportService: Boolean = false
 )

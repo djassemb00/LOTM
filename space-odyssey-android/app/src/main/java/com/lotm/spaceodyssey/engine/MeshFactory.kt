@@ -444,4 +444,66 @@ object MeshFactory {
         mb.addBox(0f, 1.72f, 0f, 0.20f, 0.20f, 0.20f, 1.0f, 0.72f, 0.15f)
         return mb.build()
     }
+
+    /**
+     * 6-Wheel Planetary Surface Exploration Rover (#110, #111)
+     */
+    fun createSurfaceRover(): MeshData {
+        val mb = MeshBuilder()
+        // Chassis & Armored Cab
+        mb.addTaperedHull(-1.45f, 0.52f, 0.36f, 1.25f, 0.72f, 0.44f, 0.62f, 0.88f, 0.90f, 0.94f)
+        mb.addBox(0f, 0.98f, -0.45f, 0.52f, 0.28f, 0.62f, 0.14f, 0.78f, 0.98f)
+        // Roof Solar Array & Scanner Mast
+        mb.addBox(0f, 1.14f, 0.58f, 0.62f, 0.05f, 0.55f, 0.12f, 0.28f, 0.65f)
+        mb.addBox(0.32f, 1.48f, 0.85f, 0.06f, 0.42f, 0.06f, 0.82f, 0.86f, 0.90f)
+        mb.addBox(0.32f, 1.92f, 0.85f, 0.16f, 0.12f, 0.16f, 0.22f, 0.95f, 0.85f)
+        // 6 Rugged All-Terrain Wheels
+        val wheelZ = floatArrayOf(-1.0f, 0.0f, 1.0f)
+        for (wz in wheelZ) {
+            mb.addBox(-0.88f, 0.32f, wz, 0.22f, 0.32f, 0.32f, 0.18f, 0.20f, 0.24f)
+            mb.addBox(0.88f, 0.32f, wz, 0.22f, 0.32f, 0.32f, 0.18f, 0.20f, 0.24f)
+        }
+        return mb.build()
+    }
+
+    /**
+     * EVA Astronaut Suit with Gold Visor & Jetpack (#135)
+     */
+    fun createEvaAstronaut(): MeshData {
+        val mb = MeshBuilder()
+        // Legs & Boots
+        mb.addBox(-0.22f, 0.42f, 0f, 0.14f, 0.42f, 0.16f, 0.88f, 0.90f, 0.94f)
+        mb.addBox(0.22f, 0.42f, 0f, 0.14f, 0.42f, 0.16f, 0.88f, 0.90f, 0.94f)
+        // Torso & Backpack Jetpack
+        mb.addBox(0f, 1.15f, 0f, 0.34f, 0.38f, 0.22f, 0.94f, 0.96f, 1.0f)
+        mb.addBox(0f, 1.22f, 0.28f, 0.28f, 0.34f, 0.15f, 0.62f, 0.72f, 0.84f)
+        // Arms
+        mb.addBox(-0.46f, 1.12f, 0f, 0.12f, 0.34f, 0.12f, 0.90f, 0.92f, 0.96f)
+        mb.addBox(0.46f, 1.12f, 0f, 0.12f, 0.34f, 0.12f, 0.90f, 0.92f, 0.96f)
+        // Helmet + Gold Visor
+        mb.addBox(0f, 1.72f, 0f, 0.24f, 0.24f, 0.24f, 0.95f, 0.96f, 0.98f)
+        mb.addBox(0f, 1.74f, -0.20f, 0.19f, 0.15f, 0.08f, 1.0f, 0.76f, 0.18f)
+        return mb.build()
+    }
+
+    /**
+     * Illuminated Planetary Starport Landing Pad (#107, #108)
+     */
+    fun createLandingPad(): MeshData {
+        val mb = MeshBuilder()
+        // Main Octagonal Deck
+        mb.addBox(0f, 0.3f, 0f, 36f, 0.6f, 36f, 0.28f, 0.32f, 0.38f)
+        mb.addBox(0f, 0.95f, 0f, 22f, 0.08f, 22f, 0.18f, 0.22f, 0.28f)
+        // Illuminated Cross & Perimeter Beacon Pylons
+        mb.addBox(0f, 1.05f, 0f, 16f, 0.06f, 1.8f, 0.98f, 0.76f, 0.14f)
+        mb.addBox(0f, 1.05f, 0f, 1.8f, 0.06f, 16f, 0.98f, 0.76f, 0.14f)
+        val corners = floatArrayOf(-33f, 33f)
+        for (cx in corners) {
+            for (cz in corners) {
+                mb.addBox(cx, 3.2f, cz, 1.6f, 3.2f, 1.6f, 0.42f, 0.48f, 0.56f)
+                mb.addBox(cx, 6.8f, cz, 1.4f, 0.7f, 1.4f, 0.22f, 0.95f, 0.85f)
+            }
+        }
+        return mb.build()
+    }
 }

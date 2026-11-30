@@ -67,6 +67,13 @@ class GameEngine(
     private var pendingWarpSummary: StarSummary? = null
     var totalTime: Float = 0f
 
+    // Section 3: Planetary Surface & Atmospheric Simulation State
+    var activeSurface: PlanetSurfaceState? = null
+    private val surfaceCache = HashMap<String, PlanetSurfaceState>()
+    private var surfaceLastTrackPos: Vec3 = Vec3.ZERO
+    private var surfaceWeatherAccum: Float = 0f
+    private var surfaceMiningTarget: Vec3? = null
+
     private var statusBanner: String? = null
     private var statusBannerTimer: Float = 0f
     private var thrusterEmitAccum: Float = 0f
@@ -335,6 +342,16 @@ class GameEngine(
             player.solarPanelsBroken = false
             player.fuelPurgeCooldown = 0f
             player.probeCooldown = 0f
+            player.flightDomain = FlightDomain.SPACE
+            player.surfacePlanetId = null
+            player.roverDeployed = false
+            player.landingGearDown = false
+            player.oxygen = player.maxOxygen
+            player.canyonRaceActive = false
+            player.canyonRaceTimer = 0f
+            player.canyonRingsCleared = 0
+            activeSurface = null
+            surfaceCache.clear()
             currentNebulaName = null
             currentHazardWarning = null
             lockedTargetId = null
@@ -443,6 +460,12 @@ class GameEngine(
                 if (warpTimer <= 0f && pendingWarpSummary != null) {
                     completeSystemTransition(pendingWarpSummary!!)
                 }
+                return
+            }
+
+            if (player.flightDomain != FlightDomain.SPACE && activeSurface != null) {
+                updatePlanetarySurface(dt, sys, activeSurface!!)
+                particles.update(dt)
                 return
             }
 
@@ -995,6 +1018,10 @@ class GameEngine(
             val d = delta.length()
             val minD = p.minSafeDistanceMeters()
             if (d < minD && d > 1.0) {
+                if (p.isLandable() && !player.supercruiseActive) {
+                    enterPlanetarySurface(p, null)
+                    return
+                }
                 val n = delta / d
                 player.pos = p.pos + n * minD
                 player.vel = player.vel + n * 2_000.0
@@ -1008,6 +1035,10 @@ class GameEngine(
                 val md = mDelta.length()
                 val mMin = m.minSafeDistanceMeters()
                 if (md < mMin && md > 1.0) {
+                    if (!player.supercruiseActive) {
+                        enterPlanetarySurface(p, m)
+                        return
+                    }
                     val mn = mDelta / md
                     player.pos = m.pos + mn * mMin
                     player.vel = player.vel + mn * 1_500.0
@@ -1873,6 +1904,300 @@ class GameEngine(
         )
     }
 
+    internal fun consumeLookDeltas(): Triple<Float, Float, Float> {
+        val t = Triple(pendingYawDelta, pendingPitchDelta, pendingRollDelta)
+        pendingYawDelta = 0f
+        pendingPitchDelta = 0f
+        pendingRollDelta = 0f
+        return t
+    }
+
+    internal fun showSurfaceBanner(text: String, duration: Float = 3.0f) {
+        showBanner(text, duration)
+    }
+
+    internal fun lastSurfaceTrackPos(): Vec3 = surfaceLastTrackPos
+    internal fun updateLastSurfaceTrackPos(p: Vec3) {
+        surfaceLastTrackPos = p
+    }
+
+    internal fun getOrCreateSurface(planet: Planet?, moon: Moon?, dangerLevel: Int): PlanetSurfaceState {
+        val key = moon?.id ?: planet?.id ?: "surface"
+        return surfaceCache.getOrPut(key) {
+            if (moon != null && planet != null) {
+                PlanetaryTerrain.generateSurfaceForMoon(moon, planet, dangerLevel)
+            } else {
+                PlanetaryTerrain.generateSurfaceForPlanet(planet!!, dangerLevel)
+            }
+        }
+    }
+
+    fun enterPlanetarySurface(planet: Planet?, moon: Moon?) {
+        synchronized(stateLock) {
+            SurfaceSimulation.enterSurface(this, planet, moon)
+        }
+    }
+
+    fun enterNearestLandableSurface(): Boolean = synchronized(stateLock) {
+        val planet = nearestOrbitalPlanet()
+        if (planet != null && planet.isLandable()) {
+            SurfaceSimulation.enterSurface(this, planet, null)
+            return true
+        }
+        val sys = currentSystem()
+        for (p in sys.planets) {
+            for (m in p.moons) {
+                if (m.pos.distanceTo(player.pos) <= m.minSafeDistanceMeters() * 3.5) {
+                    SurfaceSimulation.enterSurface(this, p, m)
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    fun returnToSpaceFromAtmosphere(): Boolean = synchronized(stateLock) {
+        if (player.flightDomain == FlightDomain.SPACE) return false
+        SurfaceSimulation.returnToSpace(this)
+        return true
+    }
+
+    fun toggleLandingGear(): Boolean = synchronized(stateLock) {
+        if (player.flightDomain == FlightDomain.ATMOSPHERIC_FLIGHT) {
+            player.landingGearDown = !player.landingGearDown
+            soundEngine?.playClick()
+            showBanner(
+                if (player.landingGearDown) Localization.text(language, "قوائم الهبوط: مُنزلة (جاهز للهبوط)", "Landing Gear: DEPLOYED")
+                else Localization.text(language, "قوائم الهبوط: مرفوعة", "Landing Gear: RETRACTED"),
+                2.0f
+            )
+            return true
+        }
+        return false
+    }
+
+    fun deployOrDockRover(): Boolean = synchronized(stateLock) {
+        val surf = activeSurface ?: return false
+        return when (player.flightDomain) {
+            FlightDomain.LANDED_IN_SHIP -> {
+                val fwd = player.surfaceShipOrient.forward().copy(y = 0f).normalized()
+                val spawnX = player.surfaceShipPos.x + fwd.x * 16f
+                val spawnZ = player.surfaceShipPos.z + fwd.z * 16f
+                val groundY = PlanetaryTerrain.sampleHeight(surf.planetSeed, surf.planetType, spawnX, spawnZ)
+                player.roverPos = Vec3(spawnX, groundY + 1.0f, spawnZ)
+                player.roverVel = Vec3.ZERO
+                player.roverOrient = player.surfaceShipOrient
+                player.roverDeployed = true
+                player.flightDomain = FlightDomain.ROVER
+                surfaceLastTrackPos = player.roverPos
+                soundEngine?.playScanComplete()
+                showBanner(Localization.text(language, "تم نشر المركبة السطحية Rover!", "Surface Rover Deployed!"), 2.5f)
+                true
+            }
+            FlightDomain.ROVER -> {
+                if (player.roverPos.distanceTo(player.surfaceShipPos) <= 48f) {
+                    player.roverDeployed = false
+                    player.flightDomain = FlightDomain.LANDED_IN_SHIP
+                    soundEngine?.playScanComplete()
+                    showBanner(Localization.text(language, "تم التحام Rover في حظيرة السفينة!", "Rover Docked inside Ship Bay!"), 2.4f)
+                    true
+                } else {
+                    showBanner(Localization.text(language, "اقترب من السفينة للالتحام (< 48m) أو استدعِها!", "Approach Ship (< 48m) to Dock or Recall Ship!"), 2.4f)
+                    false
+                }
+            }
+            FlightDomain.EVA_FOOT -> {
+                if (player.roverDeployed && player.evaPos.distanceTo(player.roverPos) <= 18f) {
+                    player.flightDomain = FlightDomain.ROVER
+                    soundEngine?.playClick()
+                    true
+                } else false
+            }
+            else -> false
+        }
+    }
+
+    fun toggleEvaOnFoot(): Boolean = synchronized(stateLock) {
+        val surf = activeSurface ?: return false
+        return when (player.flightDomain) {
+            FlightDomain.LANDED_IN_SHIP -> {
+                val r = player.surfaceShipOrient.right().copy(y = 0f).normalized()
+                val ex = player.surfaceShipPos.x + r.x * 11f
+                val ez = player.surfaceShipPos.z + r.z * 11f
+                val ey = PlanetaryTerrain.sampleHeight(surf.planetSeed, surf.planetType, ex, ez)
+                player.evaPos = Vec3(ex, ey, ez)
+                player.evaVel = Vec3.ZERO
+                player.evaOrient = player.surfaceShipOrient
+                player.oxygen = player.maxOxygen
+                player.flightDomain = FlightDomain.EVA_FOOT
+                surfaceLastTrackPos = player.evaPos
+                soundEngine?.playClick()
+                showBanner(Localization.text(language, "خروج EVA على السطح — حقيبة النفاث جاهزة!", "EVA Surface Walk — Jetpack Active!"), 2.4f)
+                true
+            }
+            FlightDomain.ROVER -> {
+                val r = player.roverOrient.right().copy(y = 0f).normalized()
+                val ex = player.roverPos.x + r.x * 5f
+                val ez = player.roverPos.z + r.z * 5f
+                val ey = PlanetaryTerrain.sampleHeight(surf.planetSeed, surf.planetType, ex, ez)
+                player.evaPos = Vec3(ex, ey, ez)
+                player.evaVel = Vec3.ZERO
+                player.evaOrient = player.roverOrient
+                player.flightDomain = FlightDomain.EVA_FOOT
+                soundEngine?.playClick()
+                true
+            }
+            FlightDomain.EVA_FOOT -> {
+                if (player.evaPos.distanceTo(player.surfaceShipPos) <= 28f) {
+                    player.flightDomain = FlightDomain.LANDED_IN_SHIP
+                    player.oxygen = player.maxOxygen
+                    soundEngine?.playClick()
+                    showBanner(Localization.text(language, "عدت إلى مقصورة السفينة", "Boarded Ship Cabin"), 2.0f)
+                    true
+                } else if (player.roverDeployed && player.evaPos.distanceTo(player.roverPos) <= 18f) {
+                    player.flightDomain = FlightDomain.ROVER
+                    player.oxygen = player.maxOxygen
+                    soundEngine?.playClick()
+                    showBanner(Localization.text(language, "ركبت المركبة Rover", "Entered Surface Rover"), 2.0f)
+                    true
+                } else {
+                    false
+                }
+            }
+            else -> false
+        }
+    }
+
+    fun recallShipToRover(): Boolean = synchronized(stateLock) {
+        val surf = activeSurface ?: return false
+        if (player.flightDomain != FlightDomain.ROVER && player.flightDomain != FlightDomain.EVA_FOOT) return false
+        val me = SurfaceSimulation.activeEntityPosition(player)
+        val sx = me.x + 28f
+        val sz = me.z + 18f
+        val sy = PlanetaryTerrain.sampleHeight(surf.planetSeed, surf.planetType, sx, sz)
+        val safeY = if (surf.hasOceanOrLava) kotlin.math.max(sy, 2f) else sy
+        player.surfaceShipPos = Vec3(sx, safeY + 4.2f, sz)
+        player.surfaceShipVel = Vec3.ZERO
+        player.landingGearDown = true
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "تم استدعاء السفينة الآلي وهبطت بجانبك!", "Ship Recalled & Auto-Landed Nearby!"), 3.0f)
+        return true
+    }
+
+    fun weldShipHullOnSurface(): Boolean = synchronized(stateLock) {
+        if (player.flightDomain != FlightDomain.EVA_FOOT) return false
+        if (player.evaPos.distanceTo(player.surfaceShipPos) > 28f) return false
+        if (player.hull >= player.maxHull() && !player.solarPanelsBroken) return false
+        player.hull = (player.hull + 28f).coerceAtMost(player.maxHull())
+        player.solarPanelsBroken = false
+        particles.emitBurst(player.surfaceShipPos, Vec3(0.35f, 0.88f, 1.0f), 14, 18f)
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "تم لحام وإصلاح هيكل السفينة يدوياً!", "Manual EVA Hull Weld Repair Complete!"), 2.8f)
+        return true
+    }
+
+    fun placeSurfaceBeacon(): Boolean = synchronized(stateLock) {
+        val surf = activeSurface ?: return false
+        if (player.flightDomain != FlightDomain.ROVER && player.flightDomain != FlightDomain.EVA_FOOT && player.flightDomain != FlightDomain.LANDED_IN_SHIP) {
+            return false
+        }
+        val me = SurfaceSimulation.activeEntityPosition(player)
+        val gy = PlanetaryTerrain.sampleHeight(surf.planetSeed, surf.planetType, me.x, me.z)
+        player.beaconsPlacedCount += 1
+        surf.pois.add(
+            SurfacePoi(
+                id = "beacon_${surf.planetId}_${player.beaconsPlacedCount}",
+                type = SurfacePoiType.PLAYER_BEACON,
+                nameAr = "منارتك العلمية #${player.beaconsPlacedCount}",
+                nameEn = "Commander Beacon #${player.beaconsPlacedCount}",
+                pos = Vec3(me.x, gy, me.z),
+                radius = 18f,
+                completed = true
+            )
+        )
+        player.credits += 150
+        gainXp(60)
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "تم تثبيت منارة استكشاف باسمك (+150 CR)!", "Scientific Surface Beacon Deployed (+150 CR)!"), 2.8f)
+        return true
+    }
+
+    fun buildSurfaceOutpost(): Boolean = synchronized(stateLock) {
+        val surf = activeSurface ?: return false
+        if (player.flightDomain != FlightDomain.ROVER && player.flightDomain != FlightDomain.EVA_FOOT && player.flightDomain != FlightDomain.LANDED_IN_SHIP) {
+            return false
+        }
+        val cost = 600
+        if (player.credits < cost) {
+            showBanner(Localization.text(language, "تحتاج 600 CR لتشييد قاعدة تعدين سطحية!", "Need 600 CR to Construct Surface Outpost!"), 2.4f)
+            return false
+        }
+        player.credits -= cost
+        player.outpostsBuiltCount += 1
+        val me = SurfaceSimulation.activeEntityPosition(player)
+        val gy = PlanetaryTerrain.sampleHeight(surf.planetSeed, surf.planetType, me.x + 8f, me.z - 8f)
+        surf.pois.add(
+            SurfacePoi(
+                id = "outpost_${surf.planetId}_${player.outpostsBuiltCount}",
+                type = SurfacePoiType.PLAYER_OUTPOST,
+                nameAr = "محطتك التعدينية #${player.outpostsBuiltCount}",
+                nameEn = "Commander Mining Outpost #${player.outpostsBuiltCount}",
+                pos = Vec3(me.x + 8f, gy, me.z - 8f),
+                radius = 30f,
+                completed = true
+            )
+        )
+        player.addCargo(ResourceType.TITANIUM, 4)
+        gainXp(220)
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "تم بناء محطة تعدين شخصية (+4 تيتانيوم دوري)!", "Personal Surface Outpost Constructed (+4 Titanium)!"), 3.2f)
+        return true
+    }
+
+    fun nearestSurfacePoi(): SurfacePoi? {
+        val surf = activeSurface ?: return null
+        val me = SurfaceSimulation.activeEntityPosition(player)
+        return surf.pois
+            .filter { !it.completed && it.type != SurfacePoiType.STARPORT_PAD && it.type != SurfacePoiType.CANYON_RING }
+            .minByOrNull { it.pos.distanceTo(me) }
+            ?.takeIf { it.pos.distanceTo(me) <= (it.radius + 32f) }
+    }
+
+    fun interactNearestSurfacePoi(): Boolean = synchronized(stateLock) {
+        val surf = activeSurface ?: return false
+        val poi = nearestSurfacePoi() ?: return false
+        poi.completed = true
+        player.credits += poi.rewardCredits
+        poi.rewardResource?.let { player.addCargo(it, 3) }
+        when (poi.type) {
+            SurfacePoiType.EXOBIOLOGY -> {
+                player.exobiologySamplesCount += 1
+                advanceMission(MissionType.SCAN_PLANET, 1)
+                showBanner(Localization.text(language, "تم مسح العينة الحيوية: +${poi.rewardCredits} CR!", "Exobiology Sample Cataloged: +${poi.rewardCredits} CR!"), 3.2f)
+            }
+            SurfacePoiType.ALIEN_RUIN -> {
+                gainXp(250)
+                showBanner(Localization.text(language, "تم حل لغز المسلة الأجنبية: +آثار و +${poi.rewardCredits} CR!", "Ancient Obelisk Decoded: +Relics & +${poi.rewardCredits} CR!"), 3.5f)
+            }
+            SurfacePoiType.ICE_DEPOSIT -> {
+                player.fuel = (player.fuel + 45f).coerceAtMost(player.maxFuel)
+                showBanner(Localization.text(language, "تقطير الجليد: شحن +45% وقود!", "Ice Condenser: +45% Hydrogen Fuel!"), 3.0f)
+            }
+            SurfacePoiType.ESCAPE_POD -> {
+                player.signalsRescuedCount += 1
+                showBanner(Localization.text(language, "تم إنقاذ طاقم الكبسولة: +${poi.rewardCredits} CR!", "Escape Pod Crew Rescued: +${poi.rewardCredits} CR!"), 3.2f)
+            }
+            else -> {
+                player.asteroidsMinedCount += 1
+                gainXp(120)
+                showBanner(Localization.text(language, "استخراج ناجح: +${poi.rewardCredits} CR!", "Surface Harvest Complete: +${poi.rewardCredits} CR!"), 2.8f)
+            }
+        }
+        particles.emitBurst(poi.pos + Vec3(0f, 3f, 0f), Vec3(0.35f, 0.96f, 0.85f), 16, 22f)
+        soundEngine?.playScanComplete()
+        return true
+    }
+
     fun triggerWarpToStorySystem(targetIdx: Int): Boolean {
         if (targetIdx !in storySystems.indices) return false
         val s = storySystems[targetIdx]
@@ -1933,6 +2258,10 @@ class GameEngine(
 
         warpTimer = 0f
         pendingWarpSummary = null
+        player.flightDomain = FlightDomain.SPACE
+        player.surfacePlanetId = null
+        player.roverDeployed = false
+        activeSurface = null
         projectiles.clear()
         lootPods.clear()
         solarFlares.clear()
@@ -2249,11 +2578,77 @@ class GameEngine(
             addMarker("orb_ap", "Ap", op.apoapsisPos, 0xFFFACC15.toInt())
         }
 
-        val nearStation = nearestStationInDockRange()
-        val nearGate = nearestWarpGateInRange()
-        val nearWormhole = nearestWormholeInRange()
-        val nearPlanet = nearestOrbitalPlanet()
-        val nearSignal = nearestSignalBeaconInRange()
+        val surf = activeSurface
+        val isOnSurface = player.flightDomain != FlightDomain.SPACE && surf != null
+
+        if (isOnSurface && surf != null) {
+            markers.clear()
+            blips.clear()
+            val me = SurfaceSimulation.activeEntityPosition(player)
+            val surfOrient = when (player.flightDomain) {
+                FlightDomain.ROVER -> player.roverOrient
+                FlightDomain.EVA_FOOT -> player.evaOrient
+                else -> player.surfaceShipOrient
+            }
+            val invSurf = surfOrient.conjugate()
+            val surfRadarRange = 950.0
+            for (poi in surf.pois) {
+                if (poi.completed && poi.type != SurfacePoiType.STARPORT_PAD && poi.type != SurfacePoiType.PLAYER_BEACON && poi.type != SurfacePoiType.PLAYER_OUTPOST) continue
+                val rel = poi.pos - me
+                val dist = rel.length()
+                val local = invSurf.rotate(if (dist > 0.1f) rel / dist else Vec3.FORWARD)
+                val normR = (dist / surfRadarRange).coerceIn(0.0, 1.0).toFloat()
+                val blipCol = when (poi.type) {
+                    SurfacePoiType.STARPORT_PAD -> 0xFF22C55E.toInt()
+                    SurfacePoiType.PIRATE_OUTPOST -> 0xFFEF4444.toInt()
+                    SurfacePoiType.ALIEN_RUIN -> 0xFFA855F7.toInt()
+                    SurfacePoiType.CANYON_RING -> 0xFF38BDF8.toInt()
+                    SurfacePoiType.PLAYER_BEACON, SurfacePoiType.PLAYER_OUTPOST -> 0xFF2DD4BF.toInt()
+                    else -> 0xFFFACC15.toInt()
+                }
+                blips.add(RadarBlip(local.x * normR, local.y * normR, local.z * normR, blipCol, 4.8f))
+
+                if (dist < 1400f || poi.type == SurfacePoiType.STARPORT_PAD || (poi.type == SurfacePoiType.CANYON_RING && poi.ringOrder == player.canyonRingsCleared)) {
+                    val poiD = Vec3d(poi.pos.x.toDouble(), poi.pos.y.toDouble(), poi.pos.z.toDouble())
+                    val proj = Mat4.projectRelativeDouble(poiD - lastCameraPos, lastViewRotMatrix, lastProjMatrix, viewportW, viewportH)
+                    markers.add(
+                        TargetMarker(
+                            poi.id,
+                            Localization.text(language, poi.nameAr, poi.nameEn),
+                            "${dist.toInt()} m",
+                            proj,
+                            blipCol,
+                            hpFrac = if (poi.type == SurfacePoiType.PIRATE_OUTPOST) (poi.hp / poi.maxHp).coerceIn(0f, 1f) else -1f
+                        )
+                    )
+                }
+            }
+            if (player.flightDomain != FlightDomain.LANDED_IN_SHIP && player.flightDomain != FlightDomain.ATMOSPHERIC_FLIGHT) {
+                val shipD = Vec3d(player.surfaceShipPos.x.toDouble(), player.surfaceShipPos.y.toDouble(), player.surfaceShipPos.z.toDouble())
+                val proj = Mat4.projectRelativeDouble(shipD - lastCameraPos, lastViewRotMatrix, lastProjMatrix, viewportW, viewportH)
+                val sd = me.distanceTo(player.surfaceShipPos).toInt()
+                markers.add(TargetMarker("my_ship_surface", Localization.text(language, "سفينتك", "Your Ship"), "$sd m", proj, 0xFF38BDF8.toInt()))
+            }
+        }
+
+        val nearStation = if (isOnSurface) null else nearestStationInDockRange()
+        val nearGate = if (isOnSurface) null else nearestWarpGateInRange()
+        val nearWormhole = if (isOnSurface) null else nearestWormholeInRange()
+        val nearPlanet = if (isOnSurface) null else nearestOrbitalPlanet()
+        val nearSignal = if (isOnSurface) null else nearestSignalBeaconInRange()
+        val nearPoi = if (isOnSurface) nearestSurfacePoi() else null
+        val actPosSurf = if (isOnSurface) SurfaceSimulation.activeEntityPosition(player) else Vec3.ZERO
+        val padDist = if (isOnSurface) sqrt(actPosSurf.x * actPosSurf.x + actPosSurf.z * actPosSurf.z) else 9999f
+        val nearPadService = isOnSurface && padDist < 62f
+        val shipDistSurf = if (isOnSurface) actPosSurf.distanceTo(player.surfaceShipPos) else 9999f
+        val canBoardOrDock = (player.flightDomain == FlightDomain.ROVER && shipDistSurf <= 48f) ||
+            (player.flightDomain == FlightDomain.EVA_FOOT && (shipDistSurf <= 28f || (player.roverDeployed && actPosSurf.distanceTo(player.roverPos) <= 18f)))
+        val canRecall = (player.flightDomain == FlightDomain.ROVER || player.flightDomain == FlightDomain.EVA_FOOT) && shipDistSurf > 55f
+        val canWeld = player.flightDomain == FlightDomain.EVA_FOOT && shipDistSurf <= 28f && (player.hull < player.maxHull() || player.solarPanelsBroken)
+
+        val canyonText = if (isOnSurface && (player.canyonRaceActive || player.canyonRingsCleared > 0)) {
+            Localization.text(language, "سباق الأخدود: ${player.canyonRingsCleared}/5 (${String.format("%.1fs", player.canyonRaceTimer)})", "Canyon Run: ${player.canyonRingsCleared}/5 (${String.format("%.1fs", player.canyonRaceTimer)})")
+        } else null
 
         val activeMission = missions.firstOrNull { it.accepted && !it.claimed }
         val missionText = activeMission?.let {
@@ -2267,7 +2662,9 @@ class GameEngine(
         )
 
         val banner = statusBanner ?: when {
+            player.pullUpWarning -> Localization.text(language, "تحذير ارتطام بالأرض! ارفع الأنف PULL UP!", "TERRAIN WARNING! PULL UP!")
             player.heat >= 86f -> Localization.overheatMsg(language)
+            isOnSurface && surf?.dustStormActive == true -> Localization.text(language, "عاصفة غبار سطحية نشطة — رياح جانبية!", "Surface Dust Storm — High Crosswind!")
             currentHazardWarning != null -> currentHazardWarning
             player.scoopingFuel -> Localization.fuelScoopMsg(language)
             nearPlanet != null -> Localization.orbitalZoneMsg(language, Localization.text(language, nearPlanet.nameAr, nearPlanet.nameEn))
@@ -2332,10 +2729,29 @@ class GameEngine(
             apoapsisLabel = apLabel,
             leadProj = leadProj,
             signalBlackout = player.signalBlackout,
-            aerobrakingActive = player.aerobrakingActive,
+            aerobrakingActive = player.aerobrakingActive || player.reentryHeat > 15f,
             purgeCooldown = player.fuelPurgeCooldown,
             probeCooldown = player.probeCooldown,
-            solarPanelsBroken = player.solarPanelsBroken
+            solarPanelsBroken = player.solarPanelsBroken,
+            flightDomain = player.flightDomain,
+            surfacePlanetName = surf?.let { Localization.text(language, it.planetNameAr, it.planetNameEn) },
+            altitudeMeters = player.altitudeMeters,
+            verticalSpeedMps = player.verticalSpeedMps,
+            surfaceGravityG = surf?.gravityG ?: 1f,
+            landingGearDown = player.landingGearDown,
+            roverDeployed = player.roverDeployed,
+            oxygen = player.oxygen,
+            maxOxygen = player.maxOxygen,
+            reentryHeat = player.reentryHeat,
+            pullUpWarning = player.pullUpWarning,
+            terrainSlopeDeg = player.terrainSlopeDeg,
+            surfaceDustStorm = surf?.dustStormActive == true,
+            nearSurfacePoiLabel = nearPoi?.let { Localization.text(language, it.nameAr, it.nameEn) },
+            canBoardOrDockShip = canBoardOrDock,
+            canRecallShip = canRecall,
+            canWeldShip = canWeld,
+            canyonRaceText = canyonText,
+            nearStarportService = nearPadService
         )
     }
 }

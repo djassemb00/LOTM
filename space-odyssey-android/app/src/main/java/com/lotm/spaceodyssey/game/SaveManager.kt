@@ -61,6 +61,10 @@ object SaveManager {
         root.put("cometsHarvested", player.cometsHarvestedCount)
         root.put("wormholesTraversed", player.wormholesTraversedCount)
         root.put("solarBroken", player.solarPanelsBroken)
+        root.put("beaconsPlaced", player.beaconsPlacedCount)
+        root.put("outpostsBuilt", player.outpostsBuiltCount)
+        root.put("exobiologySamples", player.exobiologySamplesCount)
+        root.put("canyonRacesWon", player.canyonRacesWonCount)
 
         val visitedArr = JSONArray()
         for (vs in player.visitedSeeds) visitedArr.put(vs)
@@ -171,6 +175,10 @@ object SaveManager {
         player.cometsHarvestedCount = root.optInt("cometsHarvested", 0).coerceAtLeast(0)
         player.wormholesTraversedCount = root.optInt("wormholesTraversed", 0).coerceAtLeast(0)
         player.solarPanelsBroken = root.optBoolean("solarBroken", false)
+        player.beaconsPlacedCount = root.optInt("beaconsPlaced", 0).coerceAtLeast(0)
+        player.outpostsBuiltCount = root.optInt("outpostsBuilt", 0).coerceAtLeast(0)
+        player.exobiologySamplesCount = root.optInt("exobiologySamples", 0).coerceAtLeast(0)
+        player.canyonRacesWonCount = root.optInt("canyonRacesWon", 0).coerceAtLeast(0)
 
         val visitedArr = root.optJSONArray("visitedSeeds")
         if (visitedArr != null) {

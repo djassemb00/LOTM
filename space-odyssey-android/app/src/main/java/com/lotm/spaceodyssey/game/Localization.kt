@@ -185,4 +185,19 @@ object Localization {
         "انتقال هوهمان: ${String.format("%.0f", deg)}°",
         "Hohmann Phase: ${String.format("%.0f", deg)}°"
     )
+
+    // Section 3: Planetary Landing & Surface Exploration Labels
+    fun btnLandPlanet(lang: Language) = text(lang, "⬇ هبوط على الكوكب", "⬇ LAND ON PLANET")
+    fun btnGear(lang: Language, down: Boolean) = if (down) text(lang, "قوائم:✓", "GEAR:DN") else text(lang, "قوائم:✕", "GEAR:UP")
+    fun btnOrbitEscape(lang: Language) = text(lang, "مدار", "ORBIT")
+    fun btnRover(lang: Language, deployed: Boolean) = if (deployed) text(lang, "التحام", "DOCK RVR") else text(lang, "Rover", "ROVER")
+    fun btnEva(lang: Language, onFoot: Boolean) = if (onFoot) text(lang, "دخول", "BOARD") else text(lang, "EVA", "EVA")
+    fun btnBeacon(lang: Language) = text(lang, "منارة", "BEACON")
+    fun btnOutpost(lang: Language) = text(lang, "محطة", "OUTPOST")
+    fun btnRecallShip(lang: Language) = text(lang, "استدعاء", "RECALL")
+    fun btnWeldShip(lang: Language) = text(lang, "🔧 لحام هيكل السفينة", "🔧 WELD SHIP HULL")
+    fun btnSurfaceInteract(lang: Language) = text(lang, "مسح / تفاعل", "SCAN / INTERACT")
+    fun btnStarportService(lang: Language) = text(lang, "🛠 صيانة وتزويد بالميناء", "🛠 STARPORT REFUEL & REPAIR")
+    fun altLabel(lang: Language) = text(lang, "ارتفاع", "ALT")
+    fun o2Label(lang: Language) = text(lang, "أكسجين", "O2")
 }

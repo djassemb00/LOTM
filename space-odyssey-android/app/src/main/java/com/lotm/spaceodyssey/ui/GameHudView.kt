@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
 import com.lotm.spaceodyssey.game.CameraMode
+import com.lotm.spaceodyssey.game.FlightDomain
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.HudSnapshot
 import com.lotm.spaceodyssey.game.Localization
@@ -104,6 +105,8 @@ class GameHudView(
     private val btnAssist = RectF()
     private val btnPurge = RectF()
     private val btnProbe = RectF()
+    private val btnSurfBeacon = RectF()
+    private val btnSurfExtra = RectF()
 
     // 6-DoF Vertical Strafe RCS buttons
     private val btnStrafeUp = RectF()
@@ -124,7 +127,7 @@ class GameHudView(
     private var lastSnapshot: HudSnapshot? = null
 
     private enum class ContextMode {
-        NONE, DOCK, WARP, WORMHOLE, ORBITAL, SIGNAL
+        NONE, DOCK, WARP, WORMHOLE, ORBITAL, SIGNAL, LAND_PLANET, SURFACE_POI, WELD_SHIP, STARPORT
     }
 
     private val frameInvalidateRunnable = object : Runnable {
@@ -182,6 +185,8 @@ class GameHudView(
         btnAssist.set(210f * d, 114f * d, 272f * d, 140f * d)
         btnPurge.set(12f * d, 146f * d, 86f * d, 170f * d)
         btnProbe.set(92f * d, 146f * d, 166f * d, 170f * d)
+        btnSurfBeacon.set(172f * d, 146f * d, 232f * d, 170f * d)
+        btnSurfExtra.set(238f * d, 146f * d, 304f * d, 170f * d)
 
         btnStrafeUp.set(52f * d, this.h * 0.42f, 84f * d, this.h * 0.42f + 34f * d)
         btnStrafeDn.set(52f * d, this.h * 0.42f + 42f * d, 84f * d, this.h * 0.42f + 76f * d)
@@ -353,10 +358,22 @@ class GameHudView(
         textPaint.textSize = 12f * d
         textPaint.textAlign = Paint.Align.LEFT
         val stars = "★".repeat(snap.dangerLevel.coerceIn(1, 5))
-        canvas.drawText("${snap.systemName} [${snap.spectralClass}] $stars", 20f * d, 30f * d, textPaint)
+        val titleLine = if (snap.flightDomain != FlightDomain.SPACE && snap.surfacePlanetName != null) {
+            "🌍 ${snap.surfacePlanetName} (${String.format("%.2fg", snap.surfaceGravityG)})"
+        } else {
+            "${snap.systemName} [${snap.spectralClass}] $stars"
+        }
+        canvas.drawText(titleLine, 20f * d, 30f * d, textPaint)
 
         subTextPaint.color = Color.rgb(192, 132, 252)
-        canvas.drawText(snap.galCoordLabel, 20f * d, 46f * d, subTextPaint)
+        val domainStr = when (snap.flightDomain) {
+            FlightDomain.SPACE -> snap.galCoordLabel
+            FlightDomain.ATMOSPHERIC_FLIGHT -> Localization.text(snap.language, "طيران جوي | تحليق سطحي", "ATMOSPHERIC FLIGHT")
+            FlightDomain.LANDED_IN_SHIP -> Localization.text(snap.language, "السفينة راسية على السطح", "LANDED ON SURFACE")
+            FlightDomain.ROVER -> Localization.text(snap.language, "المركبة البرمائية Rover", "SURFACE ROVER ACTIVE")
+            FlightDomain.EVA_FOOT -> Localization.text(snap.language, "مشياً ببدلة الفضاء EVA", "EVA ON FOOT (JETPACK)")
+        }
+        canvas.drawText(domainStr, 20f * d, 46f * d, subTextPaint)
 
         textPaint.color = Color.rgb(250, 204, 21)
         textPaint.textSize = 11.6f * d
@@ -370,7 +387,8 @@ class GameHudView(
             subTextPaint
         )
 
-        val bottomLine = snap.lockedTargetLabel?.let { "⌖ $it" }
+        val bottomLine = snap.canyonRaceText
+            ?: snap.lockedTargetLabel?.let { "⌖ $it" }
             ?: snap.activeNebulaHazard?.let { "☁ $it" }
             ?: snap.activeMissionText?.let { "◈ $it" }
         if (bottomLine != null) {
@@ -416,23 +434,70 @@ class GameHudView(
         textPaint.color = if (snap.flightAssist) Color.WHITE else Color.rgb(253, 186, 116)
         canvas.drawText(Localization.btnFlightAssist(snap.language, snap.flightAssist), btnAssist.centerX(), btnAssist.centerY() + 3.5f * d, textPaint)
 
-        // Fuel Purge Decoy/Cooling Pill (#95)
-        val purgeReady = snap.purgeCooldown <= 0f && snap.fuel >= 8f
-        fillPaint.color = if (purgeReady) Color.argb(190, 153, 27, 27) else Color.argb(150, 30, 41, 59)
-        canvas.drawRoundRect(btnPurge, 7f * d, 7f * d, fillPaint)
-        strokePaint.color = if (purgeReady) Color.rgb(249, 115, 22) else Color.rgb(71, 85, 105)
-        canvas.drawRoundRect(btnPurge, 7f * d, 7f * d, strokePaint)
-        textPaint.color = if (purgeReady) Color.WHITE else Color.rgb(148, 163, 184)
-        canvas.drawText(Localization.btnPurge(snap.language), btnPurge.centerX(), btnPurge.centerY() + 3.5f * d, textPaint)
+        if (snap.flightDomain == FlightDomain.SPACE) {
+            // Fuel Purge Decoy/Cooling Pill (#95)
+            val purgeReady = snap.purgeCooldown <= 0f && snap.fuel >= 8f
+            fillPaint.color = if (purgeReady) Color.argb(190, 153, 27, 27) else Color.argb(150, 30, 41, 59)
+            canvas.drawRoundRect(btnPurge, 7f * d, 7f * d, fillPaint)
+            strokePaint.color = if (purgeReady) Color.rgb(249, 115, 22) else Color.rgb(71, 85, 105)
+            canvas.drawRoundRect(btnPurge, 7f * d, 7f * d, strokePaint)
+            textPaint.color = if (purgeReady) Color.WHITE else Color.rgb(148, 163, 184)
+            canvas.drawText(Localization.btnPurge(snap.language), btnPurge.centerX(), btnPurge.centerY() + 3.5f * d, textPaint)
 
-        // Staging Recon Probe Pill (#99)
-        val probeReady = snap.probeCooldown <= 0f
-        fillPaint.color = if (probeReady) Color.argb(190, 14, 116, 144) else Color.argb(150, 30, 41, 59)
-        canvas.drawRoundRect(btnProbe, 7f * d, 7f * d, fillPaint)
-        strokePaint.color = if (probeReady) Color.rgb(34, 211, 238) else Color.rgb(71, 85, 105)
-        canvas.drawRoundRect(btnProbe, 7f * d, 7f * d, strokePaint)
-        textPaint.color = if (probeReady) Color.WHITE else Color.rgb(148, 163, 184)
-        canvas.drawText(Localization.btnProbe(snap.language), btnProbe.centerX(), btnProbe.centerY() + 3.5f * d, textPaint)
+            // Staging Recon Probe Pill (#99)
+            val probeReady = snap.probeCooldown <= 0f
+            fillPaint.color = if (probeReady) Color.argb(190, 14, 116, 144) else Color.argb(150, 30, 41, 59)
+            canvas.drawRoundRect(btnProbe, 7f * d, 7f * d, fillPaint)
+            strokePaint.color = if (probeReady) Color.rgb(34, 211, 238) else Color.rgb(71, 85, 105)
+            canvas.drawRoundRect(btnProbe, 7f * d, 7f * d, strokePaint)
+            textPaint.color = if (probeReady) Color.WHITE else Color.rgb(148, 163, 184)
+            canvas.drawText(Localization.btnProbe(snap.language), btnProbe.centerX(), btnProbe.centerY() + 3.5f * d, textPaint)
+        } else if (snap.flightDomain == FlightDomain.ATMOSPHERIC_FLIGHT) {
+            // Landing Gear + Escape Orbit buttons (#101, #108)
+            fillPaint.color = if (snap.landingGearDown) Color.argb(210, 21, 128, 61) else Color.argb(180, 15, 23, 42)
+            canvas.drawRoundRect(btnPurge, 7f * d, 7f * d, fillPaint)
+            strokePaint.color = if (snap.landingGearDown) Color.rgb(74, 222, 128) else Color.rgb(148, 163, 184)
+            canvas.drawRoundRect(btnPurge, 7f * d, 7f * d, strokePaint)
+            textPaint.color = Color.WHITE
+            canvas.drawText(Localization.btnGear(snap.language, snap.landingGearDown), btnPurge.centerX(), btnPurge.centerY() + 3.5f * d, textPaint)
+
+            fillPaint.color = Color.argb(190, 88, 28, 135)
+            canvas.drawRoundRect(btnProbe, 7f * d, 7f * d, fillPaint)
+            strokePaint.color = Color.rgb(192, 132, 252)
+            canvas.drawRoundRect(btnProbe, 7f * d, 7f * d, strokePaint)
+            textPaint.color = Color.WHITE
+            canvas.drawText(Localization.btnOrbitEscape(snap.language), btnProbe.centerX(), btnProbe.centerY() + 3.5f * d, textPaint)
+        } else {
+            // Surface Exploration Controls: ROVER, EVA, BEACON, OUTPOST / RECALL (#110, #123, #124, #135, #143)
+            fillPaint.color = if (snap.flightDomain == FlightDomain.ROVER) Color.argb(210, 14, 116, 144) else Color.argb(180, 15, 23, 42)
+            canvas.drawRoundRect(btnPurge, 7f * d, 7f * d, fillPaint)
+            strokePaint.color = Color.rgb(56, 189, 248)
+            canvas.drawRoundRect(btnPurge, 7f * d, 7f * d, strokePaint)
+            textPaint.color = Color.WHITE
+            canvas.drawText(Localization.btnRover(snap.language, snap.roverDeployed), btnPurge.centerX(), btnPurge.centerY() + 3.5f * d, textPaint)
+
+            fillPaint.color = if (snap.flightDomain == FlightDomain.EVA_FOOT) Color.argb(210, 21, 128, 61) else Color.argb(180, 15, 23, 42)
+            canvas.drawRoundRect(btnProbe, 7f * d, 7f * d, fillPaint)
+            strokePaint.color = Color.rgb(52, 211, 153)
+            canvas.drawRoundRect(btnProbe, 7f * d, 7f * d, strokePaint)
+            textPaint.color = Color.WHITE
+            canvas.drawText(Localization.btnEva(snap.language, snap.flightDomain == FlightDomain.EVA_FOOT), btnProbe.centerX(), btnProbe.centerY() + 3.5f * d, textPaint)
+
+            fillPaint.color = Color.argb(180, 15, 23, 42)
+            canvas.drawRoundRect(btnSurfBeacon, 7f * d, 7f * d, fillPaint)
+            strokePaint.color = Color.rgb(45, 212, 191)
+            canvas.drawRoundRect(btnSurfBeacon, 7f * d, 7f * d, strokePaint)
+            textPaint.color = Color.WHITE
+            canvas.drawText(Localization.btnBeacon(snap.language), btnSurfBeacon.centerX(), btnSurfBeacon.centerY() + 3.5f * d, textPaint)
+
+            fillPaint.color = if (snap.canRecallShip) Color.argb(200, 180, 83, 9) else Color.argb(180, 15, 23, 42)
+            canvas.drawRoundRect(btnSurfExtra, 7f * d, 7f * d, fillPaint)
+            strokePaint.color = if (snap.canRecallShip) Color.rgb(251, 191, 36) else Color.rgb(250, 204, 21)
+            canvas.drawRoundRect(btnSurfExtra, 7f * d, 7f * d, strokePaint)
+            textPaint.color = Color.WHITE
+            val extraTxt = if (snap.canRecallShip) Localization.btnRecallShip(snap.language) else Localization.btnOutpost(snap.language)
+            canvas.drawText(extraTxt, btnSurfExtra.centerX(), btnSurfExtra.centerY() + 3.5f * d, textPaint)
+        }
         textPaint.textAlign = Paint.Align.LEFT
     }
 
@@ -467,17 +532,28 @@ class GameHudView(
             snap.maxFuel,
             if (snap.scoopingFuel) Color.rgb(253, 224, 71) else Color.rgb(245, 158, 11)
         )
-        drawStatBar(
-            boxTop + 58f * d,
-            Localization.heatLabel(snap.language),
-            snap.heat,
-            150f,
-            when {
-                snap.heat > 100f -> Color.rgb(239, 68, 68)
-                snap.heat > 75f -> Color.rgb(249, 115, 22)
-                else -> Color.rgb(56, 189, 248)
-            }
-        )
+        if (snap.flightDomain == FlightDomain.EVA_FOOT) {
+            drawStatBar(
+                boxTop + 58f * d,
+                Localization.o2Label(snap.language),
+                snap.oxygen,
+                snap.maxOxygen,
+                if (snap.oxygen < 25f) Color.rgb(239, 68, 68) else Color.rgb(103, 232, 249)
+            )
+        } else {
+            val heatShown = if (snap.flightDomain == FlightDomain.ATMOSPHERIC_FLIGHT && snap.reentryHeat > snap.heat) snap.reentryHeat else snap.heat
+            drawStatBar(
+                boxTop + 58f * d,
+                Localization.heatLabel(snap.language),
+                heatShown,
+                150f,
+                when {
+                    heatShown > 100f -> Color.rgb(239, 68, 68)
+                    heatShown > 75f -> Color.rgb(249, 115, 22)
+                    else -> Color.rgb(56, 189, 248)
+                }
+            )
+        }
 
         textPaint.color = when {
             snap.supercruiseActive -> Color.rgb(192, 132, 252)
@@ -493,23 +569,40 @@ class GameHudView(
             textPaint
         )
 
-        // Section 2 Orbital Telemetry: Delta-V, Mass, Oberth, Time Dilation, Periapsis/Apoapsis
-        subTextPaint.color = Color.rgb(125, 211, 252)
-        val extraInfo = buildString {
-            append("${Localization.deltaVLabel(snap.language)}: ${snap.deltaVFormatted} | ${snap.massTons.toInt()}t")
-            if (snap.oberthBonusPct > 0) append(" | +${snap.oberthBonusPct}% Ob")
-        }
-        canvas.drawText(extraInfo, boxLeft + 10f * d, boxTop + 104f * d, subTextPaint)
+        if (snap.flightDomain != FlightDomain.SPACE) {
+            subTextPaint.color = Color.rgb(125, 211, 252)
+            canvas.drawText(
+                "${Localization.altLabel(snap.language)}: ${snap.altitudeMeters.toInt()} m | V/S: ${snap.verticalSpeedMps.toInt()} m/s",
+                boxLeft + 10f * d,
+                boxTop + 104f * d,
+                subTextPaint
+            )
+            subTextPaint.color = if (snap.pullUpWarning) Color.rgb(248, 113, 113) else Color.rgb(167, 243, 208)
+            canvas.drawText(
+                "G: ${String.format("%.2fg", snap.surfaceGravityG)} | Slope: ${snap.terrainSlopeDeg.toInt()}° | ${if (snap.landingGearDown) "GEAR DN" else "GEAR UP"}",
+                boxLeft + 10f * d,
+                boxTop + 121f * d,
+                subTextPaint
+            )
+        } else {
+            // Section 2 Orbital Telemetry: Delta-V, Mass, Oberth, Time Dilation, Periapsis/Apoapsis
+            subTextPaint.color = Color.rgb(125, 211, 252)
+            val extraInfo = buildString {
+                append("${Localization.deltaVLabel(snap.language)}: ${snap.deltaVFormatted} | ${snap.massTons.toInt()}t")
+                if (snap.oberthBonusPct > 0) append(" | +${snap.oberthBonusPct}% Ob")
+            }
+            canvas.drawText(extraInfo, boxLeft + 10f * d, boxTop + 104f * d, subTextPaint)
 
-        val orbitLine = buildString {
-            if (snap.periapsisLabel != null) append(snap.periapsisLabel)
-            if (snap.apoapsisLabel != null) append(" · ${snap.apoapsisLabel}")
-            if (snap.timeDilationFactor < 0.99) append(" | τ=${String.format("%.2fx", snap.timeDilationFactor)}")
-            if (snap.signalBlackout) append(" | 📡 ${Localization.blackoutTag(snap.language)}")
-        }
-        if (orbitLine.isNotEmpty()) {
-            subTextPaint.color = if (snap.signalBlackout) Color.rgb(248, 113, 113) else Color.rgb(167, 243, 208)
-            canvas.drawText(orbitLine, boxLeft + 10f * d, boxTop + 121f * d, subTextPaint)
+            val orbitLine = buildString {
+                if (snap.periapsisLabel != null) append(snap.periapsisLabel)
+                if (snap.apoapsisLabel != null) append(" · ${snap.apoapsisLabel}")
+                if (snap.timeDilationFactor < 0.99) append(" | τ=${String.format("%.2fx", snap.timeDilationFactor)}")
+                if (snap.signalBlackout) append(" | 📡 ${Localization.blackoutTag(snap.language)}")
+            }
+            if (orbitLine.isNotEmpty()) {
+                subTextPaint.color = if (snap.signalBlackout) Color.rgb(248, 113, 113) else Color.rgb(167, 243, 208)
+                canvas.drawText(orbitLine, boxLeft + 10f * d, boxTop + 121f * d, subTextPaint)
+            }
         }
     }
 
@@ -585,6 +678,21 @@ class GameHudView(
         val label: String?
         val color: Int
         when {
+            snap.canWeldShip -> {
+                contextMode = ContextMode.WELD_SHIP
+                label = Localization.btnWeldShip(snap.language)
+                color = Color.rgb(34, 211, 238)
+            }
+            snap.nearSurfacePoiLabel != null -> {
+                contextMode = ContextMode.SURFACE_POI
+                label = "${Localization.btnSurfaceInteract(snap.language)}: ${snap.nearSurfacePoiLabel}"
+                color = Color.rgb(250, 204, 21)
+            }
+            snap.nearStarportService -> {
+                contextMode = ContextMode.STARPORT
+                label = Localization.btnStarportService(snap.language)
+                color = Color.rgb(34, 197, 94)
+            }
             snap.nearStationName != null -> {
                 contextMode = ContextMode.DOCK
                 label = "${Localization.btnDock(snap.language)}: ${snap.nearStationName}"
@@ -609,6 +717,11 @@ class GameHudView(
                 contextMode = ContextMode.ORBITAL
                 label = "${Localization.btnOrbitalHarvest(snap.language)} (${snap.nearOrbitalPlanetName})"
                 color = Color.rgb(56, 189, 248)
+            }
+            snap.nearOrbitalPlanetName != null -> {
+                contextMode = ContextMode.LAND_PLANET
+                label = "${Localization.btnLandPlanet(snap.language)}: ${snap.nearOrbitalPlanetName}"
+                color = Color.rgb(52, 211, 153)
             }
             else -> {
                 contextMode = ContextMode.NONE
@@ -734,8 +847,34 @@ class GameHudView(
             btnPwr.contains(x, y) -> { engine.cyclePowerFocus(); return }
             btnAuto.contains(x, y) -> { engine.toggleAutopilot(); return }
             btnAssist.contains(x, y) -> { engine.toggleFlightAssist(); return }
-            btnPurge.contains(x, y) -> { engine.triggerFuelPurge(); return }
-            btnProbe.contains(x, y) -> { engine.launchStagingProbe(); return }
+            btnPurge.contains(x, y) -> {
+                when (lastSnapshot?.flightDomain) {
+                    FlightDomain.SPACE, null -> engine.triggerFuelPurge()
+                    FlightDomain.ATMOSPHERIC_FLIGHT -> engine.toggleLandingGear()
+                    else -> engine.deployOrDockRover()
+                }
+                return
+            }
+            btnProbe.contains(x, y) -> {
+                when (lastSnapshot?.flightDomain) {
+                    FlightDomain.SPACE, null -> engine.launchStagingProbe()
+                    FlightDomain.ATMOSPHERIC_FLIGHT -> engine.returnToSpaceFromAtmosphere()
+                    else -> engine.toggleEvaOnFoot()
+                }
+                return
+            }
+            btnSurfBeacon.contains(x, y) && (lastSnapshot?.flightDomain != FlightDomain.SPACE && lastSnapshot?.flightDomain != FlightDomain.ATMOSPHERIC_FLIGHT) -> {
+                engine.placeSurfaceBeacon()
+                return
+            }
+            btnSurfExtra.contains(x, y) && (lastSnapshot?.flightDomain != FlightDomain.SPACE && lastSnapshot?.flightDomain != FlightDomain.ATMOSPHERIC_FLIGHT) -> {
+                if (lastSnapshot?.canRecallShip == true) {
+                    engine.recallShipToRover()
+                } else {
+                    engine.buildSurfaceOutpost()
+                }
+                return
+            }
             btnStrafeUp.contains(x, y) -> {
                 pointerButtons[pid] = "strafe_up"
                 engine.strafeY = 1f
@@ -758,6 +897,10 @@ class GameHudView(
                     }
                     ContextMode.SIGNAL -> engine.salvageNearestSignal()
                     ContextMode.ORBITAL -> engine.harvestOrbitalAnomaly()
+                    ContextMode.LAND_PLANET -> engine.enterNearestLandableSurface()
+                    ContextMode.SURFACE_POI -> engine.interactNearestSurfacePoi()
+                    ContextMode.WELD_SHIP -> engine.weldShipHullOnSurface()
+                    ContextMode.STARPORT -> callbacks.onDockClicked()
                     ContextMode.NONE -> Unit
                 }
                 return
@@ -770,6 +913,9 @@ class GameHudView(
             btnMine.contains(x, y) -> {
                 pointerButtons[pid] = "mine"
                 engine.mineScanHeld = true
+                if (lastSnapshot?.flightDomain != FlightDomain.SPACE) {
+                    engine.interactNearestSurfacePoi()
+                }
                 return
             }
             btnBoost.contains(x, y) -> {

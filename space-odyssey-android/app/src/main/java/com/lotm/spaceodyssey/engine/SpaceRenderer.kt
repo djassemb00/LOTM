@@ -6,17 +6,22 @@ import android.opengl.GLSurfaceView
 import com.lotm.spaceodyssey.game.ActiveComet
 import com.lotm.spaceodyssey.game.CameraMode
 import com.lotm.spaceodyssey.game.CompanionStar
+import com.lotm.spaceodyssey.game.FlightDomain
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.LocalNebulaCloud
 import com.lotm.spaceodyssey.game.Moon
 import com.lotm.spaceodyssey.game.NaturalWormhole
 import com.lotm.spaceodyssey.game.NebulaCloudKind
 import com.lotm.spaceodyssey.game.Planet
+import com.lotm.spaceodyssey.game.PlanetSurfaceState
 import com.lotm.spaceodyssey.game.PlanetType
+import com.lotm.spaceodyssey.game.PlanetaryTerrain
 import com.lotm.spaceodyssey.game.ResourceType
 import com.lotm.spaceodyssey.game.ShipHullType
 import com.lotm.spaceodyssey.game.StarKind
 import com.lotm.spaceodyssey.game.SupernovaShellType
+import com.lotm.spaceodyssey.game.SurfacePoiType
+import com.lotm.spaceodyssey.game.SurfaceSimulation
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
@@ -91,6 +96,16 @@ class SpaceRenderer(
     private var warpGateMesh: GpuMesh? = null
     private var asteroidMeshes: Array<GpuMesh?> = arrayOfNulls(3)
 
+    // Section 3: Planetary Surface Meshes (Rover, EVA Suit, Starport Pad, Dynamic Terrain)
+    private var roverMesh: GpuMesh? = null
+    private var evaMesh: GpuMesh? = null
+    private var landingPadMesh: GpuMesh? = null
+    private var terrainMesh: GpuMesh? = null
+    private var lastTerrainCenterX: Float = 999_999f
+    private var lastTerrainCenterZ: Float = 999_999f
+    private var lastTerrainPlanetId: String? = null
+    private var smoothSurfaceCamPos: Vec3 = Vec3(0f, 1380f, 1100f)
+
     private var lastFrameNs = System.nanoTime()
     private var smoothCamPos = Vec3d.ZERO
     private var smoothCamUp = Vec3.UP
@@ -133,6 +148,9 @@ class SpaceRenderer(
         ringMesh = GpuMesh(MeshFactory.createRing(0.42f, 1.0f, 72))
         unitBoxMesh = GpuMesh(MeshFactory.createUnitBox(1f, 1f, 1f))
         octaMesh = GpuMesh(MeshFactory.createOctahedron(1f, 0.88f, 0.25f))
+        roverMesh = GpuMesh(MeshFactory.createSurfaceRover())
+        evaMesh = GpuMesh(MeshFactory.createEvaAstronaut())
+        landingPadMesh = GpuMesh(MeshFactory.createLandingPad())
 
         // Load 47 real-world CC0 / NASA Public Domain glTF (.glb) 3D assets
         vanguardModel = ModelGpuMesh.loadFromAssets(assets, "models/ship_vanguard.glb", targetHalfExtent = 3.8f, rotateY180 = true)
@@ -276,6 +294,12 @@ class SpaceRenderer(
     private fun renderSceneLocked(dt: Float) {
         val sys = engine.currentSystem()
         val player = engine.player
+        val surface = engine.activeSurface
+        if (player.flightDomain != FlightDomain.SPACE && surface != null) {
+            renderPlanetarySurface(dt, surface)
+            return
+        }
+
         val shipFwdD = player.orientation.forwardDouble()
         val shipUpD = player.orientation.upDouble()
         val shipUp = shipUpD.toVec3()
@@ -348,6 +372,9 @@ class SpaceRenderer(
                 else -> (player.vel.length() / 50_000.0).toFloat().coerceIn(0f, 0.14f)
             }
             s.setFloat("uRelativisticBeta", beta)
+            s.setFloat("uSurfaceSkyMix", 0f)
+            s.setFloat("uDustStormMix", 0f)
+            s.setVec3("uSurfaceAtmoColor", Vec3(0.25f, 0.55f, 0.92f))
             s.setVec3("uNebulaA", sys.nebulaA)
             s.setVec3("uNebulaB", sys.nebulaB)
             s.setVec3("uSunDir", (sys.sunPos - player.pos).normalized().toVec3())
@@ -1424,6 +1451,382 @@ class SpaceRenderer(
                 )
                 fx.setMat4("uModel", modelMat)
                 fx.setVec4("uFxColor", p.r, p.g, p.b, alpha * 0.9f)
+                unitBoxMesh?.draw()
+            }
+
+            GLES30.glEnable(GLES30.GL_CULL_FACE)
+            GLES30.glDisable(GLES30.GL_BLEND)
+            GLES30.glDepthMask(true)
+        }
+    }
+
+    private fun renderPlanetarySurface(dt: Float, surface: PlanetSurfaceState) {
+        val sys = engine.currentSystem()
+        val player = engine.player
+        val actPos = SurfaceSimulation.activeEntityPosition(player)
+        val actOrient = when (player.flightDomain) {
+            FlightDomain.ROVER -> player.roverOrient
+            FlightDomain.EVA_FOOT -> player.evaOrient
+            else -> player.surfaceShipOrient
+        }
+        val actFwd = actOrient.forward()
+        val actUp = actOrient.up()
+
+        // Rebuild local terrain patch around player when needed
+        val terrainMoved = abs(actPos.x - lastTerrainCenterX) > 180f ||
+            abs(actPos.z - lastTerrainCenterZ) > 180f ||
+            lastTerrainPlanetId != surface.planetId ||
+            terrainMesh == null
+        if (terrainMoved) {
+            terrainMesh?.dispose()
+            terrainMesh = GpuMesh(PlanetaryTerrain.buildTerrainMesh(surface, actPos.x, actPos.z, 2600f, 52))
+            lastTerrainCenterX = actPos.x
+            lastTerrainCenterZ = actPos.z
+            lastTerrainPlanetId = surface.planetId
+        }
+
+        // Camera setup for Surface Flight / Landed / Rover / EVA
+        val desiredCam: Vec3
+        val lookAtTarget: Vec3
+        val desiredUp: Vec3
+        when (player.flightDomain) {
+            FlightDomain.EVA_FOOT -> {
+                desiredCam = actPos - actFwd * 7.5f + Vec3(0f, 3.2f, 0f)
+                lookAtTarget = actPos + actFwd * 24f + Vec3(0f, 1.5f, 0f)
+                desiredUp = Vec3.UP
+            }
+            FlightDomain.ROVER -> {
+                desiredCam = actPos - actFwd * 15f + Vec3(0f, 5.8f, 0f)
+                lookAtTarget = actPos + actFwd * 35f + Vec3(0f, 1.5f, 0f)
+                desiredUp = Vec3.UP
+            }
+            else -> {
+                if (engine.cameraMode == CameraMode.COCKPIT) {
+                    desiredCam = actPos + actFwd * 5.2f + actUp * 2.4f
+                    lookAtTarget = desiredCam + actFwd * 140f
+                    desiredUp = actUp
+                } else if (engine.cameraMode == CameraMode.ORBIT) {
+                    val a = engine.totalTime * 0.45f
+                    desiredCam = actPos + Vec3(cos(a) * 48f, 18f, sin(a) * 48f)
+                    lookAtTarget = actPos
+                    desiredUp = Vec3.UP
+                } else {
+                    desiredCam = actPos - actFwd * 42f + actUp * 12f
+                    lookAtTarget = actPos + actFwd * 110f
+                    desiredUp = if (player.flightDomain == FlightDomain.LANDED_IN_SHIP) Vec3.UP else actUp
+                }
+            }
+        }
+
+        smoothSurfaceCamPos = if (engine.cameraMode == CameraMode.COCKPIT) {
+            desiredCam
+        } else {
+            smoothSurfaceCamPos.lerp(desiredCam, (dt * 11f).coerceIn(0f, 1f))
+        }
+        val groundCam = PlanetaryTerrain.sampleHeight(surface.planetSeed, surface.planetType, smoothSurfaceCamPos.x, smoothSurfaceCamPos.z)
+        if (smoothSurfaceCamPos.y < groundCam + 1.8f) {
+            smoothSurfaceCamPos = smoothSurfaceCamPos.copy(y = groundCam + 1.8f)
+        }
+
+        val targetFov = if (player.flightDomain == FlightDomain.ATMOSPHERIC_FLIGHT && engine.boostHeld) 74f else 62f
+        smoothFov += (targetFov - smoothFov) * (dt * 6f).coerceIn(0f, 1f)
+        Mat4.perspective(smoothFov, aspect, 0.8f, 35_000f, projNearMat)
+        Mat4.lookAt(Vec3.ZERO, (lookAtTarget - smoothSurfaceCamPos), desiredUp, viewMat)
+        Mat4.multiply(projNearMat, viewMat, viewProjNearMat)
+
+        System.arraycopy(viewMat, 0, engine.lastViewRotMatrix, 0, 16)
+        System.arraycopy(projNearMat, 0, engine.lastProjMatrix, 0, 16)
+        engine.lastCameraPos = Vec3d(smoothSurfaceCamPos.x.toDouble(), smoothSurfaceCamPos.y.toDouble(), smoothSurfaceCamPos.z.toDouble())
+
+        val sunDirSurf = Vec3(0.42f, 0.72f, -0.55f).normalized()
+        val atmoColor = when (surface.planetType) {
+            PlanetType.TERRAN, PlanetType.OCEAN -> Vec3(0.24f, 0.56f, 0.94f)
+            PlanetType.DESERT -> Vec3(0.86f, 0.56f, 0.34f)
+            PlanetType.VOLCANIC, PlanetType.SHATTERED -> Vec3(0.72f, 0.24f, 0.14f)
+            PlanetType.ICE -> Vec3(0.45f, 0.78f, 0.98f)
+            else -> Vec3(0.16f, 0.20f, 0.30f)
+        }
+        val altNorm = (1.0f - (player.altitudeMeters / 4600f)).coerceIn(0f, 1f)
+        val skyMix = if (surface.hasAtmosphere) (0.94f * altNorm) else (0.18f * altNorm)
+
+        // PASS 1: Day-to-Space Sky Gradient & Dust Storm Skybox
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthMask(false)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        skyboxShader?.let { s ->
+            s.use()
+            s.setMat4("uViewProj", viewProjNearMat)
+            s.setFloat("uTime", engine.totalTime)
+            s.setFloat("uWarpFactor", 0f)
+            s.setFloat("uRelativisticBeta", 0f)
+            s.setFloat("uSurfaceSkyMix", skyMix)
+            s.setFloat("uDustStormMix", if (surface.dustStormActive) 0.72f else 0f)
+            s.setVec3("uSurfaceAtmoColor", atmoColor)
+            s.setVec3("uNebulaA", sys.nebulaA)
+            s.setVec3("uNebulaB", sys.nebulaB)
+            s.setVec3("uSunDir", sunDirSurf)
+            s.setVec3("uShipForward", actFwd)
+            skyboxMesh?.draw()
+        }
+
+        // Giant Parent Planet + Rings in Moon Sky (#140)
+        if (surface.parentPlanetColor != null) {
+            planetShader?.let { ps ->
+                ps.use()
+                ps.setMat4("uViewProj", viewProjNearMat)
+                val parentRel = Vec3(-6500f, 5200f, -9500f)
+                Mat4.composeTRS(parentRel, Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 0.02f), Vec3(2400f, 2400f, 2400f), modelMat)
+                ps.setMat4("uModel", modelMat)
+                ps.setVec3("uSunDir", sunDirSurf)
+                ps.setVec3("uSunColor", sys.sunLightColor)
+                ps.setVec3("uColorA", surface.parentPlanetColor)
+                ps.setVec3("uColorB", surface.parentPlanetColor * 0.45f)
+                ps.setVec3("uAtmoColor", Vec3(0.45f, 0.80f, 1.0f))
+                ps.setFloat("uSeed", surface.planetSeed + 17f)
+                ps.setInt("uPlanetType", 1)
+                ps.setFloat("uTime", engine.totalTime)
+                ps.setInt("uTidallyLocked", 0)
+                ps.setInt("uPolarAurora", 1)
+                sphereMesh?.draw()
+            }
+            if (surface.parentHasRings) {
+                fxShader?.let { fx ->
+                    fx.use()
+                    GLES30.glEnable(GLES30.GL_BLEND)
+                    GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                    fx.setMat4("uViewProj", viewProjNearMat)
+                    fx.setFloat("uTime", engine.totalTime)
+                    fx.setInt("uFxMode", 2)
+                    fx.setInt("uRingGap", 1)
+                    Mat4.composeTRS(Vec3(-6500f, 5200f, -9500f), Quat.fromAxisAngle(Vec3(0.4f, 0f, 0.8f).normalized(), 0.55f), Vec3(4800f, 1f, 4800f), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setVec4("uFxColor", 0.88f, 0.82f, 0.70f, 0.55f)
+                    ringMesh?.draw()
+                    GLES30.glDisable(GLES30.GL_BLEND)
+                }
+            }
+        }
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glDepthMask(true)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+
+        // PASS 2: Procedural Terrain + Starport + POIs + Player Ship / Rover / EVA
+        litShader?.let { s ->
+            s.use()
+            s.setMat4("uViewProj", viewProjNearMat)
+            s.setVec3("uSunDir", sunDirSurf)
+            s.setVec3("uSunColor", sys.sunLightColor)
+            s.setVec3("uAmbientColor", atmoColor * 0.42f + Vec3(0.18f, 0.20f, 0.24f))
+            s.setFloat("uFlash", 0f)
+            s.setFloat("uEmissive", 0f)
+            s.setVec3("uTintColor", Vec3.ONE)
+
+            // 1. Dynamic Heightmap Terrain
+            Mat4.composeTRS(-smoothSurfaceCamPos, Quat.IDENTITY, Vec3.ONE, modelMat)
+            s.setMat4("uModel", modelMat)
+            s.setInt("uHasTexture", 0)
+            s.setVec4("uBaseColorFactor", 1f, 1f, 1f, 1f)
+            s.setVec3("uEmissiveColor", 0f, 0f, 0f)
+            s.setFloat("uSpecular", 0.14f)
+            GLES30.glVertexAttrib2f(3, 0f, 0f)
+            terrainMesh?.draw()
+
+            // 2. Ocean / Lava Lake Plane (y = 0) (#114, #115)
+            if (surface.hasOceanOrLava) {
+                Mat4.composeTRS(Vec3(actPos.x - smoothSurfaceCamPos.x, -smoothSurfaceCamPos.y, actPos.z - smoothSurfaceCamPos.z), Quat.IDENTITY, Vec3(2800f, 0.4f, 2800f), modelMat)
+                s.setMat4("uModel", modelMat)
+                if (surface.isLavaWorld) {
+                    s.setVec3("uTintColor", Vec3(1.0f, 0.34f, 0.08f))
+                    s.setVec3("uEmissiveColor", 0.85f, 0.22f, 0.04f)
+                } else {
+                    s.setVec3("uTintColor", Vec3(0.08f, 0.44f, 0.72f))
+                    s.setVec3("uEmissiveColor", 0.02f, 0.12f, 0.24f)
+                }
+                unitBoxMesh?.draw()
+                s.setVec3("uTintColor", Vec3.ONE)
+                s.setVec3("uEmissiveColor", 0f, 0f, 0f)
+            }
+
+            // 3. Starport Landing Pad, Dome, Rotating Wind Turbine & Civilian Rockets (#107, #108, #146, #148)
+            val padY = PlanetaryTerrain.sampleHeight(surface.planetSeed, surface.planetType, 0f, 0f)
+            Mat4.composeTRS(Vec3(0f, padY, 0f) - smoothSurfaceCamPos, Quat.IDENTITY, Vec3.ONE, modelMat)
+            s.setMat4("uModel", modelMat)
+            s.setFloat("uSpecular", 0.55f)
+            landingPadMesh?.draw()
+
+            stationModels[1]?.let { dome ->
+                Mat4.composeTRS(Vec3(-70f, padY + 4f, -72f) - smoothSurfaceCamPos, Quat.IDENTITY, Vec3(8f, 8f, 8f), modelMat)
+                s.setMat4("uModel", modelMat)
+                dome.draw(s, 0.6f)
+            }
+
+            // Wind Turbine Tower (#146)
+            val windPos = Vec3(74f, padY + 18f, 44f) - smoothSurfaceCamPos
+            Mat4.composeTRS(windPos - Vec3(0f, 9f, 0f), Quat.IDENTITY, Vec3(1.2f, 18f, 1.2f), modelMat)
+            s.setMat4("uModel", modelMat)
+            s.setVec3("uTintColor", Vec3(0.88f, 0.92f, 0.96f))
+            unitBoxMesh?.draw()
+            Mat4.composeTRS(windPos + Vec3(0f, 9f, 1.5f), Quat.fromAxisAngle(Vec3.FORWARD, engine.totalTime * 2.4f), Vec3(15f, 1.1f, 0.5f), modelMat)
+            s.setMat4("uModel", modelMat)
+            unitBoxMesh?.draw()
+            s.setVec3("uTintColor", Vec3.ONE)
+
+            for (rocket in surface.rockets) {
+                Mat4.composeTRS(rocket.pos - smoothSurfaceCamPos, Quat.IDENTITY, Vec3(2.2f, 11f, 2.2f), modelMat)
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", Vec3(0.95f, 0.95f, 0.98f))
+                s.setVec3("uEmissiveColor", 0.9f, 0.45f, 0.1f)
+                unitBoxMesh?.draw()
+            }
+            s.setVec3("uEmissiveColor", 0f, 0f, 0f)
+            s.setVec3("uTintColor", Vec3.ONE)
+
+            // 4. Surface POIs (Crystals, Exobiology, Alien Ruins, Pirate AA Outposts, Player Beacons/Outposts)
+            for (poi in surface.pois) {
+                if (poi.type == SurfacePoiType.STARPORT_PAD || poi.type == SurfacePoiType.CANYON_RING) continue
+                val relPos = poi.pos - smoothSurfaceCamPos
+                if (relPos.lengthSq() > 2600f * 2600f) continue
+                when (poi.type) {
+                    SurfacePoiType.PIRATE_OUTPOST -> {
+                        if (!poi.completed) {
+                            Mat4.composeTRS(relPos + Vec3(0f, 6f, 0f), Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 0.5f), Vec3(5.2f, 5.2f, 5.2f), modelMat)
+                            s.setMat4("uModel", modelMat)
+                            s.setVec3("uTintColor", Vec3(1.0f, 0.45f, 0.40f))
+                            drawLitObject(s, stationModels[0], stationMesh, 0.6f)
+                        }
+                    }
+                    SurfacePoiType.ESCAPE_POD -> {
+                        Mat4.composeTRS(relPos + Vec3(0f, 2.5f, 0f), Quat.fromAxisAngle(Vec3.FORWARD, 0.35f), Vec3(4.5f, 4.5f, 4.5f), modelMat)
+                        s.setMat4("uModel", modelMat)
+                        drawLitObject(s, wreckModels[0], wreckMesh, 0.5f)
+                    }
+                    SurfacePoiType.ALIEN_RUIN -> {
+                        Mat4.composeTRS(relPos + Vec3(0f, 14f, 0f), Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 0.35f), Vec3(4.2f, 26f, 4.2f), modelMat)
+                        s.setMat4("uModel", modelMat)
+                        s.setVec3("uTintColor", Vec3(0.55f, 0.35f, 0.95f))
+                        s.setVec3("uEmissiveColor", if (poi.completed) 0.1f else 0.55f, 0.25f, 0.90f)
+                        octaMesh?.draw()
+                    }
+                    SurfacePoiType.PLAYER_BEACON, SurfacePoiType.PLAYER_OUTPOST -> {
+                        val h = if (poi.type == SurfacePoiType.PLAYER_OUTPOST) 14f else 9f
+                        val w = if (poi.type == SurfacePoiType.PLAYER_OUTPOST) 10f else 2.2f
+                        Mat4.composeTRS(relPos + Vec3(0f, h * 0.5f, 0f), Quat.IDENTITY, Vec3(w, h, w), modelMat)
+                        s.setMat4("uModel", modelMat)
+                        s.setVec3("uTintColor", Vec3(0.25f, 0.92f, 0.85f))
+                        s.setVec3("uEmissiveColor", 0.15f, 0.55f, 0.65f)
+                        unitBoxMesh?.draw()
+                    }
+                    else -> {
+                        if (!poi.completed) {
+                            val col = when (poi.type) {
+                                SurfacePoiType.EXOBIOLOGY -> Vec3(0.25f, 0.98f, 0.55f)
+                                SurfacePoiType.ICE_DEPOSIT -> Vec3(0.55f, 0.90f, 1.0f)
+                                SurfacePoiType.GEYSER -> Vec3(0.95f, 0.65f, 0.25f)
+                                else -> Vec3(0.95f, 0.78f, 0.20f)
+                            }
+                            Mat4.composeTRS(relPos + Vec3(0f, 4.5f, 0f), Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 0.8f), Vec3(3.2f, 7.5f, 3.2f), modelMat)
+                            s.setMat4("uModel", modelMat)
+                            s.setVec3("uTintColor", col)
+                            s.setVec3("uEmissiveColor", col.x * 0.45f, col.y * 0.45f, col.z * 0.45f)
+                            octaMesh?.draw()
+                        }
+                    }
+                }
+                s.setVec3("uTintColor", Vec3.ONE)
+                s.setVec3("uEmissiveColor", 0f, 0f, 0f)
+            }
+
+            // 5. Tire Tracks & Footprints (#137)
+            for (tr in surface.tracks) {
+                val sz = if (tr.isFootprint) 0.55f else 1.4f
+                Mat4.composeTRS(tr.pos - smoothSurfaceCamPos, Quat.IDENTITY, Vec3(sz, 0.15f, sz), modelMat)
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", Vec3(0.18f, 0.16f, 0.14f))
+                unitBoxMesh?.draw()
+            }
+            s.setVec3("uTintColor", Vec3.ONE)
+
+            // 6. Player Ship (always visible on surface!)
+            if (engine.cameraMode != CameraMode.COCKPIT || (player.flightDomain != FlightDomain.ATMOSPHERIC_FLIGHT && player.flightDomain != FlightDomain.LANDED_IN_SHIP)) {
+                val shipRel = player.surfaceShipPos - smoothSurfaceCamPos
+                Mat4.composeTRS(shipRel, player.surfaceShipOrient, Vec3(2.6f, 2.6f, 2.6f), modelMat)
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", player.hullType.accentColor)
+                val (mShip, fShip) = selectPlayerModel(player.hullType)
+                drawLitObject(s, mShip, fShip, 0.8f)
+            }
+
+            // 7. Surface Rover (#110)
+            if (player.roverDeployed) {
+                Mat4.composeTRS(player.roverPos - smoothSurfaceCamPos, player.roverOrient, Vec3(1.6f, 1.6f, 1.6f), modelMat)
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", Vec3.ONE)
+                roverMesh?.draw()
+            }
+
+            // 8. EVA Astronaut (#135)
+            if (player.flightDomain == FlightDomain.EVA_FOOT) {
+                Mat4.composeTRS(player.evaPos - smoothSurfaceCamPos, player.evaOrient, Vec3(1.4f, 1.4f, 1.4f), modelMat)
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", Vec3.ONE)
+                evaMesh?.draw()
+            }
+        }
+
+        // PASS 3: Canyon Race Rings, Reentry Plasma, Geyser Plumes & Weather Particles
+        fxShader?.let { fx ->
+            fx.use()
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+            GLES30.glDepthMask(false)
+            GLES30.glDisable(GLES30.GL_CULL_FACE)
+            fx.setMat4("uViewProj", viewProjNearMat)
+            fx.setFloat("uTime", engine.totalTime)
+            fx.setInt("uRingGap", 0)
+            fx.setInt("uFxMode", 2)
+
+            for (poi in surface.pois) {
+                if (poi.type == SurfacePoiType.CANYON_RING) {
+                    val activeGate = poi.ringOrder == player.canyonRingsCleared
+                    Mat4.composeTRS(poi.pos - smoothSurfaceCamPos, Quat.fromAxisAngle(Vec3.RIGHT, 1.57f), Vec3(52f, 1f, 52f), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 2)
+                    if (poi.completed) {
+                        fx.setVec4("uFxColor", 0.25f, 0.95f, 0.55f, 0.25f)
+                    } else if (activeGate) {
+                        fx.setVec4("uFxColor", 0.20f, 0.90f, 1.0f, 0.82f)
+                    } else {
+                        fx.setVec4("uFxColor", 0.95f, 0.65f, 0.20f, 0.35f)
+                    }
+                    ringMesh?.draw()
+                } else if (poi.type == SurfacePoiType.GEYSER && surface.geyserBlastTimer < 2.2f) {
+                    val hPlume = 65f * sin(surface.geyserBlastTimer * 1.4f).coerceAtLeast(0.1f)
+                    Mat4.composeTRS((poi.pos + Vec3(0f, hPlume * 0.5f, 0f)) - smoothSurfaceCamPos, Quat.IDENTITY, Vec3(6f, hPlume, 6f), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 0)
+                    fx.setVec4("uFxColor", 0.55f, 0.92f, 1.0f, 0.65f)
+                    unitBoxMesh?.draw()
+                }
+            }
+
+            // Reentry Heat Plasma Shield (#102)
+            if (player.reentryHeat > 15f && player.flightDomain == FlightDomain.ATMOSPHERIC_FLIGHT) {
+                val pAlpha = ((player.reentryHeat - 15f) / 85f).coerceIn(0.1f, 0.75f)
+                Mat4.composeTRS((player.surfaceShipPos + player.surfaceShipOrient.forward() * 6f) - smoothSurfaceCamPos, player.surfaceShipOrient, Vec3(14f, 14f, 16f), modelMat)
+                fx.setMat4("uModel", modelMat)
+                fx.setInt("uFxMode", 1)
+                fx.setVec4("uFxColor", 1.0f, 0.44f, 0.10f, pAlpha)
+                sphereMesh?.draw()
+            }
+
+            // Surface Weather & Thruster Particles
+            fx.setInt("uFxMode", 0)
+            for (p in engine.particles.particles) {
+                if (!p.active) continue
+                val alpha = (p.life / p.maxLife).coerceIn(0f, 1f)
+                Mat4.composeTRS(p.pos - smoothSurfaceCamPos, Quat.IDENTITY, Vec3(p.size * 1.2f, p.size * 1.2f, p.size * 1.2f), modelMat)
+                fx.setMat4("uModel", modelMat)
+                fx.setVec4("uFxColor", p.r, p.g, p.b, alpha * 0.78f)
                 unitBoxMesh?.draw()
             }
 

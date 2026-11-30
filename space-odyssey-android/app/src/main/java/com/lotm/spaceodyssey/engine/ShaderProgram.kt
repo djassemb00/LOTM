@@ -118,6 +118,9 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
             uniform float uTime;
             uniform float uWarpFactor;
             uniform float uRelativisticBeta;
+            uniform float uSurfaceSkyMix;
+            uniform float uDustStormMix;
+            uniform vec3 uSurfaceAtmoColor;
             uniform vec3 uNebulaA;
             uniform vec3 uNebulaB;
             uniform vec3 uSunDir;
@@ -240,7 +243,21 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                 float fwdAlign = abs(dot(rawDir, fwd));
                 float tunnelRing = smoothstep(0.92, 0.30, fwdAlign);
                 bg += mix(uNebulaB, vec3(0.35, 0.92, 1.0), 0.55) * (uWarpFactor * (0.14 + tunnelRing * 0.25));
-                fragColor = vec4(bg + starCol, 1.0);
+
+                vec3 finalSpace = bg + starCol;
+                if (uSurfaceSkyMix > 0.005) {
+                    // Curved Horizon Atmosphere & Day-to-Space Sky Blend (#138, #125)
+                    float horiz = exp(-abs(rawDir.y) * 5.2);
+                    float upGlow = smoothstep(-0.15, 0.75, rawDir.y);
+                    float sunGlow = pow(max(dot(rawDir, normalize(uSunDir)), 0.0), 12.0);
+                    vec3 zenithCol = uSurfaceAtmoColor * mix(0.35, 0.95, sunAlign);
+                    vec3 horizonCol = mix(uSurfaceAtmoColor, vec3(0.96, 0.84, 0.68), 0.35) * (0.55 + 0.45 * horiz);
+                    vec3 skyGrad = mix(horizonCol, zenithCol, upGlow) + vec3(1.0, 0.92, 0.76) * sunGlow * 0.45;
+                    vec3 dustHaze = mix(skyGrad, vec3(0.74, 0.46, 0.26), clamp(uDustStormMix, 0.0, 0.85));
+                    float starMask = clamp(1.0 - uSurfaceSkyMix * (0.65 + 0.35 * horiz), 0.05, 1.0);
+                    finalSpace = mix(finalSpace * starMask, dustHaze, clamp(uSurfaceSkyMix, 0.0, 0.96));
+                }
+                fragColor = vec4(finalSpace, 1.0);
             }
         """.trimIndent()
 
