@@ -1,0 +1,687 @@
+package com.lotm.spaceodyssey.ui
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.view.MotionEvent
+import android.view.View
+import com.lotm.spaceodyssey.game.GameEngine
+import com.lotm.spaceodyssey.game.HudSnapshot
+import com.lotm.spaceodyssey.game.Localization
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.min
+import kotlin.math.sin
+
+interface HudCallbacks {
+    fun onDockClicked()
+    fun onMapClicked()
+    fun onMissionsClicked()
+    fun onMenuClicked()
+}
+
+class GameHudView(
+    context: Context,
+    private val engine: GameEngine,
+    private val callbacks: HudCallbacks
+) : View(context) {
+
+    private val density = resources.displayMetrics.density
+
+    private val bgPanelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(175, 8, 16, 36)
+        style = Paint.Style.FILL
+    }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(200, 34, 211, 238)
+        style = Paint.Style.STROKE
+        strokeWidth = 1.6f * density
+    }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 12.5f * density
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    private val subTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(148, 163, 184)
+        textSize = 10.5f * density
+    }
+    private val barBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(180, 15, 23, 42)
+        style = Paint.Style.FILL
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+    }
+    private val dashedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(110, 56, 189, 248)
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * density
+        pathEffect = DashPathEffect(floatArrayOf(6f * density, 5f * density), 0f)
+    }
+
+    // Layout rects updated in onSizeChanged
+    private var w = 1280f
+    private var h = 720f
+
+    private var stickCenterX = 0f
+    private var stickCenterY = 0f
+    private var stickRadius = 0f
+    private var stickKnobX = 0f
+    private var stickKnobY = 0f
+    private var stickPointerId = -1
+
+    private val throttleRect = RectF()
+    private var throttlePointerId = -1
+
+    private var lookPointerId = -1
+    private var lastLookX = 0f
+    private var lastLookY = 0f
+
+    // Action buttons (Right thumb)
+    private val btnLaser = RectF()
+    private val btnMissile = RectF()
+    private val btnMine = RectF()
+    private val btnBoost = RectF()
+    private val btnLock = RectF()
+
+    // Top-right mini buttons
+    private val btnCam = RectF()
+    private val btnMap = RectF()
+    private val btnQuests = RectF()
+    private val btnMenu = RectF()
+
+    // Context action button (Bottom center)
+    private val btnContext = RectF()
+    private var contextMode = ContextMode.NONE
+
+    private val pointerButtons = HashMap<Int, String>()
+    private var lastSnapshot: HudSnapshot? = null
+
+    private enum class ContextMode {
+        NONE, DOCK, WARP, ORBITAL
+    }
+
+    init {
+        isFocusable = true
+        isClickable = true
+        post(frameInvalidateRunnable)
+    }
+
+    private val frameInvalidateRunnable = object : Runnable {
+        override fun run() {
+            invalidate()
+            postDelayed(this, 16L)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        removeCallbacks(frameInvalidateRunnable)
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) {
+            pointerButtons.clear()
+            stickPointerId = -1
+            throttlePointerId = -1
+            lookPointerId = -1
+            stickKnobX = stickCenterX
+            stickKnobY = stickCenterY
+            engine.clearHeldInputs()
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        this.w = w.toFloat().coerceAtLeast(100f)
+        this.h = h.toFloat().coerceAtLeast(100f)
+
+        val d = density
+        stickRadius = min(this.w, this.h) * 0.125f
+        stickCenterX = 36f * d + stickRadius + 44f * d
+        stickCenterY = this.h - 28f * d - stickRadius
+        stickKnobX = stickCenterX
+        stickKnobY = stickCenterY
+
+        throttleRect.set(
+            14f * d,
+            this.h * 0.36f,
+            46f * d,
+            this.h - 28f * d
+        )
+
+        val btnSize = 62f * d
+        val bigSize = 76f * d
+        val rightEdge = this.w - 18f * d
+        val bottomEdge = this.h - 18f * d
+
+        btnLaser.set(rightEdge - bigSize, bottomEdge - bigSize, rightEdge, bottomEdge)
+        btnMine.set(rightEdge - bigSize - 14f * d - btnSize, bottomEdge - btnSize, rightEdge - bigSize - 14f * d, bottomEdge)
+        btnMissile.set(rightEdge - btnSize, bottomEdge - bigSize - 14f * d - btnSize, rightEdge, bottomEdge - bigSize - 14f * d)
+        btnBoost.set(rightEdge - bigSize - 14f * d - btnSize, bottomEdge - btnSize - 14f * d - btnSize, rightEdge - bigSize - 14f * d, bottomEdge - btnSize - 14f * d)
+        btnLock.set(btnMine.left - 14f * d - 52f * d, bottomEdge - 52f * d, btnMine.left - 14f * d, bottomEdge)
+
+        // Top right utility buttons
+        val topBtnW = 54f * d
+        val topBtnH = 32f * d
+        val topY = 12f * d
+        btnMenu.set(this.w - 14f * d - topBtnW, topY, this.w - 14f * d, topY + topBtnH)
+        btnQuests.set(btnMenu.left - 8f * d - topBtnW, topY, btnMenu.left - 8f * d, topY + topBtnH)
+        btnMap.set(btnQuests.left - 8f * d - topBtnW, topY, btnQuests.left - 8f * d, topY + topBtnH)
+        btnCam.set(btnMap.left - 8f * d - topBtnW, topY, btnMap.left - 8f * d, topY + topBtnH)
+
+        btnContext.set(
+            this.w * 0.5f - 115f * d,
+            this.h - 68f * d,
+            this.w * 0.5f + 115f * d,
+            this.h - 22f * d
+        )
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val snap = engine.createHudSnapshot()
+        lastSnapshot = snap
+
+        draw3DMarkers(canvas, snap)
+        drawCrosshair(canvas, snap)
+        drawTopLeftInfo(canvas, snap)
+        drawTopRightStats(canvas, snap)
+        draw3DRadar(canvas, snap)
+        drawTopButtons(canvas, snap)
+        drawStatusBanner(canvas, snap)
+        drawContextButton(canvas, snap)
+        drawLeftControls(canvas, snap)
+        drawRightActionButtons(canvas, snap)
+        drawWarpEffectOverlay(canvas, snap)
+    }
+
+    private fun draw3DMarkers(canvas: Canvas, snap: HudSnapshot) {
+        val d = density
+        val margin = 28f * d
+        for (m in snap.markers) {
+            val proj = m.projection
+            if (proj.onScreen) {
+                val r = if (m.isLocked) 19f * d else 12f * d
+                strokePaint.color = m.color
+                strokePaint.strokeWidth = if (m.isLocked) 2.5f * d else 1.5f * d
+                // Corner bracket box
+                val x = proj.x
+                val y = proj.y
+                val len = r * 0.55f
+                canvas.drawLine(x - r, y - r, x - r + len, y - r, strokePaint)
+                canvas.drawLine(x - r, y - r, x - r, y - r + len, strokePaint)
+                canvas.drawLine(x + r, y - r, x + r - len, y - r, strokePaint)
+                canvas.drawLine(x + r, y - r, x + r, y - r + len, strokePaint)
+                canvas.drawLine(x - r, y + r, x - r + len, y + r, strokePaint)
+                canvas.drawLine(x - r, y + r, x - r, y + r - len, strokePaint)
+                canvas.drawLine(x + r, y + r, x + r - len, y + r, strokePaint)
+                canvas.drawLine(x + r, y + r, x + r, y + r - len, strokePaint)
+
+                // Label & distance
+                subTextPaint.color = m.color
+                subTextPaint.textAlign = Paint.Align.CENTER
+                val distStr = if (m.distanceMeters >= 1000) {
+                    String.format("%.1f km", m.distanceMeters / 1000f)
+                } else {
+                    "${m.distanceMeters} m"
+                }
+                canvas.drawText("${m.label} · $distStr", x, y - r - 6f * d, subTextPaint)
+
+                // Enemy HP bar
+                if (m.hpFraction >= 0f) {
+                    val bw = 34f * d
+                    val bh = 4f * d
+                    canvas.drawRect(x - bw * 0.5f, y + r + 4f * d, x + bw * 0.5f, y + r + 4f * d + bh, barBgPaint)
+                    fillPaint.color = m.color
+                    canvas.drawRect(
+                        x - bw * 0.5f,
+                        y + r + 4f * d,
+                        x - bw * 0.5f + bw * m.hpFraction,
+                        y + r + 4f * d + bh,
+                        fillPaint
+                    )
+                }
+            } else if (m.isLocked || m.color == Color.rgb(34, 197, 94) || m.color == Color.rgb(192, 132, 252)) {
+                // Edge direction arrow for important off-screen targets
+                val dx = proj.x - w * 0.5f
+                val dy = proj.y - h * 0.5f
+                val ang = atan2(dy, dx)
+                val edgeX = (w * 0.5f + cos(ang) * (w * 0.45f)).coerceIn(margin, w - margin)
+                val edgeY = (h * 0.5f + sin(ang) * (h * 0.42f)).coerceIn(margin + 40f * d, h - margin)
+
+                fillPaint.color = m.color
+                canvas.save()
+                canvas.translate(edgeX, edgeY)
+                canvas.rotate(Math.toDegrees(ang.toDouble()).toFloat())
+                val arrow = Path().apply {
+                    moveTo(9f * d, 0f)
+                    lineTo(-6f * d, -5f * d)
+                    lineTo(-6f * d, 5f * d)
+                    close()
+                }
+                canvas.drawPath(arrow, fillPaint)
+                canvas.restore()
+            }
+        }
+        subTextPaint.textAlign = Paint.Align.LEFT
+    }
+
+    private fun drawCrosshair(canvas: Canvas, snap: HudSnapshot) {
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val d = density
+        strokePaint.color = Color.argb(175, 56, 189, 248)
+        strokePaint.strokeWidth = 1.6f * d
+        canvas.drawCircle(cx, cy, 14f * d, strokePaint)
+        canvas.drawLine(cx - 24f * d, cy, cx - 10f * d, cy, strokePaint)
+        canvas.drawLine(cx + 10f * d, cy, cx + 24f * d, cy, strokePaint)
+        canvas.drawLine(cx, cy - 24f * d, cx, cy - 10f * d, strokePaint)
+        canvas.drawLine(cx, cy + 10f * d, cx, cy + 24f * d, strokePaint)
+
+        if (snap.miningActive) {
+            strokePaint.color = Color.rgb(34, 211, 238)
+            strokePaint.strokeWidth = 3f * d
+            val arcRect = RectF(cx - 24f * d, cy - 24f * d, cx + 24f * d, cy + 24f * d)
+            canvas.drawArc(arcRect, -90f, snap.miningProgress * 360f, false, strokePaint)
+        }
+    }
+
+    private fun drawTopLeftInfo(canvas: Canvas, snap: HudSnapshot) {
+        val d = density
+        val box = RectF(12f * d, 12f * d, 248f * d, 92f * d)
+        canvas.drawRoundRect(box, 10f * d, 10f * d, bgPanelPaint)
+        borderPaint.color = Color.argb(180, 56, 189, 248)
+        canvas.drawRoundRect(box, 10f * d, 10f * d, borderPaint)
+
+        textPaint.color = Color.rgb(56, 189, 248)
+        textPaint.textSize = 13f * d
+        textPaint.textAlign = Paint.Align.LEFT
+        val stars = "★".repeat(snap.dangerLevel.coerceIn(1, 5))
+        canvas.drawText("${snap.systemName}  $stars", 22f * d, 32f * d, textPaint)
+
+        textPaint.color = Color.rgb(250, 204, 21)
+        textPaint.textSize = 12f * d
+        canvas.drawText("${Localization.creditsLabel(snap.language)}: ${snap.credits} CR", 22f * d, 50f * d, textPaint)
+
+        subTextPaint.color = Color.rgb(203, 213, 225)
+        subTextPaint.textAlign = Paint.Align.LEFT
+        canvas.drawText(
+            "${Localization.levelLabel(snap.language)} ${snap.level}  |  ${Localization.cargoLabel(snap.language)}: ${snap.cargoUsed}/${snap.cargoMax}",
+            22f * d,
+            68f * d,
+            subTextPaint
+        )
+
+        if (snap.activeMissionText != null) {
+            subTextPaint.color = Color.rgb(167, 243, 208)
+            canvas.drawText("◈ ${snap.activeMissionText}", 22f * d, 84f * d, subTextPaint)
+        }
+    }
+
+    private fun drawTopRightStats(canvas: Canvas, snap: HudSnapshot) {
+        val d = density
+        val boxRight = w - 14f * d
+        val boxLeft = boxRight - 224f * d
+        val boxTop = 50f * d
+        val boxBottom = 134f * d
+        val box = RectF(boxLeft, boxTop, boxRight, boxBottom)
+        canvas.drawRoundRect(box, 10f * d, 10f * d, bgPanelPaint)
+        canvas.drawRoundRect(box, 10f * d, 10f * d, borderPaint)
+
+        fun drawStatBar(y: Float, label: String, cur: Float, max: Float, color: Int) {
+            val barL = boxLeft + 74f * d
+            val barR = boxRight - 12f * d
+            subTextPaint.color = Color.rgb(226, 232, 240)
+            subTextPaint.textAlign = Paint.Align.LEFT
+            canvas.drawText(label, boxLeft + 10f * d, y + 9f * d, subTextPaint)
+            canvas.drawRoundRect(RectF(barL, y, barR, y + 10f * d), 4f * d, 4f * d, barBgPaint)
+            fillPaint.color = color
+            val frac = (cur / max.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            canvas.drawRoundRect(RectF(barL, y, barL + (barR - barL) * frac, y + 10f * d), 4f * d, 4f * d, fillPaint)
+        }
+
+        drawStatBar(boxTop + 10f * d, Localization.shieldLabel(snap.language), snap.shield, snap.maxShield, Color.rgb(34, 211, 238))
+        drawStatBar(boxTop + 28f * d, Localization.hullLabel(snap.language), snap.hull, snap.maxHull, Color.rgb(34, 197, 94))
+        drawStatBar(boxTop + 46f * d, Localization.fuelLabel(snap.language), snap.fuel, snap.maxFuel, Color.rgb(245, 158, 11))
+
+        textPaint.color = if (snap.boosting) Color.rgb(251, 146, 60) else Color.WHITE
+        textPaint.textSize = 11.5f * d
+        textPaint.textAlign = Paint.Align.LEFT
+        canvas.drawText(
+            "${Localization.speedLabel(snap.language)}: ${snap.speed.toInt()} m/s  |  🚀 ${snap.missiles}/${snap.maxMissiles}",
+            boxLeft + 10f * d,
+            boxTop + 74f * d,
+            textPaint
+        )
+    }
+
+    private fun draw3DRadar(canvas: Canvas, snap: HudSnapshot) {
+        val d = density
+        val cx = w * 0.5f
+        val cy = 54f * d
+        val rx = 56f * d
+        val ry = 32f * d
+
+        fillPaint.color = Color.argb(165, 6, 15, 34)
+        canvas.drawOval(RectF(cx - rx, cy - ry, cx + rx, cy + ry), fillPaint)
+        borderPaint.color = Color.argb(190, 34, 211, 238)
+        canvas.drawOval(RectF(cx - rx, cy - ry, cx + rx, cy + ry), borderPaint)
+        canvas.drawOval(RectF(cx - rx * 0.5f, cy - ry * 0.5f, cx + rx * 0.5f, cy + ry * 0.5f), dashedPaint)
+        canvas.drawLine(cx - rx, cy, cx + rx, cy, dashedPaint)
+        canvas.drawLine(cx, cy - ry, cx, cy + ry, dashedPaint)
+
+        // Blips (dz negative is in front -> up on radar)
+        for (b in snap.radarBlips) {
+            val bx = cx + b.dx * rx * 0.92f
+            val baseBy = cy + b.dz * ry * 0.92f
+            val elevY = baseBy - b.dy * 16f * d
+            strokePaint.color = Color.argb(130, Color.red(b.color), Color.green(b.color), Color.blue(b.color))
+            strokePaint.strokeWidth = 1f * d
+            canvas.drawLine(bx, baseBy, bx, elevY, strokePaint)
+            fillPaint.color = b.color
+            canvas.drawCircle(bx, elevY, b.size * 0.65f * d, fillPaint)
+        }
+
+        // Player center dot
+        fillPaint.color = Color.WHITE
+        canvas.drawCircle(cx, cy, 2.8f * d, fillPaint)
+    }
+
+    private fun drawTopButtons(canvas: Canvas, snap: HudSnapshot) {
+        val d = density
+        fun drawMiniBtn(rect: RectF, label: String, active: Boolean = false) {
+            fillPaint.color = if (active) Color.argb(210, 14, 116, 144) else Color.argb(180, 15, 23, 42)
+            canvas.drawRoundRect(rect, 7f * d, 7f * d, fillPaint)
+            canvas.drawRoundRect(rect, 7f * d, 7f * d, borderPaint)
+            textPaint.color = Color.WHITE
+            textPaint.textSize = 10.5f * d
+            textPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText(label, rect.centerX(), rect.centerY() + 4f * d, textPaint)
+        }
+
+        drawMiniBtn(btnCam, Localization.btnCamera(snap.language))
+        drawMiniBtn(btnMap, Localization.btnMap(snap.language))
+        drawMiniBtn(btnQuests, Localization.btnMissions(snap.language))
+        drawMiniBtn(btnMenu, Localization.btnPause(snap.language))
+        textPaint.textAlign = Paint.Align.LEFT
+    }
+
+    private fun drawStatusBanner(canvas: Canvas, snap: HudSnapshot) {
+        val d = density
+        val msg = snap.statusBanner ?: if (snap.nearOrbitalPlanetName != null) {
+            Localization.orbitalZoneMsg(snap.language, snap.nearOrbitalPlanetName)
+        } else null
+        if (msg == null) return
+
+        textPaint.textSize = 13f * d
+        val tw = textPaint.measureText(msg) + 34f * d
+        val rect = RectF(w * 0.5f - tw * 0.5f, 96f * d, w * 0.5f + tw * 0.5f, 126f * d)
+        fillPaint.color = Color.argb(200, 15, 23, 42)
+        canvas.drawRoundRect(rect, 8f * d, 8f * d, fillPaint)
+        borderPaint.color = Color.rgb(250, 204, 21)
+        canvas.drawRoundRect(rect, 8f * d, 8f * d, borderPaint)
+        borderPaint.color = Color.argb(200, 34, 211, 238)
+        textPaint.color = Color.rgb(254, 240, 138)
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText(msg, w * 0.5f, 116f * d, textPaint)
+        textPaint.textAlign = Paint.Align.LEFT
+    }
+
+    private fun drawContextButton(canvas: Canvas, snap: HudSnapshot) {
+        val label: String?
+        val color: Int
+        when {
+            snap.nearStationName != null -> {
+                contextMode = ContextMode.DOCK
+                label = "${Localization.btnDock(snap.language)}: ${snap.nearStationName}"
+                color = Color.rgb(34, 197, 94)
+            }
+            snap.nearWarpGateName != null -> {
+                contextMode = ContextMode.WARP
+                label = "${Localization.btnWarp(snap.language)}: ${snap.nearWarpGateName}"
+                color = Color.rgb(168, 85, 247)
+            }
+            snap.nearOrbitalCanHarvest && snap.nearOrbitalPlanetName != null -> {
+                contextMode = ContextMode.ORBITAL
+                label = "${Localization.btnOrbitalHarvest(snap.language)} (${snap.nearOrbitalPlanetName})"
+                color = Color.rgb(56, 189, 248)
+            }
+            else -> {
+                contextMode = ContextMode.NONE
+                return
+            }
+        }
+
+        val d = density
+        fillPaint.color = Color.argb(220, Color.red(color) / 4, Color.green(color) / 4, Color.blue(color) / 4)
+        canvas.drawRoundRect(btnContext, 12f * d, 12f * d, fillPaint)
+        strokePaint.color = color
+        strokePaint.strokeWidth = 2.2f * d
+        canvas.drawRoundRect(btnContext, 12f * d, 12f * d, strokePaint)
+        textPaint.color = Color.WHITE
+        textPaint.textSize = 13f * d
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText(label, btnContext.centerX(), btnContext.centerY() + 5f * d, textPaint)
+        textPaint.textAlign = Paint.Align.LEFT
+    }
+
+    private fun drawLeftControls(canvas: Canvas, snap: HudSnapshot) {
+        val d = density
+        // Throttle slider
+        canvas.drawRoundRect(throttleRect, 8f * d, 8f * d, bgPanelPaint)
+        canvas.drawRoundRect(throttleRect, 8f * d, 8f * d, borderPaint)
+        val normThrottle = ((snap.throttle + 0.3f) / 1.3f).coerceIn(0f, 1f)
+        val fillTop = throttleRect.bottom - throttleRect.height() * normThrottle
+        fillPaint.color = if (snap.throttle >= 0f) Color.argb(210, 34, 211, 238) else Color.argb(210, 245, 158, 11)
+        canvas.drawRoundRect(
+            RectF(throttleRect.left + 3f * d, fillTop, throttleRect.right - 3f * d, throttleRect.bottom - 3f * d),
+            5f * d, 5f * d, fillPaint
+        )
+        subTextPaint.color = Color.WHITE
+        subTextPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("THR", throttleRect.centerX(), throttleRect.top - 6f * d, subTextPaint)
+
+        // Virtual Joystick
+        fillPaint.color = Color.argb(95, 15, 23, 42)
+        canvas.drawCircle(stickCenterX, stickCenterY, stickRadius, fillPaint)
+        strokePaint.color = Color.argb(175, 56, 189, 248)
+        strokePaint.strokeWidth = 2f * d
+        canvas.drawCircle(stickCenterX, stickCenterY, stickRadius, strokePaint)
+
+        fillPaint.color = Color.argb(200, 56, 189, 248)
+        canvas.drawCircle(stickKnobX, stickKnobY, stickRadius * 0.38f, fillPaint)
+        subTextPaint.textAlign = Paint.Align.LEFT
+    }
+
+    private fun drawRightActionButtons(canvas: Canvas, snap: HudSnapshot) {
+        val d = density
+        fun drawRoundBtn(rect: RectF, label: String, accent: Int, active: Boolean) {
+            fillPaint.color = if (active) {
+                Color.argb(210, Color.red(accent), Color.green(accent), Color.blue(accent))
+            } else {
+                Color.argb(155, 10, 20, 42)
+            }
+            canvas.drawCircle(rect.centerX(), rect.centerY(), rect.width() * 0.5f, fillPaint)
+            strokePaint.color = accent
+            strokePaint.strokeWidth = 2.2f * d
+            canvas.drawCircle(rect.centerX(), rect.centerY(), rect.width() * 0.5f, strokePaint)
+            textPaint.color = Color.WHITE
+            textPaint.textSize = 11f * d
+            textPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText(label, rect.centerX(), rect.centerY() + 4f * d, textPaint)
+        }
+
+        drawRoundBtn(btnLaser, Localization.btnFireLaser(snap.language), Color.rgb(34, 211, 238), engine.fireLaserHeld)
+        drawRoundBtn(btnMine, Localization.btnMineScan(snap.language), Color.rgb(52, 211, 153), engine.mineScanHeld)
+        drawRoundBtn(btnMissile, "${Localization.btnMissile(snap.language)} (${snap.missiles})", Color.rgb(249, 115, 22), false)
+        drawRoundBtn(btnBoost, Localization.btnBoost(snap.language), Color.rgb(250, 204, 21), engine.boostHeld)
+        drawRoundBtn(btnLock, Localization.btnLockTarget(snap.language), Color.rgb(248, 113, 113), false)
+        textPaint.textAlign = Paint.Align.LEFT
+    }
+
+    private fun drawWarpEffectOverlay(canvas: Canvas, snap: HudSnapshot) {
+        if (snap.warpTimer <= 0f) return
+        val intensity = ((1.4f - snap.warpTimer) / 1.4f).coerceIn(0f, 1f)
+        val alpha = (intensity * intensity * 165).toInt().coerceIn(0, 210)
+        canvas.drawColor(Color.argb(alpha, 165, 243, 252))
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        val idx = event.actionIndex
+        val pid = event.getPointerId(idx)
+
+        when (action) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                val x = event.getX(idx)
+                val y = event.getY(idx)
+                handlePointerDown(pid, x, y)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                for (i in 0 until event.pointerCount) {
+                    val mPid = event.getPointerId(i)
+                    handlePointerMove(mPid, event.getX(i), event.getY(i))
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
+                handlePointerUp(pid)
+            }
+        }
+        return true
+    }
+
+    private fun handlePointerDown(pid: Int, x: Float, y: Float) {
+        // 1. Check UI buttons
+        when {
+            btnCam.contains(x, y) -> { engine.toggleCameraMode(); return }
+            btnMap.contains(x, y) -> { callbacks.onMapClicked(); return }
+            btnQuests.contains(x, y) -> { callbacks.onMissionsClicked(); return }
+            btnMenu.contains(x, y) -> { callbacks.onMenuClicked(); return }
+            contextMode != ContextMode.NONE && btnContext.contains(x, y) -> {
+                when (contextMode) {
+                    ContextMode.DOCK -> callbacks.onDockClicked()
+                    ContextMode.WARP -> {
+                        val target = lastSnapshot?.nearWarpTargetIndex ?: -1
+                        if (target >= 0) engine.triggerWarpToSystem(target)
+                    }
+                    ContextMode.ORBITAL -> engine.harvestOrbitalAnomaly()
+                    ContextMode.NONE -> Unit
+                }
+                return
+            }
+            btnLaser.contains(x, y) -> {
+                pointerButtons[pid] = "laser"
+                engine.fireLaserHeld = true
+                return
+            }
+            btnMine.contains(x, y) -> {
+                pointerButtons[pid] = "mine"
+                engine.mineScanHeld = true
+                return
+            }
+            btnBoost.contains(x, y) -> {
+                pointerButtons[pid] = "boost"
+                engine.boostHeld = true
+                return
+            }
+            btnMissile.contains(x, y) -> {
+                engine.fireMissile()
+                return
+            }
+            btnLock.contains(x, y) -> {
+                engine.cycleLockTarget()
+                return
+            }
+        }
+
+        // 2. Throttle bar
+        val expandedThrottle = RectF(throttleRect.left - 18f, throttleRect.top - 16f, throttleRect.right + 18f, throttleRect.bottom + 16f)
+        if (expandedThrottle.contains(x, y) && throttlePointerId == -1) {
+            throttlePointerId = pid
+            updateThrottleFromY(y)
+            return
+        }
+
+        // 3. Left Joystick area
+        if (x < w * 0.44f && stickPointerId == -1) {
+            val dStick = hypot(x - stickCenterX, y - stickCenterY)
+            if (dStick <= stickRadius * 2.1f) {
+                stickPointerId = pid
+                updateStickFromXY(x, y)
+                return
+            }
+        }
+
+        // 4. Free touch-drag area for Pitch / Yaw steering
+        if (lookPointerId == -1) {
+            lookPointerId = pid
+            lastLookX = x
+            lastLookY = y
+        }
+    }
+
+    private fun handlePointerMove(pid: Int, x: Float, y: Float) {
+        when (pid) {
+            throttlePointerId -> updateThrottleFromY(y)
+            stickPointerId -> updateStickFromXY(x, y)
+            lookPointerId -> {
+                val dx = x - lastLookX
+                val dy = y - lastLookY
+                lastLookX = x
+                lastLookY = y
+                // Swipe right turns ship right (-yaw around +Y), swipe up pitches up (-dy)
+                val sens = 0.0038f
+                engine.addLookDelta(-dx * sens, -dy * sens)
+            }
+        }
+    }
+
+    private fun handlePointerUp(pid: Int) {
+        when (val btn = pointerButtons.remove(pid)) {
+            "laser" -> engine.fireLaserHeld = false
+            "mine" -> engine.mineScanHeld = false
+            "boost" -> engine.boostHeld = false
+            else -> Unit
+        }
+        if (pid == throttlePointerId) throttlePointerId = -1
+        if (pid == stickPointerId) {
+            stickPointerId = -1
+            stickKnobX = stickCenterX
+            stickKnobY = stickCenterY
+            engine.stickX = 0f
+            engine.stickY = 0f
+        }
+        if (pid == lookPointerId) lookPointerId = -1
+    }
+
+    private fun updateThrottleFromY(y: Float) {
+        val norm = ((throttleRect.bottom - y) / throttleRect.height()).coerceIn(0f, 1f)
+        engine.throttle = -0.3f + norm * 1.3f
+    }
+
+    private fun updateStickFromXY(x: Float, y: Float) {
+        var dx = x - stickCenterX
+        var dy = y - stickCenterY
+        val dist = hypot(dx, dy)
+        if (dist > stickRadius) {
+            dx = dx / dist * stickRadius
+            dy = dy / dist * stickRadius
+        }
+        stickKnobX = stickCenterX + dx
+        stickKnobY = stickCenterY + dy
+        engine.stickX = (dx / stickRadius).coerceIn(-1f, 1f)
+        engine.stickY = (-dy / stickRadius).coerceIn(-1f, 1f)
+    }
+}

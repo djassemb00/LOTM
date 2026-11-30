@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Orbit Ring -->
+    <path
+        android:pathData="M24,66 C34,82 74,82 84,42 C74,26 34,26 24,66 Z"
+        android:strokeWidth="3.2"
+        android:strokeColor="#22D3EE"
+        android:fillColor="#00000000" />
+    <!-- Central Planet / Star Core -->
+    <path
+        android:pathData="M54,39 A15,15 0 1,0 54,69 A15,15 0 1,0 54,39 Z"
+        android:fillColor="#38BDF8" />
+    <!-- Spaceship Silhouette -->
+    <path
+        android:pathData="M54,23 L63,47 L75,54 L61,58 L54,72 L47,58 L33,54 L45,47 Z"
+        android:fillColor="#F8FAFC" />
+    <path
+        android:pathData="M54,28 L57,46 L54,53 L51,46 Z"
+        android:fillColor="#F59E0B" />
+</vector>

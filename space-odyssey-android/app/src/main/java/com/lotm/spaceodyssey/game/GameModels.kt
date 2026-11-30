@@ -1,0 +1,365 @@
+package com.lotm.spaceodyssey.game
+
+import com.lotm.spaceodyssey.engine.ScreenProjection
+import com.lotm.spaceodyssey.engine.Vec3
+import com.lotm.spaceodyssey.engine.Quat
+
+enum class CameraMode {
+    CHASE, COCKPIT, ORBIT
+}
+
+enum class ShipHullType(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val descAr: String,
+    val descEn: String,
+    val price: Int,
+    val baseMaxSpeed: Float,
+    val baseHull: Float,
+    val baseShield: Float,
+    val baseCargo: Int,
+    val baseFireRate: Float,
+    val missileCap: Int
+) {
+    VANGUARD(
+        "vanguard",
+        "فانغارد - كشافة", "Vanguard Scout",
+        "مقاتلة متوازنة ورشيقة لاستكشاف الفضاء والقتال",
+        "Balanced nimble starfighter for exploration & dogfights",
+        0, 145f, 120f, 90f, 24, 0.17f, 4
+    ),
+    TITAN(
+        "titan",
+        "تايتان - حاملة ثقيلة", "Titan Heavy Hauler",
+        "سفينة مدرعة بسعة شحن ضخمة ودروع قوية للتجارة والتعدين",
+        "Armored freighter with huge cargo hold & heavy shields",
+        4500, 118f, 250f, 175f, 65, 0.21f, 6
+    ),
+    PHANTOM(
+        "phantom",
+        "فانتوم - مقاتلة شبحية", "Phantom Interceptor",
+        "أسرع مركبة هجومية بمدافع ليزر سريعة وقدرة صواريخ عالية",
+        "Ultra-fast assault interceptor with rapid twin cannons",
+        9800, 195f, 165f, 140f, 32, 0.11f, 10
+    )
+}
+
+enum class UpgradeType(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val baseCost: Int
+) {
+    ENGINE("engine", "محركات الدفع", "Thruster Engines", 450),
+    WEAPON("weapon", "مدافع البلازما", "Plasma Cannons", 520),
+    SHIELD("shield", "مولّد الدروع", "Shield Generator", 500),
+    HULL("hull", "تدريع الهيكل", "Hull Armor", 420),
+    CARGO("cargo", "مخزن الشحن", "Cargo Bay", 380),
+    SCANNER("scanner", "ليزر التعدين والمسح", "Mining & Scanner", 400)
+}
+
+enum class ResourceType(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val baseValue: Int,
+    val isOre: Boolean,
+    val colorR: Float,
+    val colorG: Float,
+    val colorB: Float
+) {
+    IRON("iron", "خام الحديد", "Iron Ore", 45, true, 0.72f, 0.75f, 0.80f),
+    TITANIUM("titanium", "تيتانيوم نقي", "Pure Titanium", 95, true, 0.45f, 0.82f, 0.96f),
+    PLASMA_CRYSTAL("plasma", "بلورة البلازما", "Plasma Crystal", 185, true, 0.95f, 0.42f, 0.95f),
+    DARK_MATTER("dark_matter", "مادة مظلمة", "Dark Matter", 420, true, 0.58f, 0.25f, 1.0f),
+
+    MED_SUPPLIES("meds", "إمدادات طبية", "Medical Supplies", 120, false, 0.3f, 0.9f, 0.5f),
+    QUANTUM_CHIPS("chips", "رقائق كمومية", "Quantum Chips", 260, false, 0.2f, 0.8f, 1.0f),
+    FUSION_CELLS("fusion", "خلايا اندماج", "Fusion Cells", 190, false, 1.0f, 0.75f, 0.2f),
+    ALIEN_RELICS("relics", "آثار فضائية", "Alien Relics", 540, false, 1.0f, 0.5f, 0.9f)
+}
+
+enum class PlanetType(val shaderId: Int) {
+    TERRAN(0),
+    GAS_GIANT(1),
+    VOLCANIC(2),
+    ICE(3),
+    RUINS(4)
+}
+
+class Planet(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val descAr: String,
+    val descEn: String,
+    val type: PlanetType,
+    val seed: Float,
+    val orbitRadius: Float,
+    val orbitSpeed: Float,
+    var orbitAngle: Float,
+    val radius: Float,
+    val colorA: Vec3,
+    val colorB: Vec3,
+    val atmoColor: Vec3,
+    val hasRings: Boolean = false,
+    val ringColor: Vec3 = Vec3(0.85f, 0.78f, 0.65f),
+    val anomalyResource: ResourceType = ResourceType.PLASMA_CRYSTAL,
+    var scanned: Boolean = false,
+    var anomalyHarvested: Boolean = false,
+    var axialSpin: Float = 0f
+) {
+    var pos: Vec3 = Vec3.ZERO
+}
+
+class SpaceStation(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val pos: Vec3,
+    val radius: Float = 68f,
+    val dockRange: Float = 155f,
+    val marketMultipliers: MutableMap<ResourceType, Float> = HashMap()
+) {
+    var spinAngle: Float = 0f
+}
+
+class WarpGate(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val pos: Vec3,
+    val targetSystemIndex: Int,
+    val glowColor: Vec3
+) {
+    var spinAngle: Float = 0f
+    val triggerRange: Float = 135f
+}
+
+class Asteroid(
+    val id: String,
+    var pos: Vec3,
+    val radius: Float,
+    val variant: Int,
+    val oreType: ResourceType,
+    var hp: Float,
+    val maxHp: Float,
+    val rotAxis: Vec3,
+    val rotSpeed: Float,
+    var rotAngle: Float = 0f,
+    var hitFlash: Float = 0f
+) {
+    val alive: Boolean get() = hp > 0f
+}
+
+enum class EnemyAiState {
+    PATROL, ENGAGE, EVADE
+}
+
+class EnemyShip(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3,
+    var vel: Vec3 = Vec3.ZERO,
+    var orientation: Quat = Quat.IDENTITY,
+    var hp: Float,
+    val maxHp: Float,
+    var shield: Float,
+    val maxShield: Float,
+    val scale: Float = 1.6f,
+    val isBoss: Boolean = false,
+    val bountyCredits: Int = 250,
+    val homeAnchor: Vec3 = pos,
+    var aiState: EnemyAiState = EnemyAiState.PATROL,
+    var fireCooldown: Float = 1.2f,
+    var hitFlash: Float = 0f,
+    var patrolAngle: Float = 0f
+) {
+    val alive: Boolean get() = hp > 0f
+}
+
+class Projectile(
+    var pos: Vec3,
+    var vel: Vec3,
+    val isPlayer: Boolean,
+    val isMissile: Boolean,
+    val targetEnemyId: String?,
+    val damage: Float,
+    var life: Float,
+    val color: Vec3
+)
+
+class LootPod(
+    val id: String,
+    var pos: Vec3,
+    var vel: Vec3,
+    val resourceType: ResourceType?,
+    val resourceAmount: Int,
+    val credits: Int,
+    var life: Float = 45f,
+    var spinAngle: Float = 0f
+)
+
+enum class MissionType {
+    BOUNTY, MINE, SCAN_PLANET, DELIVERY
+}
+
+data class Mission(
+    val id: String,
+    val type: MissionType,
+    val titleAr: String,
+    val titleEn: String,
+    val descAr: String,
+    val descEn: String,
+    val targetSystemIndex: Int,
+    val targetCount: Int,
+    var progress: Int = 0,
+    val rewardCredits: Int,
+    val rewardXp: Int,
+    var accepted: Boolean = false,
+    var claimed: Boolean = false
+) {
+    val isCompleted: Boolean get() = progress >= targetCount
+}
+
+class StarSystem(
+    val index: Int,
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val descAr: String,
+    val descEn: String,
+    val dangerLevel: Int,
+    val mapX: Float,
+    val mapY: Float,
+    val starCoreColor: Vec3,
+    val starEdgeColor: Vec3,
+    val sunLightColor: Vec3,
+    val sunRadius: Float,
+    val nebulaA: Vec3,
+    val nebulaB: Vec3,
+    val planets: MutableList<Planet>,
+    val stations: MutableList<SpaceStation>,
+    val warpGates: MutableList<WarpGate>,
+    val asteroids: MutableList<Asteroid>,
+    val enemies: MutableList<EnemyShip>
+) {
+    val sunPos: Vec3 = Vec3.ZERO
+}
+
+class PlayerState {
+    var pos: Vec3 = Vec3(0f, 35f, 1850f)
+    var vel: Vec3 = Vec3.ZERO
+    var orientation: Quat = Quat.IDENTITY
+
+    var hullType: ShipHullType = ShipHullType.VANGUARD
+    val upgrades: MutableMap<UpgradeType, Int> = HashMap<UpgradeType, Int>().apply {
+        UpgradeType.entries.forEach { put(it, 1) }
+    }
+    val unlockedShips: MutableSet<ShipHullType> = hashSetOf(ShipHullType.VANGUARD)
+
+    var hull: Float = 120f
+    var shield: Float = 90f
+    var fuel: Float = 100f
+    val maxFuel: Float = 100f
+
+    var credits: Int = 1200
+    var xp: Int = 0
+    var level: Int = 1
+
+    var missiles: Int = 4
+    var laserCooldown: Float = 0f
+    var missileCooldown: Float = 0f
+    var shieldRegenDelay: Float = 0f
+    var hitFlash: Float = 0f
+
+    var currentSystemIndex: Int = 0
+    val cargo: MutableMap<ResourceType, Int> = HashMap()
+
+    fun maxHull(): Float = hullType.baseHull + (upgrades[UpgradeType.HULL]!! - 1) * 45f
+    fun maxShield(): Float = hullType.baseShield + (upgrades[UpgradeType.SHIELD]!! - 1) * 35f
+    fun maxSpeed(): Float = hullType.baseMaxSpeed + (upgrades[UpgradeType.ENGINE]!! - 1) * 24f
+    fun maxCargo(): Int = hullType.baseCargo + (upgrades[UpgradeType.CARGO]!! - 1) * 14
+    fun laserDamage(): Float = 16f + (upgrades[UpgradeType.WEAPON]!! - 1) * 7f
+    fun miningPower(): Float = 26f + (upgrades[UpgradeType.SCANNER]!! - 1) * 12f
+    fun scanRange(): Float = 420f + (upgrades[UpgradeType.SCANNER]!! - 1) * 90f
+    fun maxMissiles(): Int = hullType.missileCap + (upgrades[UpgradeType.WEAPON]!! - 1)
+
+    fun usedCargo(): Int = cargo.values.sum()
+    fun freeCargo(): Int = (maxCargo() - usedCargo()).coerceAtLeast(0)
+
+    fun addCargo(type: ResourceType, amount: Int): Int {
+        val canTake = amount.coerceAtMost(freeCargo())
+        if (canTake > 0) {
+            cargo[type] = (cargo[type] ?: 0) + canTake
+        }
+        return canTake
+    }
+
+    fun removeCargo(type: ResourceType, amount: Int): Int {
+        val current = cargo[type] ?: 0
+        val taken = amount.coerceAtMost(current)
+        if (taken > 0) {
+            val left = current - taken
+            if (left <= 0) cargo.remove(type) else cargo[type] = left
+        }
+        return taken
+    }
+}
+
+data class RadarBlip(
+    val dx: Float,
+    val dy: Float,
+    val dz: Float,
+    val color: Int,
+    val size: Float
+)
+
+data class TargetMarker(
+    val id: String,
+    val label: String,
+    val distanceMeters: Int,
+    val projection: ScreenProjection,
+    val color: Int,
+    val hpFraction: Float = -1f,
+    val isLocked: Boolean = false
+)
+
+data class HudSnapshot(
+    val language: Language,
+    val systemName: String,
+    val dangerLevel: Int,
+    val speed: Float,
+    val maxSpeed: Float,
+    val throttle: Float,
+    val boosting: Boolean,
+    val hull: Float,
+    val maxHull: Float,
+    val shield: Float,
+    val maxShield: Float,
+    val fuel: Float,
+    val maxFuel: Float,
+    val credits: Int,
+    val level: Int,
+    val missiles: Int,
+    val maxMissiles: Int,
+    val cargoUsed: Int,
+    val cargoMax: Int,
+    val radarBlips: List<RadarBlip>,
+    val markers: List<TargetMarker>,
+    val nearStationName: String?,
+    val nearWarpGateName: String?,
+    val nearWarpTargetIndex: Int,
+    val nearOrbitalPlanetName: String?,
+    val nearOrbitalCanHarvest: Boolean,
+    val miningActive: Boolean,
+    val miningProgress: Float,
+    val warpTimer: Float,
+    val statusBanner: String?,
+    val activeMissionText: String?,
+    val cameraMode: CameraMode,
+    val gyroEnabled: Boolean,
+    val flightAssist: Boolean
+)

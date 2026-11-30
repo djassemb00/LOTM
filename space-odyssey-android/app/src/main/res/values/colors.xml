@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="space_black">#040712</color>
+    <color name="space_panel">#CC0A1326</color>
+    <color name="neon_cyan">#22D3EE</color>
+    <color name="neon_amber">#F59E0B</color>
+    <color name="neon_purple">#A855F7</color>
+    <color name="white">#FFFFFF</color>
+</resources>

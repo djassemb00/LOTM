@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SpaceOdyssey" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/space_black</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:colorPrimary">@color/neon_cyan</item>
+        <item name="android:colorAccent">@color/neon_amber</item>
+    </style>
+</resources>

@@ -1,0 +1,216 @@
+package com.lotm.spaceodyssey.game
+
+import android.content.Context
+import com.lotm.spaceodyssey.engine.Vec3
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class LoadedSettings(
+    val language: Language = Language.AR,
+    val gyroEnabled: Boolean = false,
+    val flightAssist: Boolean = true,
+    val muted: Boolean = false
+)
+
+object SaveManager {
+
+    private const val PREF_NAME = "space_odyssey_save_v1"
+    private const val KEY_JSON = "game_state_json"
+
+    fun serializeState(
+        player: PlayerState,
+        missions: List<Mission>,
+        systems: List<StarSystem>,
+        settings: LoadedSettings
+    ): String {
+        val root = JSONObject()
+        root.put("lang", settings.language.name)
+        root.put("gyro", settings.gyroEnabled)
+        root.put("assist", settings.flightAssist)
+        root.put("muted", settings.muted)
+
+        root.put("sysIndex", player.currentSystemIndex)
+        root.put("px", player.pos.x.toDouble())
+        root.put("py", player.pos.y.toDouble())
+        root.put("pz", player.pos.z.toDouble())
+
+        root.put("hullType", player.hullType.id)
+        root.put("hull", player.hull.toDouble())
+        root.put("shield", player.shield.toDouble())
+        root.put("fuel", player.fuel.toDouble())
+        root.put("credits", player.credits)
+        root.put("xp", player.xp)
+        root.put("level", player.level)
+        root.put("missiles", player.missiles)
+
+        val upgObj = JSONObject()
+        for ((k, v) in player.upgrades) {
+            upgObj.put(k.id, v)
+        }
+        root.put("upgrades", upgObj)
+
+        val shipsArr = JSONArray()
+        for (s in player.unlockedShips) shipsArr.put(s.id)
+        root.put("unlockedShips", shipsArr)
+
+        val cargoObj = JSONObject()
+        for ((k, v) in player.cargo) {
+            cargoObj.put(k.id, v)
+        }
+        root.put("cargo", cargoObj)
+
+        val scannedArr = JSONArray()
+        val harvestedArr = JSONArray()
+        for (sys in systems) {
+            for (p in sys.planets) {
+                if (p.scanned) scannedArr.put(p.id)
+                if (p.anomalyHarvested) harvestedArr.put(p.id)
+            }
+        }
+        root.put("scannedPlanets", scannedArr)
+        root.put("harvestedPlanets", harvestedArr)
+
+        val missArr = JSONArray()
+        for (m in missions) {
+            val mo = JSONObject()
+            mo.put("id", m.id)
+            mo.put("progress", m.progress)
+            mo.put("accepted", m.accepted)
+            mo.put("claimed", m.claimed)
+            missArr.put(mo)
+        }
+        root.put("missions", missArr)
+
+        return root.toString()
+    }
+
+    fun deserializeState(
+        json: String,
+        player: PlayerState,
+        missions: MutableList<Mission>,
+        systems: List<StarSystem>
+    ): LoadedSettings {
+        val root = JSONObject(json)
+        val lang = if (root.optString("lang", "AR") == "EN") Language.EN else Language.AR
+        val gyro = root.optBoolean("gyro", false)
+        val assist = root.optBoolean("assist", true)
+        val muted = root.optBoolean("muted", false)
+
+        player.currentSystemIndex = root.optInt("sysIndex", 0).coerceIn(0, systems.lastIndex)
+        player.pos = Vec3(
+            root.optDouble("px", 0.0).toFloat(),
+            root.optDouble("py", 35.0).toFloat(),
+            root.optDouble("pz", 1850.0).toFloat()
+        )
+
+        val hullId = root.optString("hullType", ShipHullType.VANGUARD.id)
+        player.hullType = ShipHullType.entries.firstOrNull { it.id == hullId } ?: ShipHullType.VANGUARD
+
+        val upgObj = root.optJSONObject("upgrades")
+        if (upgObj != null) {
+            for (u in UpgradeType.entries) {
+                player.upgrades[u] = upgObj.optInt(u.id, 1).coerceIn(1, 5)
+            }
+        }
+
+        val shipsArr = root.optJSONArray("unlockedShips")
+        if (shipsArr != null && shipsArr.length() > 0) {
+            player.unlockedShips.clear()
+            for (i in 0 until shipsArr.length()) {
+                val id = shipsArr.optString(i)
+                ShipHullType.entries.firstOrNull { it.id == id }?.let { player.unlockedShips.add(it) }
+            }
+            if (player.unlockedShips.isEmpty()) player.unlockedShips.add(ShipHullType.VANGUARD)
+        }
+
+        player.hull = root.optDouble("hull", player.maxHull().toDouble()).toFloat().coerceIn(10f, player.maxHull())
+        player.shield = root.optDouble("shield", player.maxShield().toDouble()).toFloat().coerceIn(0f, player.maxShield())
+        player.fuel = root.optDouble("fuel", 100.0).toFloat().coerceIn(0f, player.maxFuel)
+        player.credits = root.optInt("credits", 1200).coerceAtLeast(0)
+        player.xp = root.optInt("xp", 0).coerceAtLeast(0)
+        player.level = root.optInt("level", 1).coerceAtLeast(1)
+        player.missiles = root.optInt("missiles", player.maxMissiles()).coerceIn(0, player.maxMissiles())
+
+        player.cargo.clear()
+        val cargoObj = root.optJSONObject("cargo")
+        if (cargoObj != null) {
+            for (res in ResourceType.entries) {
+                val qty = cargoObj.optInt(res.id, 0)
+                if (qty > 0) player.cargo[res] = qty
+            }
+        }
+
+        val scannedSet = HashSet<String>()
+        val scannedArr = root.optJSONArray("scannedPlanets")
+        if (scannedArr != null) {
+            for (i in 0 until scannedArr.length()) scannedSet.add(scannedArr.optString(i))
+        }
+        val harvestedSet = HashSet<String>()
+        val harvestedArr = root.optJSONArray("harvestedPlanets")
+        if (harvestedArr != null) {
+            for (i in 0 until harvestedArr.length()) harvestedSet.add(harvestedArr.optString(i))
+        }
+        for (sys in systems) {
+            for (p in sys.planets) {
+                p.scanned = scannedSet.contains(p.id)
+                p.anomalyHarvested = harvestedSet.contains(p.id)
+            }
+        }
+
+        val missArr = root.optJSONArray("missions")
+        if (missArr != null) {
+            for (i in 0 until missArr.length()) {
+                val mo = missArr.optJSONObject(i) ?: continue
+                val id = mo.optString("id")
+                val m = missions.firstOrNull { it.id == id } ?: continue
+                m.progress = mo.optInt("progress", 0)
+                m.accepted = mo.optBoolean("accepted", m.accepted)
+                m.claimed = mo.optBoolean("claimed", false)
+            }
+        }
+
+        return LoadedSettings(lang, gyro, assist, muted)
+    }
+
+    fun saveToPrefs(
+        context: Context,
+        player: PlayerState,
+        missions: List<Mission>,
+        systems: List<StarSystem>,
+        settings: LoadedSettings
+    ) {
+        try {
+            val json = serializeState(player, missions, systems, settings)
+            context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_JSON, json)
+                .apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun loadFromPrefs(
+        context: Context,
+        player: PlayerState,
+        missions: MutableList<Mission>,
+        systems: List<StarSystem>
+    ): LoadedSettings? {
+        return try {
+            val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_JSON, null) ?: return null
+            deserializeState(raw, player, missions, systems)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun clearPrefs(context: Context) {
+        try {
+            context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .apply()
+        } catch (_: Throwable) {
+        }
+    }
+}

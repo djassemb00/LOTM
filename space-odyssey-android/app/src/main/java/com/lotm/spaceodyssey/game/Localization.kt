@@ -1,0 +1,99 @@
+package com.lotm.spaceodyssey.game
+
+enum class Language {
+    AR, EN
+}
+
+object Localization {
+
+    fun text(lang: Language, ar: String, en: String): String =
+        if (lang == Language.AR) ar else en
+
+    fun title(lang: Language) = text(lang, "رحلة الفضاء: الأفق اللانهائي", "Space Odyssey: Infinite Horizon")
+    fun creditsLabel(lang: Language) = text(lang, "الرصيد", "Credits")
+    fun shieldLabel(lang: Language) = text(lang, "الدرع", "Shield")
+    fun hullLabel(lang: Language) = text(lang, "الهيكل", "Hull")
+    fun fuelLabel(lang: Language) = text(lang, "الوقود", "Fuel")
+    fun speedLabel(lang: Language) = text(lang, "السرعة", "Speed")
+    fun cargoLabel(lang: Language) = text(lang, "الحمولة", "Cargo")
+    fun levelLabel(lang: Language) = text(lang, "المستوى", "Level")
+    fun systemLabel(lang: Language) = text(lang, "النظام", "System")
+    fun dangerLabel(lang: Language) = text(lang, "الخطورة", "Danger")
+
+    fun btnFireLaser(lang: Language) = text(lang, "ليزر", "LASER")
+    fun btnMissile(lang: Language) = text(lang, "صاروخ", "MISSILE")
+    fun btnMineScan(lang: Language) = text(lang, "تعدين/مسح", "MINE/SCAN")
+    fun btnBoost(lang: Language) = text(lang, "توربو", "BOOST")
+    fun btnDock(lang: Language) = text(lang, "رسو بالمحطة", "DOCK STATION")
+    fun btnWarp(lang: Language) = text(lang, "قفز عبر البوابة", "WARP GATE")
+    fun btnOrbitalHarvest(lang: Language) = text(lang, "جمع شذوذ الكوكب", "HARVEST ANOMALY")
+    fun btnLockTarget(lang: Language) = text(lang, "تثبيت هدف", "LOCK")
+    fun btnCamera(lang: Language) = text(lang, "كاميرا", "CAM")
+    fun btnMap(lang: Language) = text(lang, "المجرة", "MAP")
+    fun btnMissions(lang: Language) = text(lang, "المهام", "QUESTS")
+    fun btnPause(lang: Language) = text(lang, "القائمة", "MENU")
+
+    fun stationTitle(lang: Language) = text(lang, "محطة الفضاء — الحظيرة والسوق", "Space Station — Hangar & Market")
+    fun tabMarket(lang: Language) = text(lang, "السوق", "Market")
+    fun tabUpgrades(lang: Language) = text(lang, "التطوير", "Upgrades")
+    fun tabShipyard(lang: Language) = text(lang, "السفن", "Shipyard")
+    fun tabService(lang: Language) = text(lang, "الصيانة", "Service")
+
+    fun buy(lang: Language) = text(lang, "شراء", "Buy")
+    fun sell(lang: Language) = text(lang, "بيع", "Sell")
+    fun sellAll(lang: Language) = text(lang, "بيع الكل", "Sell All")
+    fun upgrade(lang: Language) = text(lang, "ترقية", "Upgrade")
+    fun maxLevel(lang: Language) = text(lang, "الحد الأقصى", "MAX")
+    fun equip(lang: Language) = text(lang, "تجهيز", "Equip")
+    fun equipped(lang: Language) = text(lang, "مُجهّزة", "Equipped")
+    fun close(lang: Language) = text(lang, "إغلاق", "Close")
+    fun repairHull(lang: Language) = text(lang, "إصلاح الهيكل بالكامل", "Full Hull Repair")
+    fun refuelShip(lang: Language) = text(lang, "تعبئة الوقود", "Refuel Hyperdrive")
+
+    fun galaxyMapTitle(lang: Language) = text(lang, "خريطة المجرة — القفز الفائق", "Galaxy Star Map — Hyperdrive Jump")
+    fun jumpToSystem(lang: Language) = text(lang, "قفز فائق", "Hyperjump")
+    fun currentHere(lang: Language) = text(lang, "موقعك الحالي", "Current Location")
+
+    fun missionsTitle(lang: Language) = text(lang, "لوحة المهام والعقود", "Missions & Bounty Contracts")
+    fun activeQuest(lang: Language) = text(lang, "المهمة النشطة", "Active Mission")
+    fun claimReward(lang: Language) = text(lang, "استلام المكافأة", "Claim Reward")
+    fun acceptQuest(lang: Language) = text(lang, "قبول المهمة", "Accept")
+
+    fun pauseTitle(lang: Language) = text(lang, "إعدادات اللعبة", "Game Menu & Settings")
+    fun resume(lang: Language) = text(lang, "متابعة الطيران", "Resume Flight")
+    fun toggleLang(lang: Language) = text(lang, "تغيير اللغة: العربية ⇄ English", "Language: English ⇄ العربية")
+    fun toggleGyro(lang: Language, on: Boolean) = if (on) {
+        text(lang, "التحكم بالجيروسكوب: مفعّل", "Gyroscope Steering: ON")
+    } else {
+        text(lang, "التحكم بالجيروسكوب: معطّل", "Gyroscope Steering: OFF")
+    }
+    fun toggleFlightAssist(lang: Language, on: Boolean) = if (on) {
+        text(lang, "مساعد الاستقرار التلقائي: مفعّل", "Flight Assist (Auto-Damp): ON")
+    } else {
+        text(lang, "مساعد الاستقرار (انجراف حر): معطّل", "Flight Assist (Free Drift): OFF")
+    }
+    fun toggleSound(lang: Language, muted: Boolean) = if (muted) {
+        text(lang, "الصوت: مكتوم", "Audio SFX: MUTED")
+    } else {
+        text(lang, "الصوت: مفعّل", "Audio SFX: ON")
+    }
+    fun resetSave(lang: Language) = text(lang, "بدء رحلة جديدة (إعادة تعيين)", "New Game (Reset Progress)")
+
+    fun orbitalZoneMsg(lang: Language, planetName: String) = text(
+        lang,
+        "دخول المدار الجوي: $planetName",
+        "ENTERING ORBITAL ZONE: $planetName"
+    )
+
+    fun shipDestroyedMsg(lang: Language) = text(
+        lang,
+        "تم تدمير السفينة! تم السحب لآخر محطة آمنة",
+        "SHIP DESTROYED! Emergency tow to nearest station"
+    )
+
+    fun warpStartingMsg(lang: Language, dest: String) = text(
+        lang,
+        "تفعيل محرك القفز الفائق نحو $dest...",
+        "HYPERDRIVE ENGAGED -> $dest..."
+    )
+}
