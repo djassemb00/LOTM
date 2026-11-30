@@ -3,13 +3,17 @@ package com.lotm.spaceodyssey
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.Vec3d
 import com.lotm.spaceodyssey.game.ArmorComposite
+import com.lotm.spaceodyssey.game.EnemyFaction
+import com.lotm.spaceodyssey.game.EnemyRank
 import com.lotm.spaceodyssey.game.FlightDomain
 import com.lotm.spaceodyssey.game.GalaxyGenerator
 import com.lotm.spaceodyssey.game.GameEngine
+import com.lotm.spaceodyssey.game.HighWakeAnomaly
 import com.lotm.spaceodyssey.game.Language
 import com.lotm.spaceodyssey.game.LoadedSettings
 import com.lotm.spaceodyssey.game.MineralCrust
 import com.lotm.spaceodyssey.game.OceanChemistry
+import com.lotm.spaceodyssey.game.OrdnanceType
 import com.lotm.spaceodyssey.game.PlanetSpecialClass
 import com.lotm.spaceodyssey.game.PlanetType
 import com.lotm.spaceodyssey.game.PlanetaryTerrain
@@ -29,6 +33,8 @@ import com.lotm.spaceodyssey.game.SurfacePoiType
 import com.lotm.spaceodyssey.game.ThrusterColor
 import com.lotm.spaceodyssey.game.UpgradeType
 import com.lotm.spaceodyssey.game.WeaponMountMode
+import com.lotm.spaceodyssey.game.WeaponType
+import com.lotm.spaceodyssey.game.WingmanCommand
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -779,9 +785,11 @@ class GalaxyAndGameTest {
 
         // 6. Notoriety & Black Market Bounty Clearing (#327-#329) & Save/Load Persistence
         val secShip = engine.currentSystem().enemies.first { it.faction == EnemyFaction.SECURITY && it.alive }
+        secShip.hp = secShip.maxHp
+        secShip.shield = secShip.maxShield
         secShip.vel = Vec3d.ZERO
         engine.player.vel = Vec3d.ZERO
-        engine.player.pos = secShip.pos + Vec3d(0.0, 0.0, 320.0)
+        engine.player.pos = secShip.pos + Vec3d(0.0, 0.0, 260.0)
         engine.player.orientation = com.lotm.spaceodyssey.engine.Quat.IDENTITY
         engine.lockedTargetId = secShip.id
         engine.player.equippedWeapon = WeaponType.PULSE_LASER
