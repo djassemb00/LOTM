@@ -3085,7 +3085,11 @@ class GameEngine(
                 dangerLevel = s.dangerLevel, galPosLy = s.galPosLy,
                 sunRadiusMeters = s.sunRadiusMeters, starCoreColor = s.starCoreColor,
                 starEdgeColor = s.starEdgeColor, sunLightColor = s.sunLightColor,
-                nebulaA = s.nebulaA, nebulaB = s.nebulaB
+                nebulaA = s.nebulaA, nebulaB = s.nebulaB,
+                tempKelvin = s.tempKelvin, massSolar = s.massSolar,
+                luminositySolar = s.luminositySolar, ageBillionYears = s.ageBillionYears,
+                controllingFaction = s.controllingFaction, econState = s.econState,
+                lawLevel = s.lawLevel, requiresPermit = s.requiresPermit, permitFaction = s.permitFaction
             )
         } else {
             // Procedural sector destination via deterministic Einstein-Rosen bridge
@@ -3549,7 +3553,16 @@ class GameEngine(
                 starEdgeColor = s.starEdgeColor,
                 sunLightColor = s.sunLightColor,
                 nebulaA = s.nebulaA,
-                nebulaB = s.nebulaB
+                nebulaB = s.nebulaB,
+                tempKelvin = s.tempKelvin,
+                massSolar = s.massSolar,
+                luminositySolar = s.luminositySolar,
+                ageBillionYears = s.ageBillionYears,
+                controllingFaction = s.controllingFaction,
+                econState = s.econState,
+                lawLevel = s.lawLevel,
+                requiresPermit = s.requiresPermit,
+                permitFaction = s.permitFaction
             )
         )
     }
@@ -4531,21 +4544,40 @@ class GameEngine(
 
     fun nearestSection8InteractLabel(): String? {
         val sys = currentSystem()
-        val mon = sys.monuments.firstOrNull { !it.scanned && it.pos.distanceTo(player.pos) <= 4_500.0 }
-        if (mon != null) return Localization.text(language, "مسح: ${mon.nameAr}", "Scan: ${mon.nameEn}")
-        val barn = sys.spaceBarnacles.firstOrNull { !it.harvested && it.pos.distanceTo(player.pos) <= 3_500.0 }
-        if (barn != null) return Localization.text(language, "حصاد أصداف حيوية", "Harvest Space Barnacles")
-        val env = sys.envoyShips.firstOrNull { it.alive && it.pos.distanceTo(player.pos) <= 4_500.0 && (it.kind == EnvoyKind.TRADER_DISTRESS || it.kind == EnvoyKind.NAMED_ACE) }
-        if (env != null) return Localization.text(language, "تواصل: ${env.nameAr}", "Hail: ${env.nameEn}")
-        val abase = nearestAsteroidBaseInRange()
-        if (abase != null) return Localization.text(language, "اكتشاف: ${abase.nameAr}", "Dock/Hail: ${abase.nameEn}")
-        return null
+        val candidates = ArrayList<Pair<Double, String>>(4)
+        sys.monuments.filter { !it.scanned && it.pos.distanceTo(player.pos) <= 4_500.0 }
+            .minByOrNull { it.pos.distanceSqTo(player.pos) }
+            ?.let { candidates.add(it.pos.distanceTo(player.pos) to Localization.text(language, "مسح: ${it.nameAr}", "Scan: ${it.nameEn}")) }
+        sys.spaceBarnacles.filter { !it.harvested && it.pos.distanceTo(player.pos) <= 3_500.0 }
+            .minByOrNull { it.pos.distanceSqTo(player.pos) }
+            ?.let { candidates.add(it.pos.distanceTo(player.pos) to Localization.text(language, "حصاد أصداف حيوية", "Harvest Space Barnacles")) }
+        sys.envoyShips.filter { it.alive && it.pos.distanceTo(player.pos) <= 4_500.0 && (it.kind == EnvoyKind.TRADER_DISTRESS || it.kind == EnvoyKind.NAMED_ACE) }
+            .minByOrNull { it.pos.distanceSqTo(player.pos) }
+            ?.let { candidates.add(it.pos.distanceTo(player.pos) to Localization.text(language, "تواصل: ${it.nameAr}", "Hail: ${it.nameEn}")) }
+        nearestAsteroidBaseInRange()?.let {
+            candidates.add(it.pos.distanceTo(player.pos) to Localization.text(language, "اكتشاف: ${it.nameAr}", "Dock/Hail: ${it.nameEn}"))
+        }
+        return candidates.minByOrNull { it.first }?.second
     }
 
     fun interactWithNearestSection8Entity(): Boolean = synchronized(stateLock) {
         val sys = currentSystem()
-        val mon = sys.monuments.firstOrNull { !it.scanned && it.pos.distanceTo(player.pos) <= 4_500.0 }
-        if (mon != null) {
+        val mon = sys.monuments.filter { !it.scanned && it.pos.distanceTo(player.pos) <= 4_500.0 }
+            .minByOrNull { it.pos.distanceSqTo(player.pos) }
+        val barn = sys.spaceBarnacles.filter { !it.harvested && it.pos.distanceTo(player.pos) <= 3_500.0 }
+            .minByOrNull { it.pos.distanceSqTo(player.pos) }
+        val env = sys.envoyShips.filter { it.alive && it.pos.distanceTo(player.pos) <= 4_500.0 }
+            .minByOrNull { it.pos.distanceSqTo(player.pos) }
+        val abase = nearestAsteroidBaseInRange()
+
+        val monDist = mon?.pos?.distanceTo(player.pos) ?: Double.MAX_VALUE
+        val barnDist = barn?.pos?.distanceTo(player.pos) ?: Double.MAX_VALUE
+        val envDist = env?.pos?.distanceTo(player.pos) ?: Double.MAX_VALUE
+        val abaseDist = abase?.pos?.distanceTo(player.pos) ?: Double.MAX_VALUE
+        val minDist = minOf(monDist, barnDist, envDist, abaseDist)
+        if (minDist == Double.MAX_VALUE) return false
+
+        if (mon != null && minDist == monDist) {
             mon.scanned = true
             player.alienLexiconWords += mon.lexiconWordsGain
             player.credits += 450
@@ -4573,8 +4605,7 @@ class GameEngine(
             soundEngine?.playScanComplete()
             return true
         }
-        val barn = sys.spaceBarnacles.firstOrNull { !it.harvested && it.pos.distanceTo(player.pos) <= 3_500.0 }
-        if (barn != null) {
+        if (barn != null && minDist == barnDist) {
             barn.harvested = true
             player.addCargo(barn.bioResource, 2)
             player.alienLexiconWords += 2
@@ -4583,8 +4614,7 @@ class GameEngine(
             showBanner(Localization.text(language, "حصاد Space Barnacle بنجاح! +380 CR و +2 مفردات", "Space Barnacles Harvested! +380 CR & +2 Lexicon!"), 2.8f)
             return true
         }
-        val env = sys.envoyShips.firstOrNull { it.alive && it.pos.distanceTo(player.pos) <= 4_500.0 }
-        if (env != null) {
+        if (env != null && minDist == envDist) {
             when (env.kind) {
                 EnvoyKind.TRADER_DISTRESS -> if (!env.helped) {
                     env.helped = true
@@ -4609,7 +4639,6 @@ class GameEngine(
                 }
             }
         }
-        val abase = nearestAsteroidBaseInRange()
         if (abase != null) {
             abase.discovered = true
             player.credits += 450
