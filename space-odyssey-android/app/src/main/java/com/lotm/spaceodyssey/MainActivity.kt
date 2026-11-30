@@ -56,7 +56,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         glSurfaceView = GLSurfaceView(this).apply {
             setEGLContextClientVersion(3)
             preserveEGLContextOnPause = true
-            setRenderer(SpaceRenderer(engine))
+            setRenderer(SpaceRenderer(engine, assets))
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         }
 

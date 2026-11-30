@@ -141,8 +141,13 @@ def check_balanced_delimiters(text, filepath):
             i += 1
             continue
         if ch == "'":
-            # skip char literal
-            i += 3 if nxt == "\\" else 2
+            # skip char literal: e.g. 'a' (3 chars) or '\n' (4 chars) or '\u000C' (8 chars)
+            if nxt == "\\" and i + 2 < n and text[i + 2] == "u":
+                i += 8
+            elif nxt == "\\":
+                i += 4
+            else:
+                i += 3
             continue
 
         if ch in pairs:
@@ -183,10 +188,14 @@ def check_kotlin_files():
 def check_glsl_shaders():
     shader_kt = os.path.join(JAVA_ROOT, "engine", "ShaderProgram.kt")
     renderer_kt = os.path.join(JAVA_ROOT, "engine", "SpaceRenderer.kt")
+    model_gpu_kt = os.path.join(JAVA_ROOT, "engine", "ModelGpuMesh.kt")
     with open(shader_kt, "r", encoding="utf-8") as f:
         shader_src = f.read()
     with open(renderer_kt, "r", encoding="utf-8") as f:
         renderer_src = f.read()
+    if os.path.isfile(model_gpu_kt):
+        with open(model_gpu_kt, "r", encoding="utf-8") as f:
+            renderer_src += "\n" + f.read()
 
     # Extract all triple-quoted GLSL shader blocks
     blocks = re.findall(r'val\s+(\w+_(?:VS|FS))\s*=\s*"""(.*?)"""', shader_src, re.DOTALL)
@@ -240,6 +249,16 @@ def main():
         "app/src/main/res/values/strings.xml",
         "app/src/main/res/values/themes.xml",
         "app/src/main/res/values-ar/strings.xml",
+        "app/src/main/assets/models/CREDITS.md",
+        "app/src/main/assets/models/ship_vanguard.glb",
+        "app/src/main/assets/models/ship_titan.glb",
+        "app/src/main/assets/models/ship_phantom.glb",
+        "app/src/main/assets/models/ship_pirate.glb",
+        "app/src/main/assets/models/wingman_drone.glb",
+        "app/src/main/assets/models/space_station.glb",
+        "app/src/main/assets/models/warp_gate.glb",
+        "app/src/main/assets/models/derelict_wreck.glb",
+        "app/src/main/assets/models/asteroid.glb",
     ]
     for r in required:
         check_file_exists(r)

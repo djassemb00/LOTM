@@ -8,6 +8,12 @@ A native Android 3D open-world outer-space game built with **Kotlin** and a cust
 
 ## ✨ الأبعاد الفلكية الحقيقية والمجرة | Real Astronomical Scale & Full Galaxy
 
+- **نماذج 3D حقيقية جاهزة من الإنترنت (`.glb` / glTF 2.0)**:
+  - استبدال المجسمات البرمجية البسيطة بمحرك تحميل **glTF 2.0 Binary (`GlbParser` + `ModelGpuMesh`)** نقي مكتوب بلغة Kotlin مع دعم النسيج المُضمّن (Textures) والألوان واللمعان:
+    - **سفن اللاعب (`Vanguard` / `Titan` / `Phantom`)** وطائرات القراصنة (**`Executioner`**) والرفيق الآلي (**`Wingman Drone`**): نماذج مجانية **CC0 1.0** من حزمة **Quaternius Ultimate Spaceships & Space Kit**.
+    - **المحطات الفضائية**: نموذج **محطة الفضاء الدولية الحقيقي (`International Space Station - ISS`)** من **NASA 3D Resources** (Public Domain).
+    - **حطام إشارات الاستغاثة**: نموذج القمر الصناعي الحقيقي **`NASA TDRS`**، والكويكبات بنموذج الكويكب الحقيقي **`NASA 1999 RQ36 (Bennu)`**.
+    - **بوابات القفز الفائقة**: بوابة الخيال العلمي **`gate-complex`** من حزمة **Kenney Space Kit** (**CC0 1.0**).
 - **أبعاد فلكية حقيقية 1:1 (`Double` / 64-bit SI Meters)**:
   - **1 AU = 149,597,870,700 متر** (`Vec3d` بدقة 64-بت لمنع أي اهتزاز Floating-Point عند مئات المليارات من الكيلومترات).
   - نصف قطر الشمس الحقيقي **696,340 كم**، الأرض (**Terra Nova**) **6,371 كم** عند `1.00 AU` مع قمرها الحقيقي **Luna (`1,737 كم` على مدار `384,400 كم`)**، والعملاق الغازي (**Aurelia**) **69,911 كم** عند `5.20 AU` مع أقماره.

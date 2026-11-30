@@ -216,13 +216,14 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
         """.trimIndent()
 
         // =====================================================================
-        // 2. LIT 3D MESH SHADER (Ships, Stations, Asteroids, Gates, Beacons)
+        // 2. LIT 3D MESH SHADER (Textured GLB Models + Procedural Meshes)
         // =====================================================================
         val LIT_VS = """
             #version 300 es
             layout(location = 0) in vec3 aPos;
             layout(location = 1) in vec3 aNormal;
             layout(location = 2) in vec3 aColor;
+            layout(location = 3) in vec2 aTexCoord;
 
             uniform mat4 uModel;
             uniform mat4 uViewProj;
@@ -230,12 +231,14 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
             out vec3 vRelPos;
             out vec3 vNormal;
             out vec3 vColor;
+            out vec2 vTexCoord;
 
             void main() {
                 vec4 worldRel = uModel * vec4(aPos, 1.0);
                 vRelPos = worldRel.xyz;
                 vNormal = normalize(mat3(uModel) * aNormal);
                 vColor = aColor;
+                vTexCoord = aTexCoord;
                 gl_Position = uViewProj * worldRel;
             }
         """.trimIndent()
@@ -247,7 +250,13 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
             in vec3 vRelPos;
             in vec3 vNormal;
             in vec3 vColor;
+            in vec2 vTexCoord;
             out vec4 fragColor;
+
+            uniform sampler2D uBaseColorTex;
+            uniform int uHasTexture;
+            uniform vec4 uBaseColorFactor;
+            uniform vec3 uEmissiveColor;
 
             uniform vec3 uSunDir;
             uniform vec3 uSunColor;
@@ -258,21 +267,25 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
             uniform float uSpecular;
 
             void main() {
+                vec4 texCol = (uHasTexture != 0) ? texture(uBaseColorTex, vTexCoord) : vec4(1.0);
+                if (texCol.a * uBaseColorFactor.a < 0.08) discard;
+
                 vec3 N = normalize(vNormal);
+                if (!gl_FrontFacing) N = -N;
                 vec3 L = normalize(uSunDir);
                 vec3 V = normalize(-vRelPos);
                 vec3 H = normalize(L + V);
 
                 float diff = max(dot(N, L), 0.0);
-                float backFill = max(dot(N, -L), 0.0) * 0.16;
+                float backFill = max(dot(N, -L), 0.0) * 0.22;
                 float spec = pow(max(dot(N, H), 0.0), 36.0) * uSpecular;
-                float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.28;
+                float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.30;
 
-                vec3 base = vColor * uTintColor;
-                vec3 lit = base * (uAmbientColor + uSunColor * diff + vec3(0.18, 0.24, 0.36) * backFill);
+                vec3 base = vColor * texCol.rgb * uBaseColorFactor.rgb * uTintColor;
+                vec3 lit = base * (uAmbientColor + uSunColor * diff + vec3(0.20, 0.28, 0.42) * backFill);
                 lit += uSunColor * spec;
                 lit += vec3(0.25, 0.72, 1.0) * rim * 0.45;
-                lit += base * uEmissive;
+                lit += base * uEmissive + uEmissiveColor;
                 lit = mix(lit, vec3(1.0, 0.95, 0.85), clamp(uFlash, 0.0, 1.0));
 
                 fragColor = vec4(lit, 1.0);
