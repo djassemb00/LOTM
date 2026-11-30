@@ -206,4 +206,25 @@ object Localization {
     fun btnThermalIr(lang: Language, on: Boolean) = if (on) text(lang, "حراري:✓", "IR:ON") else text(lang, "حراري", "IR")
     fun btnHeatSink(lang: Language, charges: Int) = text(lang, "مبرد:$charges", "HS:$charges")
     fun btnSolarArray(lang: Language, active: Boolean) = if (active) text(lang, "ألواح:✓", "SOLAR:ON") else text(lang, "ألواح شمسية", "SOLAR ARRAY")
+
+    // Section 6: Ship Subsystems, Engineering, Interior & Countermeasures
+    fun btnSubTarget(lang: Language, sub: SubTargetSystem) = when (sub) {
+        SubTargetSystem.HULL -> text(lang, "هدف:هيكل", "SUB:HULL")
+        SubTargetSystem.ENGINES -> text(lang, "هدف:محرك", "SUB:ENG")
+        SubTargetSystem.SHIELDS -> text(lang, "هدف:درع", "SUB:SHD")
+        SubTargetSystem.WEAPONS -> text(lang, "هدف:سلاح", "SUB:WEP")
+    }
+    fun btnSilent(lang: Language, on: Boolean) = if (on) text(lang, "صامت:✓", "SILENT") else text(lang, "تخفٍ", "STEALTH")
+    fun btnChaff(lang: Language, c: Int) = text(lang, "رقائق:$c", "CHF:$c")
+    fun btnFlare(lang: Language, f: Int) = text(lang, "شعلات:$f", "FLR:$f")
+    fun btnScb(lang: Language, s: Int) = text(lang, "خلية:$s", "SCB:$s")
+    fun btnAfmu(lang: Language, a: Int) = text(lang, "إصلاح:$a", "AFMU:$a")
+    fun btnCloak(lang: Language, on: Boolean) = if (on) text(lang, "مخفي:✓", "CLOAKED") else text(lang, "إخفاء", "CLOAK")
+    fun btnLights(lang: Language, on: Boolean) = if (on) text(lang, "كشاف:✓", "LGT:ON") else text(lang, "كشاف", "LIGHTS")
+    fun btnScoop(lang: Language, on: Boolean) = if (on) text(lang, "شفط:✓", "SCOOP") else text(lang, "شفط", "SCOOP")
+    fun btnInterior(lang: Language, inside: Boolean) = if (inside) text(lang, "خروج", "PILOT") else text(lang, "مقصورة", "CABIN")
+    fun btnAutoDock(lang: Language, on: Boolean) = if (on) text(lang, "آلي:✓", "DOCKING") else text(lang, "التحام آلي", "AUTO-DOCK")
+    fun btnDistress(lang: Language, on: Boolean) = if (on) text(lang, "استغاثة!", "SOS:ON") else text(lang, "استغاثة", "SOS")
+    fun btnFireGroup(fg: FireGroup) = if (fg == FireGroup.GROUP_1) "G1" else "G2"
+    fun tabShipyardEngineering(lang: Language) = text(lang, "هندسة وتخصيص", "Engineering & Mods")
 }

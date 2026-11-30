@@ -44,22 +44,43 @@ class ParticleSystem(capacity: Int = 420) {
         p.streakLength = streakLength
     }
 
-    fun emitThruster(pos: Vec3, shipBackwardDir: Vec3, boost: Boolean) {
+    fun emitThruster(
+        pos: Vec3,
+        shipBackwardDir: Vec3,
+        boost: Boolean,
+        customR: Float = 0.25f,
+        customG: Float = 0.85f,
+        customB: Float = 1.0f
+    ) {
         val jitter = Vec3(
             (Random.nextFloat() - 0.5f) * 2.2f,
             (Random.nextFloat() - 0.5f) * 2.2f,
             (Random.nextFloat() - 0.5f) * 2.2f
         )
         val speed = if (boost) 36f else 18f
-        val r = if (boost) 0.95f else 0.25f
-        val g = if (boost) 0.62f else 0.88f
-        val b = if (boost) 0.22f else 1.0f
+        val r = if (boost) (customR * 0.6f + 0.4f) else customR
+        val g = if (boost) (customG * 0.6f + 0.25f) else customG
+        val b = if (boost) (customB * 0.5f + 0.1f) else customB
         spawn(
             pos = pos,
             vel = shipBackwardDir * speed + jitter,
             r = r, g = g, b = b,
             size = if (boost) 0.72f else 0.44f,
             maxLife = if (boost) 0.34f else 0.22f
+        )
+    }
+
+    fun emitHullLeak(center: Vec3) {
+        val dir = Vec3(Random.nextFloat() - 0.5f, Random.nextFloat() - 0.5f, Random.nextFloat() - 0.5f).normalized()
+        val isSpark = Random.nextFloat() < 0.45f
+        spawn(
+            pos = center,
+            vel = dir * (6f + Random.nextFloat() * 12f),
+            r = if (isSpark) 1.0f else 0.65f,
+            g = if (isSpark) 0.75f else 0.78f,
+            b = if (isSpark) 0.22f else 0.90f,
+            size = if (isSpark) 0.32f else 0.58f,
+            maxLife = 0.55f
         )
     }
 

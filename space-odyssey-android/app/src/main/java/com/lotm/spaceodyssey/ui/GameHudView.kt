@@ -112,6 +112,19 @@ class GameHudView(
     private val btnStrafeUp = RectF()
     private val btnStrafeDn = RectF()
 
+    // Section 6: Engineering & Countermeasure Quick Pills
+    private val btnSubTarget = RectF()
+    private val btnSilent = RectF()
+    private val btnChaff = RectF()
+    private val btnFlare = RectF()
+    private val btnScb = RectF()
+    private val btnAfmu = RectF()
+    private val btnCloak = RectF()
+    private val btnLights = RectF()
+    private val btnScoop = RectF()
+    private val btnInterior = RectF()
+    private val btnFireGroup = RectF()
+
     // Top-right mini buttons
     private val btnCam = RectF()
     private val btnNav = RectF()
@@ -188,6 +201,16 @@ class GameHudView(
         btnSurfBeacon.set(172f * d, 146f * d, 232f * d, 170f * d)
         btnSurfExtra.set(238f * d, 146f * d, 304f * d, 170f * d)
 
+        // Section 6 Tactical Countermeasures & Subsystems Row (left)
+        btnSubTarget.set(12f * d, 175f * d, 92f * d, 199f * d)
+        btnSilent.set(97f * d, 175f * d, 162f * d, 199f * d)
+        btnChaff.set(167f * d, 175f * d, 224f * d, 199f * d)
+        btnFlare.set(229f * d, 175f * d, 286f * d, 199f * d)
+        btnScb.set(12f * d, 204f * d, 76f * d, 228f * d)
+        btnAfmu.set(81f * d, 204f * d, 152f * d, 228f * d)
+        btnCloak.set(157f * d, 204f * d, 218f * d, 228f * d)
+        btnLights.set(223f * d, 204f * d, 284f * d, 228f * d)
+
         btnStrafeUp.set(52f * d, this.h * 0.42f, 84f * d, this.h * 0.42f + 34f * d)
         btnStrafeDn.set(52f * d, this.h * 0.42f + 42f * d, 84f * d, this.h * 0.42f + 76f * d)
 
@@ -211,6 +234,9 @@ class GameHudView(
         btnMap.set(btnQuests.left - 6f * d - topBtnW, topY, btnQuests.left - 6f * d, topY + topBtnH)
         btnNav.set(btnMap.left - 6f * d - topBtnW, topY, btnMap.left - 6f * d, topY + topBtnH)
         btnCam.set(btnNav.left - 6f * d - topBtnW, topY, btnNav.left - 6f * d, topY + topBtnH)
+        btnInterior.set(btnCam.left - 6f * d - 54f * d, topY, btnCam.left - 6f * d, topY + topBtnH)
+        btnScoop.set(btnInterior.left - 6f * d - 54f * d, topY, btnInterior.left - 6f * d, topY + topBtnH)
+        btnFireGroup.set(btnCam.left, topY + topBtnH + 5f * d, btnCam.right, topY + topBtnH + 28f * d)
 
         btnContext.set(
             this.w * 0.5f - 125f * d,
@@ -316,13 +342,33 @@ class GameHudView(
         canvas.drawLine(cx, cy - 24f * d, cx, cy - 10f * d, strokePaint)
         canvas.drawLine(cx, cy + 10f * d, cx, cy + 24f * d, strokePaint)
 
-        // Cockpit HUD brackets in First-Person mode
+        // Cockpit HUD brackets in First-Person mode & Canopy Cracks (#269)
         if (snap.cameraMode == CameraMode.COCKPIT) {
             strokePaint.color = Color.argb(120, 56, 189, 248)
             strokePaint.strokeWidth = 2.2f * d
             canvas.drawLine(w * 0.22f, h * 0.85f, w * 0.30f, h * 0.28f, strokePaint)
             canvas.drawLine(w * 0.78f, h * 0.85f, w * 0.70f, h * 0.28f, strokePaint)
             canvas.drawLine(w * 0.30f, h * 0.28f, w * 0.70f, h * 0.28f, strokePaint)
+        }
+        if (snap.canopyCracked) {
+            strokePaint.color = Color.argb(185, 224, 242, 254)
+            strokePaint.strokeWidth = 2.0f * d
+            canvas.drawLine(w * 0.25f, h * 0.22f, w * 0.36f, h * 0.44f, strokePaint)
+            canvas.drawLine(w * 0.36f, h * 0.44f, w * 0.29f, h * 0.62f, strokePaint)
+            canvas.drawLine(w * 0.76f, h * 0.20f, w * 0.64f, h * 0.39f, strokePaint)
+            canvas.drawLine(w * 0.64f, h * 0.39f, w * 0.71f, h * 0.56f, strokePaint)
+            textPaint.color = Color.rgb(248, 113, 113)
+            textPaint.textSize = 11.5f * d
+            textPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText("⚠ CANOPY BREACH O2: ${snap.canopyOxygenTimer.toInt()}s", w * 0.5f, h * 0.25f, textPaint)
+            textPaint.textAlign = Paint.Align.LEFT
+        }
+        if (snap.rearThreatDist != null) {
+            textPaint.color = Color.rgb(239, 68, 68)
+            textPaint.textSize = 11.2f * d
+            textPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText("⚠ REAR THREAT: ${snap.rearThreatDist}", w * 0.5f, h * 0.86f, textPaint)
+            textPaint.textAlign = Paint.Align.LEFT
         }
 
         if (snap.miningActive) {
@@ -515,6 +561,30 @@ class GameHudView(
             val extraTxt = if (snap.canRecallShip) Localization.btnRecallShip(snap.language) else Localization.btnOutpost(snap.language)
             canvas.drawText(extraTxt, btnSurfExtra.centerX(), btnSurfExtra.centerY() + 3.5f * d, textPaint)
         }
+
+        // Section 6: Countermeasures, Sub-Target, Silent Running, Cloak & Floodlights
+        if (snap.flightDomain == FlightDomain.SPACE) {
+            fun drawSec6Pill(rect: RectF, label: String, active: Boolean, accent: Int) {
+                fillPaint.color = if (active) Color.argb(205, Color.red(accent) / 2, Color.green(accent) / 2, Color.blue(accent) / 2) else Color.argb(165, 10, 20, 42)
+                canvas.drawRoundRect(rect, 6.5f * d, 6.5f * d, fillPaint)
+                strokePaint.color = if (active) accent else Color.argb(140, Color.red(accent), Color.green(accent), Color.blue(accent))
+                strokePaint.strokeWidth = 1.3f * d
+                canvas.drawRoundRect(rect, 6.5f * d, 6.5f * d, strokePaint)
+                textPaint.color = Color.WHITE
+                textPaint.textSize = 9.2f * d
+                textPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText(label, rect.centerX(), rect.centerY() + 3.2f * d, textPaint)
+            }
+
+            drawSec6Pill(btnSubTarget, Localization.btnSubTarget(snap.language, snap.subTarget), false, Color.rgb(248, 113, 113))
+            drawSec6Pill(btnSilent, Localization.btnSilent(snap.language, snap.silentRunning), snap.silentRunning, Color.rgb(56, 189, 248))
+            drawSec6Pill(btnChaff, Localization.btnChaff(snap.language, snap.chaffCharges), snap.chaffCharges > 0, Color.rgb(165, 243, 252))
+            drawSec6Pill(btnFlare, Localization.btnFlare(snap.language, snap.flareCharges), snap.flareCharges > 0, Color.rgb(251, 146, 60))
+            drawSec6Pill(btnScb, Localization.btnScb(snap.language, snap.scbCharges), snap.scbCharges > 0, Color.rgb(34, 211, 238))
+            drawSec6Pill(btnAfmu, Localization.btnAfmu(snap.language, snap.afmuCharges), snap.afmuCharges > 0, Color.rgb(52, 211, 153))
+            drawSec6Pill(btnCloak, Localization.btnCloak(snap.language, snap.cloakActive), snap.cloakActive, Color.rgb(192, 132, 252))
+            drawSec6Pill(btnLights, Localization.btnLights(snap.language, snap.headlightsOn), snap.headlightsOn, Color.rgb(250, 204, 21))
+        }
         textPaint.textAlign = Paint.Align.LEFT
     }
 
@@ -628,6 +698,14 @@ class GameHudView(
                 }
                 canvas.drawText(orbitLine, boxLeft + 10f * d, boxTop + 121f * d, subTextPaint)
             }
+            val wattOverload = snap.usedWatts > snap.totalWatts
+            subTextPaint.color = if (wattOverload || snap.hullStressPct > 70f) Color.rgb(248, 113, 113) else Color.rgb(148, 163, 184)
+            canvas.drawText(
+                "⚡${snap.usedWatts}/${snap.totalWatts}W | Stress ${snap.hullStressPct.toInt()}%${if (snap.fleetCarrierOwned) " | ★FC" else ""}",
+                boxLeft + 10f * d,
+                boxTop + 135f * d,
+                subTextPaint
+            )
         }
     }
 
@@ -673,6 +751,9 @@ class GameHudView(
             canvas.drawText(label, rect.centerX(), rect.centerY() + 4f * d, textPaint)
         }
 
+        drawMiniBtn(btnScoop, Localization.btnScoop(snap.language, snap.cargoScoopOpen), snap.cargoScoopOpen)
+        drawMiniBtn(btnInterior, Localization.btnInterior(snap.language, snap.inShipInterior), snap.inShipInterior)
+        drawMiniBtn(btnFireGroup, Localization.btnFireGroup(snap.fireGroup), snap.fireGroup.ordinal == 1)
         drawMiniBtn(btnCam, Localization.btnCamera(snap.language))
         drawMiniBtn(btnNav, Localization.btnNav(snap.language))
         drawMiniBtn(btnMap, Localization.btnMap(snap.language))
@@ -864,6 +945,16 @@ class GameHudView(
 
     private fun handlePointerDown(pid: Int, x: Float, y: Float) {
         when {
+            btnScoop.contains(x, y) -> { engine.toggleCargoScoop(); return }
+            btnInterior.contains(x, y) -> {
+                if (lastSnapshot?.inShipInterior == true && (lastSnapshot?.interiorRoomIdx ?: 0) < 2) {
+                    engine.stepInteriorRoom(1)
+                } else {
+                    engine.toggleShipInterior()
+                }
+                return
+            }
+            btnFireGroup.contains(x, y) -> { engine.toggleFireGroup(); return }
             btnCam.contains(x, y) -> { engine.toggleCameraMode(); return }
             btnNav.contains(x, y) -> { callbacks.onNavClicked(); return }
             btnMap.contains(x, y) -> { callbacks.onMapClicked(); return }
@@ -872,6 +963,14 @@ class GameHudView(
             btnPwr.contains(x, y) -> { engine.cyclePowerFocus(); return }
             btnAuto.contains(x, y) -> { engine.toggleAutopilot(); return }
             btnAssist.contains(x, y) -> { engine.toggleFlightAssist(); return }
+            btnSubTarget.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.cycleSubTarget(); return }
+            btnSilent.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.toggleSilentRunning(); return }
+            btnChaff.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.launchChaff(); return }
+            btnFlare.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.launchFlare(); return }
+            btnScb.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.activateShieldCellBank(); return }
+            btnAfmu.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.activateAfmuRepair(); return }
+            btnCloak.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.toggleCloakingDevice(); return }
+            btnLights.contains(x, y) && lastSnapshot?.flightDomain == FlightDomain.SPACE -> { engine.toggleHeadlights(); return }
             btnPurge.contains(x, y) -> {
                 when (lastSnapshot?.flightDomain) {
                     FlightDomain.SPACE, null -> engine.triggerFuelPurge()

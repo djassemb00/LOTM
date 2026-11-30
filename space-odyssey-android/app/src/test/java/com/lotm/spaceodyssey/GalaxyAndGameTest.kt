@@ -2,6 +2,7 @@ package com.lotm.spaceodyssey
 
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.Vec3d
+import com.lotm.spaceodyssey.game.ArmorComposite
 import com.lotm.spaceodyssey.game.FlightDomain
 import com.lotm.spaceodyssey.game.GalaxyGenerator
 import com.lotm.spaceodyssey.game.GameEngine
@@ -16,13 +17,18 @@ import com.lotm.spaceodyssey.game.PowerFocus
 import com.lotm.spaceodyssey.game.ProceduralGalaxy
 import com.lotm.spaceodyssey.game.ResourceType
 import com.lotm.spaceodyssey.game.SaveManager
+import com.lotm.spaceodyssey.game.ShieldClass
 import com.lotm.spaceodyssey.game.ShipHullType
+import com.lotm.spaceodyssey.game.ShipPaintJob
 import com.lotm.spaceodyssey.game.StarKind
 import com.lotm.spaceodyssey.game.StarMegastructureType
 import com.lotm.spaceodyssey.game.StarSummary
+import com.lotm.spaceodyssey.game.SubTargetSystem
 import com.lotm.spaceodyssey.game.SupernovaShellType
 import com.lotm.spaceodyssey.game.SurfacePoiType
+import com.lotm.spaceodyssey.game.ThrusterColor
 import com.lotm.spaceodyssey.game.UpgradeType
+import com.lotm.spaceodyssey.game.WeaponMountMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -586,5 +592,89 @@ class GalaxyAndGameTest {
         assertTrue(allStars.any { it.spectralClass.startsWith("M") || it.spectralClass.startsWith("K") })
         assertTrue(allStars.any { it.tempKelvin >= 14000 || it.starKind == StarKind.WHITE_DWARF || it.starKind == StarKind.WOLF_RAYET })
         assertEquals(StarMegastructureType.DYSON_SPHERE, engine.storySystems[4].megaType)
+    }
+
+    @Test
+    fun testSection6ShipSubsystemsEngineeringAndCountermeasures() {
+        val engine = GameEngine(soundEngine = null)
+        engine.player.credits = 50_000
+
+        // 1. Sub-System Precision Targeting disables enemy thrusters (#251)
+        val enemy = engine.currentSystem().enemies.first()
+        enemy.shield = 0f
+        engine.cycleSubTarget()
+        assertEquals(SubTargetSystem.ENGINES, engine.player.targetSubSystem)
+        engine.lockedTargetId = enemy.id
+        engine.player.pos = enemy.pos - Vec3d(0.0, 0.0, 600.0)
+        engine.player.orientation = com.lotm.spaceodyssey.engine.Quat.IDENTITY
+        enemy.enginesHp = 5f
+        engine.fireLaserHeld = true
+        repeat(6) { engine.update(0.06f) }
+        engine.fireLaserHeld = false
+        assertTrue("Targeting ENGINES must disable enemy engines", enemy.enginesDisabled)
+
+        // 2. Power Grid Watts, Reactor Overclock & Subsystem Toggles (#254, #287, #294)
+        val capNominal = engine.player.powerCapacityWatts()
+        engine.toggleReactorOverclock()
+        assertTrue(engine.player.powerCapacityWatts() > capNominal)
+        val usedBefore = engine.player.powerUsedWatts()
+        engine.toggleSubsystemPower("SHIELDS")
+        assertTrue(engine.player.powerUsedWatts() < usedBefore)
+        engine.toggleSubsystemPower("SHIELDS")
+
+        // 3. Silent Running, Chaff, Flares, SCB, AFMU, Cloak, Cargo Scoop (#255-#262, #277, #291)
+        assertTrue(engine.toggleSilentRunning())
+        assertTrue(engine.launchChaff())
+        assertTrue(engine.launchFlare())
+        assertTrue(engine.decoys.isNotEmpty())
+        engine.player.shield = 10f
+        assertTrue(engine.activateShieldCellBank())
+        assertTrue("SCB should boost shields rapidly", engine.player.shield > 50f)
+
+        engine.player.canopyCracked = true
+        engine.player.canopyOxygenTimer = 40f
+        assertTrue(engine.activateAfmuRepair())
+        assertFalse("AFMU should seal cracked canopy", engine.player.canopyCracked)
+        assertTrue(engine.toggleCloakingDevice())
+        assertTrue(engine.createHudSnapshot().cloakActive)
+        engine.toggleCargoScoop()
+        assertTrue(engine.player.cargoScoopOpen)
+
+        // 4. Customization, Shield Class, Composite Armor, Weapon Mounts, Fleet Carrier & Fighter Bay (#260-#293)
+        assertTrue(engine.equipPaintJob(ShipPaintJob.CRIMSON_ACE))
+        assertTrue(engine.equipThrusterColor(ThrusterColor.GOLD))
+        assertTrue(engine.buyOrEquipShieldClass(ShieldClass.PRISMATIC))
+        val prismaticMax = engine.player.maxShield()
+        assertTrue(engine.buyShieldBooster())
+        assertTrue(engine.player.maxShield() > prismaticMax)
+        assertTrue(engine.buyOrEquipArmorComposite(ArmorComposite.MILITARY))
+        assertTrue(engine.equipWeaponMountMode(WeaponMountMode.FIXED))
+        assertTrue(engine.buyFleetCarrier())
+        assertTrue(engine.player.fleetCarrierOwned)
+        assertTrue(engine.toggleFighterBay())
+        assertTrue(engine.fighterDrone.active)
+
+        // 5. Ship Interior Walk (#252) & Save/Load Persistence
+        engine.toggleShipInterior()
+        assertTrue(engine.player.inShipInterior)
+        engine.stepInteriorRoom(2)
+        assertEquals(2, engine.player.interiorRoomIdx)
+
+        val json = SaveManager.serializeState(
+            engine.player,
+            engine.missions,
+            engine.storySystems,
+            engine.currentSystem(),
+            engine.wingman,
+            LoadedSettings()
+        )
+        val restored = GameEngine(soundEngine = null)
+        SaveManager.deserializeState(json, restored)
+        assertEquals(ShipPaintJob.CRIMSON_ACE, restored.player.paintJob)
+        assertEquals(ThrusterColor.GOLD, restored.player.thrusterColor)
+        assertEquals(ShieldClass.PRISMATIC, restored.player.shieldClass)
+        assertEquals(ArmorComposite.MILITARY, restored.player.armorComposite)
+        assertTrue(restored.player.fleetCarrierOwned)
+        assertEquals(1, restored.player.shieldBoostersCount)
     }
 }

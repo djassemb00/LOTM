@@ -18,17 +18,22 @@ import android.widget.TextView
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.OrbitalMechanics
 import com.lotm.spaceodyssey.engine.Vec3d
+import com.lotm.spaceodyssey.game.ArmorComposite
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.Language
 import com.lotm.spaceodyssey.game.Localization
 import com.lotm.spaceodyssey.game.ProceduralGalaxy
 import com.lotm.spaceodyssey.game.ResourceType
+import com.lotm.spaceodyssey.game.ShieldClass
 import com.lotm.spaceodyssey.game.ShipHullType
+import com.lotm.spaceodyssey.game.ShipPaintJob
 import com.lotm.spaceodyssey.game.StarKind
 import com.lotm.spaceodyssey.game.StarMegastructureType
 import com.lotm.spaceodyssey.game.StarSummary
 import com.lotm.spaceodyssey.game.SupernovaShellType
+import com.lotm.spaceodyssey.game.ThrusterColor
 import com.lotm.spaceodyssey.game.UpgradeType
+import com.lotm.spaceodyssey.game.WeaponMountMode
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.sin
@@ -429,7 +434,8 @@ object OverlayDialogs {
                 Localization.tabMarket(lang),
                 Localization.tabUpgrades(lang),
                 Localization.tabShipyard(lang),
-                Localization.tabService(lang)
+                Localization.tabService(lang),
+                Localization.tabShipyardEngineering(lang)
             )
             tabs.forEachIndexed { idx, label ->
                 val b = makeButton(
@@ -440,7 +446,7 @@ object OverlayDialogs {
                     refresh()
                 }
                 val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    setMargins(6, 0, 6, 0)
+                    setMargins(4, 0, 4, 0)
                 }
                 tabRow.addView(b, lp)
             }
@@ -451,6 +457,7 @@ object OverlayDialogs {
                 1 -> buildUpgradesTab(ctx, engine, contentBox) { refresh(); onSaved() }
                 2 -> buildShipyardTab(ctx, engine, contentBox) { refresh(); onSaved() }
                 3 -> buildServiceTab(ctx, engine, contentBox) { refresh(); onSaved() }
+                4 -> buildEngineeringTab(ctx, engine, contentBox, inStation = true) { refresh(); onSaved() }
             }
         }
 
@@ -645,6 +652,206 @@ object OverlayDialogs {
         }
         wingCard.addView(wBtn)
         box.addView(wingCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun buildEngineeringTab(ctx: Context, engine: GameEngine, box: LinearLayout, inStation: Boolean, onChanged: () -> Unit) {
+        val lang = engine.language
+        val p = engine.player
+
+        // 1. Live Watt Power Grid (#254, #287, #294)
+        val gridCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = sciFiCardBg(0xFF0F172A.toInt(), if (p.powerOverloadPenalty()) 0xFFEF4444.toInt() else 0xFF22D3EE.toInt())
+            setPadding(16, 12, 16, 12)
+        }
+        gridCard.addView(
+            makeText(
+                ctx,
+                Localization.text(
+                    lang,
+                    "⚡ شبكة الطاقة (الواط): ${p.powerUsedWatts()} / ${p.powerCapacityWatts()} W ${if (p.powerOverloadPenalty()) "(حمل زائد!)" else "(مستقر)"}",
+                    "⚡ POWER GRID (Watts): ${p.powerUsedWatts()} / ${p.powerCapacityWatts()} W ${if (p.powerOverloadPenalty()) "(OVERLOAD!)" else "(NOMINAL)"}"
+                ),
+                13f,
+                if (p.powerOverloadPenalty()) 0xFFF87171.toInt() else 0xFF38BDF8.toInt(),
+                true
+            )
+        )
+        val pwrGridRow1 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 8, 0, 4) }
+        fun addPwrToggle(row: LinearLayout, label: String, on: Boolean, onClick: () -> Unit) {
+            val b = makeButton(ctx, label, if (on) 0xFF0E7490.toInt() else 0xFF1E293B.toInt()) { onClick(); onChanged() }
+            row.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 4, 0) })
+        }
+        addPwrToggle(pwrGridRow1, Localization.text(lang, "دروع:${if (p.shieldsPowered) "✓" else "✕"}", "SHD:${if (p.shieldsPowered) "ON" else "OFF"}"), p.shieldsPowered) { engine.toggleSubsystemPower("SHIELDS") }
+        addPwrToggle(pwrGridRow1, Localization.text(lang, "أسلحة:${if (p.weaponsPowered) "✓" else "✕"}", "WEP:${if (p.weaponsPowered) "ON" else "OFF"}"), p.weaponsPowered) { engine.toggleSubsystemPower("WEAPONS") }
+        addPwrToggle(pwrGridRow1, Localization.text(lang, "ماسح:${if (p.scannerPowered) "✓" else "✕"}", "SCN:${if (p.scannerPowered) "ON" else "OFF"}"), p.scannerPowered) { engine.toggleSubsystemPower("SCANNER") }
+        gridCard.addView(pwrGridRow1)
+
+        val pwrGridRow2 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 4, 0, 4) }
+        addPwrToggle(pwrGridRow2, Localization.text(lang, "أكسجين:${if (p.lifeSupportPowered) "✓" else "✕"}", "O2:${if (p.lifeSupportPowered) "ON" else "OFF"}"), p.lifeSupportPowered) { engine.toggleSubsystemPower("LIFE") }
+        addPwrToggle(pwrGridRow2, Localization.text(lang, "دفاع نقطي:${if (p.pointDefenseActive) "✓" else "✕"}", "PD:${if (p.pointDefenseActive) "ON" else "OFF"}"), p.pointDefenseActive) { engine.toggleSubsystemPower("PD") }
+        addPwrToggle(pwrGridRow2, Localization.text(lang, "كسر مفاعل", "OVERCLOCK"), p.reactorOverclock) { engine.toggleReactorOverclock() }
+        gridCard.addView(pwrGridRow2)
+
+        // Tactical Field Operations (#263, #264, #292, #293, #295, #297)
+        val fieldRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 6, 0, 0) }
+        addPwrToggle(fieldRow, Localization.text(lang, "إصلاح Limpet (${p.limpetCharges})", "Limpet (${p.limpetCharges})"), p.limpetCharges > 0) { engine.deployRepairLimpet() }
+        addPwrToggle(fieldRow, Localization.text(lang, "مقاتلة الحظيرة", "Fighter Bay"), engine.fighterDrone.active) { engine.toggleFighterBay() }
+        addPwrToggle(fieldRow, Localization.btnAutoDock(lang, p.autoDockingActive), p.autoDockingActive) { engine.toggleAutoDocking() }
+        gridCard.addView(fieldRow)
+
+        val fieldRow2 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 6, 0, 0) }
+        addPwrToggle(fieldRow2, Localization.text(lang, "بطارية طوارئ", "Emerg. Batt"), p.emergencyBatteryActive) { engine.activateEmergencyBattery() }
+        addPwrToggle(fieldRow2, Localization.btnDistress(lang, p.distressBeaconActive), p.distressBeaconActive) { engine.toggleDistressBeacon() }
+        addPwrToggle(fieldRow2, Localization.text(lang, "تأمين:${if (p.shipInsurancePaid) "✓" else "✕"}", "Insure:${if (p.shipInsurancePaid) "ON" else "OFF"}"), p.shipInsurancePaid) { engine.toggleInsurance() }
+        gridCard.addView(fieldRow2)
+
+        box.addView(gridCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 })
+
+        // 2. Fleet Carrier Command (#293)
+        val fcCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = sciFiCardBg(0xFF0F172A.toInt(), 0xFFC084FC.toInt())
+            setPadding(16, 10, 16, 10)
+        }
+        val fcInfo = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        fcInfo.addView(makeText(ctx, Localization.text(lang, "★ حاملة الأسطول الفضائية (Fleet Carrier)", "★ Mobile Fleet Carrier Battleship"), 13f, 0xFFC084FC.toInt(), true))
+        fcInfo.addView(makeText(ctx, Localization.text(lang, "قاعدة فضائية عملاقة تتحرك معك وتتيح إطلاق المقاتلات", "Capital mobile dock allowing Fighter Hangar deployment anywhere"), 10.5f, 0xFFCBD5E1.toInt()))
+        fcCard.addView(fcInfo, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val fcBtn = makeButton(
+            ctx,
+            if (p.fleetCarrierOwned) Localization.text(lang, "استدعاء للموقع", "WARP CARRIER") else "${Localization.buy(lang)} (15000 CR)",
+            if (p.fleetCarrierOwned) 0xFF6D28D9.toInt() else 0xFF0284C7.toInt(),
+            enabled = p.fleetCarrierOwned || (inStation && p.credits >= 15000)
+        ) {
+            if (engine.buyFleetCarrier()) onChanged()
+        }
+        fcCard.addView(fcBtn)
+        box.addView(fcCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 })
+
+        if (!inStation) {
+            box.addView(makeText(ctx, Localization.text(lang, "ℹ للدهان، الدروع المتخصصة والهندسة المتقدمة ارسُ في أقرب محطة.", "ℹ Dock at any Space Station to customize Paint, Shields, Armor & Hardpoints."), 11f, 0xFFFACC15.toInt()))
+            return
+        }
+
+        // 3. Paint Jobs & Thruster Colors (#260, #273)
+        box.addView(makeText(ctx, Localization.text(lang, "🎨 طلاء الهيكل وألوان الدفع", "🎨 Hull Paint Jobs & Thruster Exhaust"), 13f, 0xFF38BDF8.toInt(), true))
+        val paintRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 6, 0, 8) }
+        for (paint in ShipPaintJob.entries) {
+            val eq = p.paintJob == paint
+            val b = makeButton(ctx, Localization.text(lang, paint.nameAr.split(" ").first(), paint.nameEn.split(" ").first()), if (eq) 0xFF15803D.toInt() else 0xFF1E293B.toInt()) {
+                if (engine.equipPaintJob(paint)) onChanged()
+            }
+            paintRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) })
+        }
+        box.addView(paintRow)
+
+        val thrRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 2, 0, 10) }
+        for (tc in ThrusterColor.entries) {
+            val eq = p.thrusterColor == tc
+            val b = makeButton(ctx, Localization.text(lang, tc.nameAr.split(" ").first(), tc.nameEn.split(" ").first()), if (eq) 0xFF0E7490.toInt() else 0xFF1E293B.toInt()) {
+                if (engine.equipThrusterColor(tc)) onChanged()
+            }
+            thrRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) })
+        }
+        box.addView(thrRow)
+
+        // 4. Shield Class, Composite Armor & Weapon Mounts (#266, #271, #272)
+        box.addView(makeText(ctx, Localization.text(lang, "🛡 فئات الدروع والتدريع المركب والأسلحة", "🛡 Shield Classes, Composite Armor & Hardpoints"), 13f, 0xFF34D399.toInt(), true))
+        val shRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 6, 0, 6) }
+        for (sc in ShieldClass.entries) {
+            val eq = p.shieldClass == sc
+            val b = makeButton(ctx, Localization.text(lang, sc.nameAr.split(" ").take(2).joinToString(" "), sc.nameEn.split(" ").first()), if (eq) 0xFF15803D.toInt() else 0xFF1E293B.toInt()) {
+                if (engine.buyOrEquipShieldClass(sc)) onChanged()
+            }
+            shRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) })
+        }
+        box.addView(shRow)
+
+        val armRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 2, 0, 6) }
+        for (arm in ArmorComposite.entries) {
+            val eq = p.armorComposite == arm
+            val b = makeButton(ctx, Localization.text(lang, arm.nameAr.split(" ").first(), arm.nameEn.split(" ").first()), if (eq) 0xFF15803D.toInt() else 0xFF1E293B.toInt()) {
+                if (engine.buyOrEquipArmorComposite(arm)) onChanged()
+            }
+            armRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) })
+        }
+        box.addView(armRow)
+
+        val wepRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 2, 0, 10) }
+        for (wm in WeaponMountMode.entries) {
+            val eq = p.weaponMountMode == wm
+            val b = makeButton(ctx, Localization.text(lang, wm.nameAr.split(" ").first(), wm.nameEn.split(" ").first()), if (eq) 0xFF0284C7.toInt() else 0xFF1E293B.toInt()) {
+                if (engine.equipWeaponMountMode(wm)) onChanged()
+            }
+            wepRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) })
+        }
+        box.addView(wepRow)
+
+        // 5. Internal Engineering Modules (#286, #288, #290, #296, #298, #300)
+        fun addEngModule(title: String, status: String, cost: Int, maxed: Boolean, act: () -> Boolean) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = sciFiCardBg(0xFF0F172A.toInt(), 0xFF1E293B.toInt())
+                setPadding(14, 8, 14, 8)
+            }
+            val inf = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            inf.addView(makeText(ctx, title, 12.5f, Color.WHITE, true))
+            inf.addView(makeText(ctx, status, 10.5f, 0xFF94A3B8.toInt()))
+            row.addView(inf, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val btn = makeButton(ctx, if (maxed) "MAX" else "$cost CR", 0xFF6D28D9.toInt(), enabled = !maxed && p.credits >= cost) {
+                if (act()) onChanged()
+            }
+            row.addView(btn)
+            box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 6 })
+        }
+
+        addEngModule(Localization.text(lang, "مضخم درع (Shield Booster)", "Shield Booster (+28 SHD)"), "${p.shieldBoostersCount}/4", 650, p.shieldBoostersCount >= 4) { engine.buyShieldBooster() }
+        addEngModule(Localization.text(lang, "خزان وقود إضافي (Fuel Tank)", "Extra Fuel Tank (+40 Max)"), "${p.extraFuelTanksCount}/3", 520, p.extraFuelTanksCount >= 3) { engine.buyExtraFuelTank() }
+        addEngModule(Localization.text(lang, "تطوير قفز FSD المهندس", "Engineered FSD Range"), "Lv ${p.fsdEngLevel}/4", 1100, p.fsdEngLevel >= 4) { engine.upgradeFsdEngineering() }
+        addEngModule(Localization.text(lang, "عزل نبضات EMP والمغناطير", "EMP Pulse Hardening"), "Lv ${p.empHardeningLevel}/3", 780, p.empHardeningLevel >= 3) { engine.upgradeEmpHardening() }
+        addEngModule(Localization.text(lang, "مرشح سحب وقود الشمس", "Solar Fuel Scoop Filter"), if (p.fuelScoopFilterOwned) "✓" else "0/1", 720, p.fuelScoopFilterOwned) { engine.buyFuelScoopFilter() }
+        addEngModule(Localization.text(lang, "محركات منخفضة الحرارة", "Cold Stealth Thrusters"), if (p.coldThrustersOwned) "✓" else "0/1", 840, p.coldThrustersOwned) { engine.buyColdThrusters() }
+    }
+
+    fun showEngineeringDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
+        engine.clearHeldInputs()
+        engine.paused = true
+        val lang = engine.language
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF050B18.toInt())
+            setPadding(24, 18, 24, 18)
+            layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        val titleTv = makeText(ctx, Localization.tabShipyardEngineering(lang), 16f, 0xFF38BDF8.toInt(), true)
+        root.addView(titleTv)
+        val scroll = ScrollView(ctx).apply {
+            val h = (ctx.resources.displayMetrics.heightPixels * 0.58f).toInt().coerceAtLeast(240)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h)
+        }
+        val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(box)
+        root.addView(scroll)
+
+        lateinit var dlg: AlertDialog
+        fun refresh() {
+            box.removeAllViews()
+            buildEngineeringTab(ctx, engine, box, inStation = engine.nearestStationInDockRange() != null) {
+                refresh()
+                onSaved()
+            }
+        }
+        val closeBtn = makeButton(ctx, Localization.close(lang), 0xFF334155.toInt()) { dlg.dismiss() }
+        root.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10 })
+        dlg = AlertDialog.Builder(ctx).setView(root).create()
+        dlg.setOnDismissListener { engine.paused = false; onSaved() }
+        refresh()
+        dlg.show()
+        val dlgW = (ctx.resources.displayMetrics.widthPixels * 0.86f).toInt()
+        dlg.window?.setLayout(dlgW, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     fun showGalaxyMapDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
@@ -922,6 +1129,10 @@ object OverlayDialogs {
             }
 
             addMenuBtn(Localization.resume(lang), 0xFF0284C7.toInt()) { dialog.dismiss() }
+            addMenuBtn(Localization.tabShipyardEngineering(lang), 0xFF0E7490.toInt()) {
+                dialog.dismiss()
+                showEngineeringDialog(ctx, engine, onSaved)
+            }
             addMenuBtn(Localization.toggleLang(lang), 0xFF4F46E5.toInt()) {
                 engine.language = if (engine.language == Language.AR) Language.EN else Language.AR
                 rebuild()

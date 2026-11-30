@@ -34,6 +34,10 @@ class SoundEngine {
     private val bhHumBuf = genSweep(0.45f, 58f, 42f, 0.28f, sawtooth = false)
     private val superchargeBuf = genChime(0.38f, 620f, 1480f, 0.34f)
     private val pulsarRadioBuf = genChime(0.14f, 520f, 640f, 0.16f)
+    private val chaffBuf = genNoiseWhoosh(0.14f, 0.25f)
+    private val cloakBuf = genSweep(0.32f, 580f, 140f, 0.24f, sawtooth = false)
+    private val afmuBuf = genChime(0.24f, 440f, 880f, 0.26f)
+    private val canopyCrackBuf = genExplosion(0.18f, 0.38f)
 
     private var lastMiningMs = 0L
     private var lastAlertMs = 0L
@@ -50,6 +54,10 @@ class SoundEngine {
     fun playScanComplete() = playBuffer(scanDoneBuf)
     fun playClick() = playBuffer(clickBuf)
     fun playSupercharge() = playBuffer(superchargeBuf)
+    fun playChaffOrFlare() = playBuffer(chaffBuf)
+    fun playCloakToggle() = playBuffer(cloakBuf)
+    fun playAfmuRepair() = playBuffer(afmuBuf)
+    fun playCanopyCrack() = playBuffer(canopyCrackBuf)
 
     fun playStarRadioTone(freqHz: Float, isBlackHole: Boolean) {
         val now = System.currentTimeMillis()

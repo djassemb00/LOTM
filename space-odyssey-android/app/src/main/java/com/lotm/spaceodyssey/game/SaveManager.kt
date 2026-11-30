@@ -68,6 +68,27 @@ object SaveManager {
         root.put("fsdSupercharge", player.fsdSupercharge.toDouble())
         root.put("heatSinks", player.heatSinkCharges)
 
+        // Section 6: Ship Subsystems & Engineering Persistence
+        root.put("paintJob", player.paintJob.id)
+        root.put("thrusterColor", player.thrusterColor.id)
+        root.put("shieldClass", player.shieldClass.id)
+        root.put("armorComposite", player.armorComposite.id)
+        root.put("weaponMountMode", player.weaponMountMode.id)
+        root.put("fleetCarrierOwned", player.fleetCarrierOwned)
+        root.put("shieldBoosters", player.shieldBoostersCount)
+        root.put("extraFuelTanks", player.extraFuelTanksCount)
+        root.put("fsdEngLevel", player.fsdEngLevel)
+        root.put("empHardening", player.empHardeningLevel)
+        root.put("fuelScoopFilter", player.fuelScoopFilterOwned)
+        root.put("coldThrusters", player.coldThrustersOwned)
+        root.put("shipInsurance", player.shipInsurancePaid)
+        root.put("escapePods", player.escapePodCount)
+        root.put("headlightsOn", player.headlightsOn)
+        root.put("chaffCharges", player.chaffCharges)
+        root.put("flareCharges", player.flareCharges)
+        root.put("scbCharges", player.scbCharges)
+        root.put("afmuCharges", player.afmuCharges)
+
         val visitedArr = JSONArray()
         for (vs in player.visitedSeeds) visitedArr.put(vs)
         root.put("visitedSeeds", visitedArr)
@@ -183,6 +204,33 @@ object SaveManager {
         player.canyonRacesWonCount = root.optInt("canyonRacesWon", 0).coerceAtLeast(0)
         player.fsdSupercharge = root.optDouble("fsdSupercharge", 1.0).toFloat().coerceIn(1.0f, 4.0f)
         player.heatSinkCharges = root.optInt("heatSinks", 3).coerceIn(0, 6)
+
+        // Section 6: Restore Engineering & Subsystems
+        val paintId = root.optString("paintJob", ShipPaintJob.STANDARD.id)
+        player.paintJob = ShipPaintJob.entries.firstOrNull { it.id == paintId } ?: ShipPaintJob.STANDARD
+        val thrustId = root.optString("thrusterColor", ThrusterColor.CYAN.id)
+        player.thrusterColor = ThrusterColor.entries.firstOrNull { it.id == thrustId } ?: ThrusterColor.CYAN
+        val shdId = root.optString("shieldClass", ShieldClass.STANDARD.id)
+        player.shieldClass = ShieldClass.entries.firstOrNull { it.id == shdId } ?: ShieldClass.STANDARD
+        val armId = root.optString("armorComposite", ArmorComposite.STANDARD.id)
+        player.armorComposite = ArmorComposite.entries.firstOrNull { it.id == armId } ?: ArmorComposite.STANDARD
+        val wepId = root.optString("weaponMountMode", WeaponMountMode.GIMBALLED.id)
+        player.weaponMountMode = WeaponMountMode.entries.firstOrNull { it.id == wepId } ?: WeaponMountMode.GIMBALLED
+
+        player.fleetCarrierOwned = root.optBoolean("fleetCarrierOwned", false)
+        player.shieldBoostersCount = root.optInt("shieldBoosters", 0).coerceIn(0, 4)
+        player.extraFuelTanksCount = root.optInt("extraFuelTanks", 0).coerceIn(0, 3)
+        player.fsdEngLevel = root.optInt("fsdEngLevel", 0).coerceIn(0, 4)
+        player.empHardeningLevel = root.optInt("empHardening", 0).coerceIn(0, 3)
+        player.fuelScoopFilterOwned = root.optBoolean("fuelScoopFilter", false)
+        player.coldThrustersOwned = root.optBoolean("coldThrusters", false)
+        player.shipInsurancePaid = root.optBoolean("shipInsurance", true)
+        player.escapePodCount = root.optInt("escapePods", 0).coerceAtLeast(0)
+        player.headlightsOn = root.optBoolean("headlightsOn", true)
+        player.chaffCharges = root.optInt("chaffCharges", 6).coerceIn(0, 6)
+        player.flareCharges = root.optInt("flareCharges", 6).coerceIn(0, 6)
+        player.scbCharges = root.optInt("scbCharges", 3).coerceIn(0, 3)
+        player.afmuCharges = root.optInt("afmuCharges", 4).coerceIn(0, 4)
 
         val visitedArr = root.optJSONArray("visitedSeeds")
         if (visitedArr != null) {

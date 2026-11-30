@@ -6,6 +6,7 @@ import android.opengl.GLSurfaceView
 import com.lotm.spaceodyssey.game.ActiveComet
 import com.lotm.spaceodyssey.game.CameraMode
 import com.lotm.spaceodyssey.game.CompanionStar
+import com.lotm.spaceodyssey.game.FireGroup
 import com.lotm.spaceodyssey.game.FlightDomain
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.LocalNebulaCloud
@@ -318,18 +319,28 @@ class SpaceRenderer(
         val desiredCamPos: Vec3d
         val desiredLookTarget: Vec3d
         val desiredUp: Vec3
-        when (engine.cameraMode) {
-            CameraMode.CHASE -> {
+        when {
+            player.inShipInterior -> {
+                val roomOffsetZ = when (player.interiorRoomIdx) {
+                    0 -> 0.0
+                    1 -> -14.0
+                    else -> -28.0
+                } + player.interiorWalkZ.toDouble()
+                desiredCamPos = player.pos + shipFwdD * roomOffsetZ + shipUpD * 2.2
+                desiredLookTarget = desiredCamPos + shipFwdD * 14.0
+                desiredUp = shipUp
+            }
+            engine.cameraMode == CameraMode.CHASE -> {
                 desiredCamPos = player.pos - shipFwdD * 68.0 + shipUpD * 19.0
                 desiredLookTarget = player.pos + shipFwdD * 140.0
                 desiredUp = shipUp
             }
-            CameraMode.COCKPIT -> {
+            engine.cameraMode == CameraMode.COCKPIT -> {
                 desiredCamPos = player.pos + shipFwdD * 6.0 + shipUpD * 3.0
                 desiredLookTarget = desiredCamPos + shipFwdD * 180.0
                 desiredUp = shipUp
             }
-            CameraMode.ORBIT -> {
+            else -> {
                 val a = engine.totalTime * 0.45
                 desiredCamPos = player.pos + Vec3d(cos(a) * 95.0, 26.0, sin(a) * 95.0)
                 desiredLookTarget = player.pos
@@ -1148,6 +1159,10 @@ class SpaceRenderer(
             s.setFloat("uEmissive", 0.14f)
             s.setFloat("uFlash", 0f)
             s.setFloat("uSpecular", 0.48f)
+            s.setFloat("uWearFactor", 0f)
+            s.setFloat("uCloakFactor", 0f)
+            s.setFloat("uHeadlightPower", if (player.headlightsOn) 1.0f else 0.0f)
+            s.setVec3("uShipForward", shipFwdD.toVec3())
 
             for ((stOrder, st) in sys.stations.withIndex()) {
                 if (st.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
@@ -1417,11 +1432,50 @@ class SpaceRenderer(
                 drawLitObject(s, wingmanModel ?: wreckModels[1], octaMesh, 0.75f)
             }
 
-            // Player Starships (12 Real CC0 Starfighters, Freighters & Cruisers)
-            if (engine.cameraMode != CameraMode.COCKPIT) {
-                s.setVec3("uTintColor", 1f, 1f, 1f)
+            // Section 6 (#293): Personal Mobile Fleet Carrier Battleship
+            if (player.fleetCarrierOwned) {
+                val fcPos = engine.fleetCarrierPos
+                if (fcPos.distanceSqTo(smoothCamPos) <= localDrawMaxSq) {
+                    Mat4.composeTRS(
+                        (fcPos - smoothCamPos).toVec3(),
+                        Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 0.04f),
+                        Vec3(125f, 125f, 220f),
+                        modelMat
+                    )
+                    s.setMat4("uModel", modelMat)
+                    s.setVec3("uTintColor", 0.90f, 0.96f, 1.05f)
+                    s.setFloat("uEmissive", 0.24f)
+                    drawLitObject(s, titanModel ?: stationModels[0], titanMesh, 0.72f)
+                }
+            }
+
+            // Section 6 (#264): Hangar Launched Ship Fighter Drone
+            if (engine.fighterDrone.active && engine.fighterDrone.pos.distanceSqTo(smoothCamPos) <= localDrawMaxSq) {
+                Mat4.composeTRS(
+                    (engine.fighterDrone.pos - smoothCamPos).toVec3(),
+                    engine.fighterDrone.orientation,
+                    Vec3(4.8f, 4.8f, 4.8f),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", 0.55f, 1.05f, 0.85f)
+                s.setFloat("uEmissive", 0.28f)
+                drawLitObject(s, racerModel ?: vanguardModel, vanguardMesh, 0.72f)
+            }
+
+            // Player Starships (12 Real CC0 Starfighters, Freighters & Cruisers) + Paint Jobs & Wear (#260, #261, #291)
+            val hullWear = (1f - (player.hull / player.maxHull()).coerceIn(0f, 1f))
+            val cloakAmt = if (player.cloakTimer > 0f) 0.86f else 0f
+            if (engine.cameraMode != CameraMode.COCKPIT && !player.inShipInterior) {
+                s.setVec3("uTintColor", player.paintJob.r, player.paintJob.g, player.paintJob.b)
                 s.setFloat("uFlash", player.hitFlash)
                 s.setFloat("uEmissive", 0.20f)
+                s.setFloat("uWearFactor", hullWear)
+                s.setFloat("uCloakFactor", cloakAmt)
+                if (cloakAmt > 0.05f) {
+                    GLES30.glEnable(GLES30.GL_BLEND)
+                    GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                }
                 Mat4.composeTRS(
                     (player.pos - smoothCamPos).toVec3(),
                     player.orientation,
@@ -1429,21 +1483,112 @@ class SpaceRenderer(
                     modelMat
                 )
                 s.setMat4("uModel", modelMat)
-                val (shipModel, shipFallback) = when (player.hullType) {
-                    ShipHullType.VANGUARD -> vanguardModel to vanguardMesh
-                    ShipHullType.RACER -> (racerModel ?: vanguardModel) to vanguardMesh
-                    ShipHullType.CARGO_TUG -> (cargoTugModel ?: titanModel) to titanMesh
-                    ShipHullType.DISPATCHER -> (dispatcherModel ?: phantomModel) to phantomMesh
-                    ShipHullType.VALKYRIE -> (valkyrieModel ?: vanguardModel) to vanguardMesh
-                    ShipHullType.TITAN -> titanModel to titanMesh
-                    ShipHullType.COURIER -> (courierModel ?: titanModel) to titanMesh
-                    ShipHullType.CHALLENGER -> (challengerModel ?: vanguardModel) to vanguardMesh
-                    ShipHullType.PHANTOM -> phantomModel to phantomMesh
-                    ShipHullType.OMEN -> (omenModel ?: phantomModel) to phantomMesh
-                    ShipHullType.SAUCER -> (saucerModel ?: titanModel) to titanMesh
-                    ShipHullType.ZENITH -> (zenithModel ?: titanModel) to titanMesh
-                }
+                val (shipModel, shipFallback) = selectPlayerModel(player.hullType)
                 drawLitObject(s, shipModel, shipFallback, 0.68f)
+                if (cloakAmt > 0.05f) {
+                    GLES30.glDisable(GLES30.GL_BLEND)
+                }
+                s.setFloat("uWearFactor", 0f)
+                s.setFloat("uCloakFactor", 0f)
+            } else if (player.inShipInterior) {
+                // Section 6 (#252): Walkable 3D Ship Interior Rooms (Bridge / Corridor / Reactor Core)
+                val rightD = player.orientation.rightDouble()
+                for (rIdx in 0..2) {
+                    val zCenter = -rIdx * 14.0
+                    val roomOrigin = player.pos + shipFwdD * zCenter
+                    val rPos = (roomOrigin - smoothCamPos).toVec3()
+                    // Floor + Ceiling Ribs
+                    Mat4.composeTRS(rPos + (shipUpD * -1.4).toVec3(), player.orientation, Vec3(7.5f, 0.4f, 13.2f), modelMat)
+                    s.setMat4("uModel", modelMat)
+                    s.setVec3("uTintColor", 0.30f, 0.36f, 0.44f)
+                    s.setFloat("uEmissive", 0.10f)
+                    drawLitObject(s, null, unitBoxMesh, 0.35f)
+                    Mat4.composeTRS(rPos + (shipUpD * 3.8).toVec3(), player.orientation, Vec3(7.5f, 0.35f, 13.2f), modelMat)
+                    s.setMat4("uModel", modelMat)
+                    s.setVec3("uTintColor", 0.22f, 0.26f, 0.34f)
+                    drawLitObject(s, null, unitBoxMesh, 0.35f)
+                    // Side Bulkheads
+                    for (side in listOf(-1.0, 1.0)) {
+                        Mat4.composeTRS(
+                            rPos + (rightD * (side * 3.7)).toVec3() + (shipUpD * 1.2).toVec3(),
+                            player.orientation,
+                            Vec3(0.45f, 5.2f, 13.2f),
+                            modelMat
+                        )
+                        s.setMat4("uModel", modelMat)
+                        s.setVec3("uTintColor", 0.36f, 0.44f, 0.54f)
+                        drawLitObject(s, null, unitBoxMesh, 0.45f)
+                    }
+                    // Room-specific interactive machinery
+                    when (rIdx) {
+                        0 -> {
+                            // Bridge Holo Desk & Captain Console
+                            Mat4.composeTRS(rPos + (shipFwdD * 3.8).toVec3(), player.orientation, Vec3(2.8f, 1.2f, 1.0f), modelMat)
+                            s.setMat4("uModel", modelMat)
+                            s.setVec3("uTintColor", 0.16f, 0.85f, 1.0f)
+                            s.setFloat("uEmissive", 0.65f)
+                            drawLitObject(s, null, unitBoxMesh, 0.7f)
+                        }
+                        1 -> {
+                            // Armory / Weapon Racks
+                            for (side in listOf(-1.0, 1.0)) {
+                                Mat4.composeTRS(rPos + (rightD * (side * 2.5)).toVec3() + (shipUpD * 0.5).toVec3(), player.orientation, Vec3(0.8f, 2.2f, 5.5f), modelMat)
+                                s.setMat4("uModel", modelMat)
+                                s.setVec3("uTintColor", 0.85f, 0.45f, 0.22f)
+                                s.setFloat("uEmissive", 0.35f)
+                                drawLitObject(s, null, unitBoxMesh, 0.6f)
+                            }
+                        }
+                        else -> {
+                            // Fusion Reactor Core Bay
+                            Mat4.composeTRS(rPos + (shipUpD * 1.0).toVec3(), Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 1.8f), Vec3(2.2f, 2.2f, 2.2f), modelMat)
+                            s.setMat4("uModel", modelMat)
+                            val coreCol = if (player.reactorOverclock) Vec3(1.0f, 0.35f, 0.18f) else Vec3(0.25f, 0.92f, 1.0f)
+                            s.setVec3("uTintColor", coreCol)
+                            s.setFloat("uEmissive", 0.95f)
+                            drawLitObject(s, null, octaMesh, 0.85f)
+                        }
+                    }
+                }
+            } else {
+                // Section 6 (#253, #267): Interactive 3D Cockpit Frame & Weapon Mounts
+                val rightD = player.orientation.rightDouble()
+                val cockpitOrigin = (player.pos + shipFwdD * 9.5 + shipUpD * 1.9 - smoothCamPos).toVec3()
+                s.setFloat("uWearFactor", hullWear * 0.6f)
+                // Dashboard Console & 3D Holographic Sub-System MFD
+                Mat4.composeTRS(cockpitOrigin + (shipFwdD * 1.4 - shipUpD * 0.65).toVec3(), player.orientation, Vec3(2.8f, 0.55f, 0.9f), modelMat)
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", 0.14f, 0.20f, 0.28f)
+                s.setFloat("uEmissive", 0.22f)
+                drawLitObject(s, null, unitBoxMesh, 0.5f)
+
+                // Canopy Struts Left/Right
+                for (side in listOf(-1.0, 1.0)) {
+                    Mat4.composeTRS(
+                        cockpitOrigin + (rightD * (side * 1.55) + shipFwdD * 1.1 + shipUpD * 0.6).toVec3(),
+                        player.orientation,
+                        Vec3(0.14f, 1.85f, 2.8f),
+                        modelMat
+                    )
+                    s.setMat4("uModel", modelMat)
+                    s.setVec3("uTintColor", 0.24f, 0.28f, 0.34f)
+                    s.setFloat("uEmissive", 0.08f)
+                    drawLitObject(s, null, unitBoxMesh, 0.4f)
+
+                    // Section 6 (#289): Visible Weapon Hardpoints flanking Cockpit
+                    Mat4.composeTRS(
+                        cockpitOrigin + (rightD * (side * 2.8) + shipFwdD * 2.4 - shipUpD * 0.9).toVec3(),
+                        player.orientation,
+                        Vec3(0.55f, 0.45f, 2.6f),
+                        modelMat
+                    )
+                    s.setMat4("uModel", modelMat)
+                    val wepTint = if (player.fireGroup == FireGroup.GROUP_1) Vec3(0.42f, 0.85f, 1.0f) else Vec3(1.0f, 0.52f, 0.24f)
+                    s.setVec3("uTintColor", wepTint)
+                    s.setFloat("uEmissive", 0.35f)
+                    drawLitObject(s, null, unitBoxMesh, 0.65f)
+                }
+                s.setFloat("uWearFactor", 0f)
             }
         }
 
@@ -1676,6 +1821,73 @@ class SpaceRenderer(
                 fx.setMat4("uModel", modelMat)
                 fx.setVec4("uFxColor", p.r, p.g, p.b, alpha * 0.9f)
                 unitBoxMesh?.draw()
+            }
+
+            // Section 6 (#256, #257): Chaff Radar Clouds & Thermal Flare Decoys
+            for (dec in engine.decoys) {
+                if (dec.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val dAlpha = (dec.life / 6.0f).coerceIn(0f, 1f)
+                val sz = if (dec.isFlare) 9.5f else 18.0f
+                Mat4.composeTRS((dec.pos - smoothCamPos).toVec3(), Quat.IDENTITY, Vec3(sz, sz, sz), modelMat)
+                fx.setMat4("uModel", modelMat)
+                fx.setInt("uFxMode", 1)
+                if (dec.isFlare) {
+                    fx.setVec4("uFxColor", 1.0f, 0.72f, 0.25f, dAlpha * 0.92f)
+                } else {
+                    fx.setVec4("uFxColor", 0.55f, 0.85f, 1.0f, dAlpha * 0.65f)
+                }
+                sphereMesh?.draw()
+            }
+
+            // Section 6 (#276, #295): Wingtip Strobe & Distress Beacon Flashers
+            val strobePulse = if (sin(engine.totalTime * 11f) > 0.6f) 1.0f else 0.15f
+            if (engine.cameraMode != CameraMode.COCKPIT && !player.inShipInterior) {
+                val rightD = player.orientation.rightDouble()
+                for (side in listOf(-1.0, 1.0)) {
+                    val tipPos = (player.pos + rightD * (side * 15.0) - smoothCamPos).toVec3()
+                    Mat4.composeTRS(tipPos, Quat.IDENTITY, Vec3(2.8f, 2.8f, 2.8f), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 1)
+                    if (player.distressBeaconActive) {
+                        fx.setVec4("uFxColor", 1.0f, 0.25f, 0.15f, strobePulse * 0.95f)
+                    } else if (side < 0.0) {
+                        fx.setVec4("uFxColor", 1.0f, 0.20f, 0.20f, strobePulse * 0.80f)
+                    } else {
+                        fx.setVec4("uFxColor", 0.20f, 1.0f, 0.45f, strobePulse * 0.80f)
+                    }
+                    sphereMesh?.draw()
+                }
+            }
+
+            // Section 6 (#297): Auto-Docking Holographic Corridor Guide
+            if (player.autoDockingActive) {
+                val stNear = sys.stations.minByOrNull { it.pos.distanceSqTo(player.pos) }
+                if (stNear != null && stNear.pos.distanceTo(player.pos) < 8_000.0) {
+                    val diff = stNear.pos - player.pos
+                    val dist = diff.length().coerceAtLeast(10.0)
+                    val dirD = diff / dist
+                    val mid = (player.pos + stNear.pos) * 0.5
+                    val qDock = Quat.lookRotation(dirD.toVec3(), Vec3.UP)
+                    Mat4.composeTRS((mid - smoothCamPos).toVec3(), qDock, Vec3(4.5f, 4.5f, dist.toFloat()), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 0)
+                    fx.setVec4("uFxColor", 0.25f, 1.0f, 0.55f, 0.52f)
+                    unitBoxMesh?.draw()
+                }
+            }
+
+            // Section 6 (#269): Canopy Crack Glass Warning Lines in Cockpit Mode
+            if (player.canopyCracked && engine.cameraMode == CameraMode.COCKPIT && !player.inShipInterior) {
+                val glassPos = (player.pos + shipFwdD * 9.8 + shipUpD * 2.8 - smoothCamPos).toVec3()
+                for (cIdx in 0 until 4) {
+                    val ang = -0.6f + cIdx * 0.42f
+                    val qCrack = player.orientation * Quat.fromAxisAngle(Vec3.FORWARD, ang)
+                    Mat4.composeTRS(glassPos, qCrack, Vec3(0.05f, 2.2f, 0.05f), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 0)
+                    fx.setVec4("uFxColor", 0.88f, 0.96f, 1.0f, 0.85f)
+                    unitBoxMesh?.draw()
+                }
             }
 
             GLES30.glEnable(GLES30.GL_CULL_FACE)

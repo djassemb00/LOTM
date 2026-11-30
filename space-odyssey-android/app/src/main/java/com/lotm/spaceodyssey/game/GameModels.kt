@@ -634,6 +634,68 @@ enum class EnemyAiState {
     PATROL, ENGAGE, EVADE
 }
 
+enum class SubTargetSystem(val nameAr: String, val nameEn: String) {
+    HULL("الهيكل العام", "Main Hull"),
+    ENGINES("المحركات الدافعة", "Thruster Engines"),
+    SHIELDS("مولد الدروع", "Shield Generator"),
+    WEAPONS("نقاط التسليح", "Weapon Hardpoints")
+}
+
+enum class ShipPaintJob(val id: String, val nameAr: String, val nameEn: String, val r: Float, val g: Float, val b: Float) {
+    STANDARD("standard", "رمادي التيتانيوم", "Titanium Standard", 1.0f, 1.0f, 1.0f),
+    CRIMSON_ACE("crimson", "أحمر قرمزي قتالي", "Crimson Interceptor", 1.25f, 0.58f, 0.52f),
+    COBALT_NAVY("cobalt", "أزرق كوبالت أسطولي", "Cobalt Fleet Navy", 0.58f, 0.84f, 1.28f),
+    GOLD_IMP("gold", "طلاء ذهبي إمبراطوري", "Imperial Gold", 1.32f, 1.08f, 0.45f),
+    STEALTH_MATTE("stealth", "أسود فحمي شبحي", "Matte Carbon Stealth", 0.34f, 0.36f, 0.42f)
+}
+
+enum class ThrusterColor(val id: String, val nameAr: String, val nameEn: String, val r: Float, val g: Float, val b: Float) {
+    CYAN("cyan", "بلازما سماوي", "Cyan Plasma", 0.25f, 0.85f, 1.0f),
+    CRIMSON("crimson", "أيون قرمزي", "Crimson Ion", 1.0f, 0.24f, 0.18f),
+    GOLD("gold", "شمس ذهبي", "Solar Gold", 1.0f, 0.82f, 0.20f),
+    EMERALD("emerald", "زمردي فائق", "Emerald Fusion", 0.20f, 1.0f, 0.55f)
+}
+
+enum class ShieldClass(val id: String, val nameAr: String, val nameEn: String, val capMult: Float, val regenMult: Float, val wattCost: Int) {
+    STANDARD("std", "درع متوازن قياسي", "Standard Shield", 1.0f, 1.0f, 220),
+    BI_WEAVE("biweave", "درع سريع الشحن (Bi-Weave)", "Bi-Weave Fast Regen", 0.78f, 2.25f, 180),
+    PRISMATIC("prismatic", "درع منشوري فائق المتانة", "Prismatic Heavy Matrix", 1.48f, 0.62f, 320)
+}
+
+enum class ArmorComposite(val id: String, val nameAr: String, val nameEn: String, val hullMult: Float, val massMult: Double, val heatResist: Float) {
+    STANDARD("std", "فولاذ فضائي قياسي", "Standard Alloy", 1.0f, 1.0, 1.0f),
+    LIGHTWEIGHT("light", "سبائك خفيفة عالية المناورة", "Lightweight Composite", 0.88f, 0.84, 1.0f),
+    MILITARY("military", "تدريع عسكري معزز", "Military Grade Composite", 1.45f, 1.18, 0.90f),
+    THERMAL_MIRRORED("thermal", "درع عاكس للإشعاع والحرارة", "Mirrored Thermal Armor", 1.15f, 1.06, 0.60f)
+}
+
+enum class WeaponMountMode(val id: String, val nameAr: String, val nameEn: String, val dmgMult: Float) {
+    GIMBALLED("gimballed", "توجيه حر (Gimballed)", "Gimballed Auto-Track", 1.0f),
+    FIXED("fixed", "مدفع ثابت فائق الضرر (Fixed)", "Fixed High-DPS", 1.28f),
+    TURRETED("turreted", "برج 360° آلي (Turret)", "360° Auto Turret", 0.82f)
+}
+
+enum class FireGroup(val nameAr: String, val nameEn: String) {
+    GROUP_1("المجموعة 1 (ليزر/صاروخ)", "Group 1 (Laser/Missile)"),
+    GROUP_2("المجموعة 2 (تشويش EMP/ثقيل)", "Group 2 (EMP/Overcharge)")
+}
+
+class DecoyCountermeasure(
+    var pos: Vec3d,
+    var vel: Vec3d,
+    val isFlare: Boolean,
+    var life: Float = 6.0f
+)
+
+class ShipFighterDrone(
+    var active: Boolean = false,
+    var pos: Vec3d = Vec3d.ZERO,
+    var vel: Vec3d = Vec3d.ZERO,
+    var orientation: Quat = Quat.IDENTITY,
+    var fireCooldown: Float = 0f,
+    var hp: Float = 80f
+)
+
 class EnemyShip(
     val id: String,
     val nameAr: String,
@@ -654,9 +716,16 @@ class EnemyShip(
     var hitFlash: Float = 0f,
     var patrolAngle: Float = 0f,
     var prevVel: Vec3d = Vec3d.ZERO,
-    var accel: Vec3d = Vec3d.ZERO
+    var accel: Vec3d = Vec3d.ZERO,
+    val subMaxHp: Float = maxHp * 0.45f,
+    var enginesHp: Float = maxHp * 0.45f,
+    var shieldsGenHp: Float = maxHp * 0.45f,
+    var weaponsHp: Float = maxHp * 0.45f
 ) {
     val alive: Boolean get() = hp > 0f
+    val enginesDisabled: Boolean get() = enginesHp <= 0f
+    val shieldsDisabled: Boolean get() = shieldsGenHp <= 0f
+    val weaponsDisabled: Boolean get() = weaponsHp <= 0f
 }
 
 class WingmanDrone(
@@ -899,6 +968,84 @@ class PlayerState {
     var pulsarBeamHit: Boolean = false
     var starRadioTimer: Float = 0f
 
+    // Section 6: Ship Subsystems, Engineering, Customization, Canopy & Fleet Carrier
+    var targetSubSystem: SubTargetSystem = SubTargetSystem.HULL
+    var paintJob: ShipPaintJob = ShipPaintJob.STANDARD
+    var thrusterColor: ThrusterColor = ThrusterColor.CYAN
+    var shieldClass: ShieldClass = ShieldClass.STANDARD
+    var armorComposite: ArmorComposite = ArmorComposite.STANDARD
+    var weaponMountMode: WeaponMountMode = WeaponMountMode.GIMBALLED
+    var fireGroup: FireGroup = FireGroup.GROUP_1
+
+    var silentRunning: Boolean = false
+    var reactorOverclock: Boolean = false
+    var cloakTimer: Float = 0f
+    var cloakCooldown: Float = 0f
+    var headlightsOn: Boolean = true
+    var cargoScoopOpen: Boolean = false
+    var pointDefenseActive: Boolean = true
+    var autoDockingActive: Boolean = false
+    var distressBeaconActive: Boolean = false
+    var empHardeningLevel: Int = 0
+    var interdictorDisruptorOwned: Boolean = false
+    var fuelScoopFilterOwned: Boolean = false
+    var coldThrustersOwned: Boolean = false
+    var extraFuelTanksCount: Int = 0
+    var shieldBoostersCount: Int = 0
+    var fsdEngLevel: Int = 0
+
+    var chaffCharges: Int = 6
+    var flareCharges: Int = 6
+    var chaffActiveTimer: Float = 0f
+    var scbCharges: Int = 3
+    var afmuCharges: Int = 4
+    var limpetCharges: Int = 4
+
+    var scannerPowered: Boolean = true
+    var shieldsPowered: Boolean = true
+    var weaponsPowered: Boolean = true
+    var lifeSupportPowered: Boolean = true
+
+    var canopyCracked: Boolean = false
+    var canopyOxygenTimer: Float = 120f
+    var emergencyBatteryActive: Boolean = false
+    var hullStressPct: Float = 0f
+    var fighterBayActive: Boolean = false
+    var fleetCarrierOwned: Boolean = false
+    var shipInsurancePaid: Boolean = true
+    var escapePodCount: Int = 0
+    var storedShips: MutableMap<ShipHullType, Long> = HashMap()
+
+    var inShipInterior: Boolean = false
+    var interiorRoomIdx: Int = 0 // 0=Bridge, 1=Corridor, 2=Reactor Bay
+    var interiorWalkZ: Float = 0f
+
+    fun maxFuelCapacity(): Float = maxFuel + extraFuelTanksCount * 40f
+
+    fun powerCapacityWatts(): Int {
+        val baseW = 700 + (upgrades[UpgradeType.ENGINE]!! - 1) * 140 + (if (hullType.dryMassTons > 90) 220 else 0)
+        return if (reactorOverclock) (baseW * 1.35f).toInt() else baseW
+    }
+
+    fun powerUsedWatts(): Int {
+        var w = 140 // Core thrusters + life basics
+        if (shieldsPowered) w += shieldClass.wattCost + shieldBoostersCount * 45
+        if (weaponsPowered) w += 150 + (upgrades[UpgradeType.WEAPON]!! - 1) * 35
+        if (scannerPowered) w += 85
+        if (lifeSupportPowered) w += 65
+        if (pointDefenseActive) w += 55
+        if (headlightsOn) w += 20
+        return w
+    }
+
+    fun powerOverloadPenalty(): Boolean = powerUsedWatts() > powerCapacityWatts()
+
+    fun turnRateFactor(): Float {
+        val focusTurn = if (powerFocus == PowerFocus.ENG) 1.18f else if (powerFocus == PowerFocus.SYS) 0.92f else 1.0f
+        val massTurn = (1.0 / armorComposite.massMult).toFloat()
+        return (focusTurn * massTurn / hullType.inertiaFactor).coerceIn(0.45f, 1.8f)
+    }
+
     // Section 3: Planetary Entry, Landing, Rover & EVA Surface Exploration
     var beaconsPlacedCount: Int = 0
     var outpostsBuiltCount: Int = 0
@@ -934,15 +1081,18 @@ class PlayerState {
     var canyonRingsCleared: Int = 0
 
     fun cargoMassTons(): Double = usedCargo() * 2.5
-    fun totalMassTons(): Double = hullType.dryMassTons + cargoMassTons()
+    fun totalMassTons(): Double = (hullType.dryMassTons * armorComposite.massMult) + cargoMassTons() + shieldBoostersCount * 3.0 + extraFuelTanksCount * 4.0
     fun massAccelFactor(): Double = (hullType.dryMassTons / totalMassTons().coerceAtLeast(1.0)).coerceIn(0.42, 1.0)
     fun remainingDeltaVMps(): Double {
-        val ispBase = 16_000.0 + (upgrades[UpgradeType.ENGINE]!! - 1) * 4_500.0
-        return OrbitalMechanics.computeDeltaVMps(ispBase, hullType.dryMassTons, cargoMassTons(), (fuel / maxFuel).toDouble())
+        val ispBase = 16_000.0 + (upgrades[UpgradeType.ENGINE]!! - 1) * 4_500.0 + fsdEngLevel * 2_500.0
+        return OrbitalMechanics.computeDeltaVMps(ispBase, hullType.dryMassTons, cargoMassTons(), (fuel / maxFuelCapacity()).toDouble())
     }
 
-    fun maxHull(): Float = hullType.baseHull + (upgrades[UpgradeType.HULL]!! - 1) * 45f
-    fun maxShield(): Float = hullType.baseShield + (upgrades[UpgradeType.SHIELD]!! - 1) * 35f
+    fun maxHull(): Float = (hullType.baseHull + (upgrades[UpgradeType.HULL]!! - 1) * 45f) * armorComposite.hullMult
+    fun maxShield(): Float {
+        val base = hullType.baseShield + (upgrades[UpgradeType.SHIELD]!! - 1) * 35f
+        return base * shieldClass.capMult + shieldBoostersCount * 28f
+    }
 
     fun maxSublightSpeed(): Double {
         val focusMult = when (powerFocus) {
@@ -951,22 +1101,28 @@ class PlayerState {
             else -> 0.88
         }
         val coldMult = if (coldBatteryPenalty) 0.86 else 1.0
-        return (hullType.baseMaxSpeed + (upgrades[UpgradeType.ENGINE]!! - 1) * 320.0) * focusMult * massAccelFactor() * coldMult
+        val powerMult = if (powerOverloadPenalty()) 0.70 else 1.0
+        val emergMult = if (emergencyBatteryActive && fuel <= 0.1f) 0.35 else 1.0
+        return (hullType.baseMaxSpeed + (upgrades[UpgradeType.ENGINE]!! - 1) * 320.0) * focusMult * massAccelFactor() * coldMult * powerMult * emergMult
     }
 
     fun maxSupercruiseC(): Double {
         val focusMult = if (powerFocus == PowerFocus.ENG) 1.25 else 1.0
-        return (60.0 + (upgrades[UpgradeType.ENGINE]!! - 1) * 55.0) * focusMult
+        return (60.0 + (upgrades[UpgradeType.ENGINE]!! - 1) * 55.0 + fsdEngLevel * 25.0) * focusMult
     }
 
     fun maxCargo(): Int = hullType.baseCargo + (upgrades[UpgradeType.CARGO]!! - 1) * 14
     fun laserDamage(): Float {
         val focusMult = if (powerFocus == PowerFocus.WEP) 1.25f else 1.0f
-        return (16f + (upgrades[UpgradeType.WEAPON]!! - 1) * 7f) * focusMult
+        val ocMult = if (reactorOverclock) 1.35f else 1.0f
+        return (16f + (upgrades[UpgradeType.WEAPON]!! - 1) * 7f) * focusMult * weaponMountMode.dmgMult * ocMult
     }
     fun fireRate(): Float = if (powerFocus == PowerFocus.WEP) hullType.baseFireRate * 0.72f else hullType.baseFireRate
     fun miningPower(): Float = 26f + (upgrades[UpgradeType.SCANNER]!! - 1) * 12f
-    fun scanRangeMeters(): Double = 4_800.0 + (upgrades[UpgradeType.SCANNER]!! - 1) * 1_200.0
+    fun scanRangeMeters(): Double {
+        val base = 4_800.0 + (upgrades[UpgradeType.SCANNER]!! - 1) * 1_200.0
+        return if (scannerPowered) base * 1.45 else base * 0.45
+    }
     fun maxMissiles(): Int = hullType.missileCap + (upgrades[UpgradeType.WEAPON]!! - 1)
 
     fun usedCargo(): Int = cargo.values.sum()
@@ -1096,5 +1252,27 @@ data class HudSnapshot(
     val solarCollectorsActive: Boolean = false,
     val eclipseShielded: Boolean = false,
     val inExclusionZone: Boolean = false,
-    val radiationFluxWatts: Double = 0.0
+    val radiationFluxWatts: Double = 0.0,
+    val subTarget: SubTargetSystem = SubTargetSystem.HULL,
+    val silentRunning: Boolean = false,
+    val cloakActive: Boolean = false,
+    val reactorOverclock: Boolean = false,
+    val headlightsOn: Boolean = true,
+    val cargoScoopOpen: Boolean = false,
+    val canopyCracked: Boolean = false,
+    val canopyOxygenTimer: Float = 120f,
+    val hullStressPct: Float = 0f,
+    val chaffCharges: Int = 6,
+    val flareCharges: Int = 6,
+    val scbCharges: Int = 3,
+    val afmuCharges: Int = 4,
+    val fireGroup: FireGroup = FireGroup.GROUP_1,
+    val inShipInterior: Boolean = false,
+    val interiorRoomIdx: Int = 0,
+    val rearThreatDist: String? = null,
+    val usedWatts: Int = 400,
+    val totalWatts: Int = 700,
+    val fleetCarrierOwned: Boolean = false,
+    val autoDockingActive: Boolean = false,
+    val distressBeaconActive: Boolean = false
 )

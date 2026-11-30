@@ -34,7 +34,14 @@ class GameEngine(
     val debrisChunks = ArrayList<DebrisChunk>(32)
     val deployedProbes = ArrayList<DeployedProbe>(6)
     val shockwaves = ArrayList<ShockwaveRing>(8)
+    val decoys = ArrayList<DecoyCountermeasure>(16)
+    val fighterDrone = ShipFighterDrone()
     val particles = ParticleSystem(540)
+
+    var fleetCarrierPos: Vec3d = Vec3d(2_200.0, 220.0, -3_200.0)
+    private var pointDefenseCooldown: Float = 0f
+    private var hullLeakAccum: Float = 0f
+    private var distressRescueTimer: Float = 0f
 
     // Settings & state
     var language: Language = Language.AR
@@ -306,6 +313,55 @@ class GameEngine(
             player.missiles = player.maxMissiles()
             player.cargo.clear()
 
+            // Reset Section 6 engineering/subsystems
+            player.targetSubSystem = SubTargetSystem.HULL
+            player.paintJob = ShipPaintJob.STANDARD
+            player.thrusterColor = ThrusterColor.CYAN
+            player.shieldClass = ShieldClass.STANDARD
+            player.armorComposite = ArmorComposite.STANDARD
+            player.weaponMountMode = WeaponMountMode.GIMBALLED
+            player.fireGroup = FireGroup.GROUP_1
+            player.silentRunning = false
+            player.reactorOverclock = false
+            player.cloakTimer = 0f
+            player.cloakCooldown = 0f
+            player.headlightsOn = true
+            player.cargoScoopOpen = false
+            player.pointDefenseActive = true
+            player.autoDockingActive = false
+            player.distressBeaconActive = false
+            player.empHardeningLevel = 0
+            player.interdictorDisruptorOwned = false
+            player.fuelScoopFilterOwned = false
+            player.coldThrustersOwned = false
+            player.extraFuelTanksCount = 0
+            player.shieldBoostersCount = 0
+            player.fsdEngLevel = 0
+            player.chaffCharges = 6
+            player.flareCharges = 6
+            player.chaffActiveTimer = 0f
+            player.scbCharges = 3
+            player.afmuCharges = 4
+            player.limpetCharges = 4
+            player.scannerPowered = true
+            player.shieldsPowered = true
+            player.weaponsPowered = true
+            player.lifeSupportPowered = true
+            player.canopyCracked = false
+            player.canopyOxygenTimer = 120f
+            player.emergencyBatteryActive = false
+            player.hullStressPct = 0f
+            player.fighterBayActive = false
+            player.fleetCarrierOwned = false
+            player.shipInsurancePaid = true
+            player.escapePodCount = 0
+            player.storedShips.clear()
+            player.inShipInterior = false
+            player.interiorRoomIdx = 0
+            player.interiorWalkZ = 0f
+            decoys.clear()
+            fighterDrone.active = false
+
             player.totalLyTraveled = 0.0
             player.visitedSeeds.clear()
             player.visitedSeeds.add(activeSystem.seed)
@@ -401,6 +457,13 @@ class GameEngine(
             if (player.fuelPurgeCooldown > 0f) player.fuelPurgeCooldown = (player.fuelPurgeCooldown - dt).coerceAtLeast(0f)
             if (player.probeCooldown > 0f) player.probeCooldown = (player.probeCooldown - dt).coerceAtLeast(0f)
             if (player.heatSinkCooldown > 0f) player.heatSinkCooldown = (player.heatSinkCooldown - dt).coerceAtLeast(0f)
+            if (player.chaffActiveTimer > 0f) player.chaffActiveTimer = (player.chaffActiveTimer - dt).coerceAtLeast(0f)
+            if (player.cloakTimer > 0f) {
+                player.cloakTimer = (player.cloakTimer - dt).coerceAtLeast(0f)
+                player.heat = (player.heat + dt * 5.2f).coerceAtMost(155f)
+            }
+            if (player.cloakCooldown > 0f) player.cloakCooldown = (player.cloakCooldown - dt).coerceAtLeast(0f)
+            if (pointDefenseCooldown > 0f) pointDefenseCooldown = (pointDefenseCooldown - dt).coerceAtLeast(0f)
             if (slingshotBannerCooldown > 0f) slingshotBannerCooldown = (slingshotBannerCooldown - dt).coerceAtLeast(0f)
 
             val sys = currentSystem()
@@ -484,6 +547,7 @@ class GameEngine(
             }
 
             updatePlayerFlight(dt, sys)
+            updateSection6Subsystems(dt, sys)
             updateWingman(dt, sys)
             updateProbesAndDebris(dt, sys)
             updateWeaponsAndMining(dt, sys)
@@ -971,25 +1035,28 @@ class GameEngine(
         val canBoost = boostHeld && player.fuel > 0.5f && !player.supercruiseActive
         // Payload mass increases fuel burn (#62)
         val massFuelMult = (1.0 / player.massAccelFactor()).toFloat().coerceIn(1.0f, 1.85f)
+        val coldThrusterSave = if (player.coldThrustersOwned) 0.72f else 1.0f
         if (canBoost) {
             player.fuel = (player.fuel - dt * 4.5f * massFuelMult).coerceAtLeast(0f)
-            player.heat = (player.heat + dt * 11f).coerceAtMost(155f)
+            player.heat = (player.heat + dt * 11f * coldThrusterSave).coerceAtMost(155f)
         } else if (abs(throttle) > 0.65f && !player.supercruiseActive) {
             // Subtle fuel consumption scaled by total payload mass
             player.fuel = (player.fuel - dt * 0.18f * (massFuelMult - 0.7f)).coerceAtLeast(0f)
         } else {
             val solarPenalty = if (player.solarPanelsBroken || player.coldBatteryPenalty) 0.55f else 1.0f
             val passiveRecov = (if (player.powerFocus == PowerFocus.ENG) 0.72f else 0.46f) * solarPenalty
-            player.fuel = (player.fuel + dt * passiveRecov).coerceAtMost(player.maxFuel)
+            player.fuel = (player.fuel + dt * passiveRecov).coerceAtMost(player.maxFuelCapacity())
         }
 
-        // Solar Fuel Scooping & Thermal Heat near stars (mitigated by Solar Eclipse Shielding #230)!
+        // Solar Fuel Scooping & Thermal Heat near stars (mitigated by Solar Eclipse Shielding #230 & Scoop Filter #290)!
         val distFromSun = player.pos.length()
         val scoopRange = sys.sunRadiusMeters * 3.2 + 2_000_000.0
-        if (sys.starKind != StarKind.BLACK_HOLE && sys.starKind != StarKind.BLACK_DWARF && distFromSun <= scoopRange && player.fuel < player.maxFuel) {
+        if (sys.starKind != StarKind.BLACK_HOLE && sys.starKind != StarKind.BLACK_DWARF && distFromSun <= scoopRange && player.fuel < player.maxFuelCapacity()) {
             player.scoopingFuel = true
-            player.fuel = (player.fuel + dt * 7.8f).coerceAtMost(player.maxFuel)
-            val heatGain = if (player.eclipseShielded) 0.8f else 7.0f
+            val scoopRate = if (player.fuelScoopFilterOwned) 12.0f else 7.8f
+            player.fuel = (player.fuel + dt * scoopRate).coerceAtMost(player.maxFuelCapacity())
+            val filterMult = if (player.fuelScoopFilterOwned) 0.52f else 1.0f
+            val heatGain = (if (player.eclipseShielded) 0.8f else 7.0f) * filterMult * player.armorComposite.heatResist
             player.heat = (player.heat + dt * heatGain).coerceAtMost(155f)
         } else {
             player.scoopingFuel = false
@@ -997,14 +1064,23 @@ class GameEngine(
 
         if (player.solarCollectorsActive && !player.solarPanelsBroken && sys.starKind != StarKind.BLACK_HOLE) {
             val proxFactor = (1.5 / (distFromSun / AstronomicalUnits.AU_METERS).coerceAtLeast(0.3)).toFloat().coerceIn(0.4f, 3.0f)
-            player.shield = (player.shield + dt * 2.8f * proxFactor).coerceAtMost(player.maxShield())
-            player.fuel = (player.fuel + dt * 1.4f * proxFactor).coerceAtMost(player.maxFuel)
+            if (player.shieldsPowered) {
+                player.shield = (player.shield + dt * 2.8f * proxFactor).coerceAtMost(player.maxShield())
+            }
+            player.fuel = (player.fuel + dt * 1.4f * proxFactor).coerceAtMost(player.maxFuelCapacity())
         }
 
-        // Radiative Cooling (#85) + Eclipse Cooling (#230) + Reactor Meltdown Explosion > 150% (#82)
+        // Radiative Cooling (#85) + Eclipse Cooling (#230) + Silent Running Heat Trap (#255) + Overclock (#294)
         val coldBonus = if (player.coldBatteryPenalty) 4.0f else 0f
         val eclipseCool = if (player.eclipseShielded) 12.0f else 0f
-        val coolRate = (if (player.powerFocus == PowerFocus.WEP) 16f else 11.5f) + coldBonus + eclipseCool
+        val baseCool = (if (player.powerFocus == PowerFocus.WEP) 16f else 11.5f) + coldBonus + eclipseCool
+        val coolRate = if (player.silentRunning) 0f else baseCool
+        if (player.silentRunning) {
+            player.heat = (player.heat + dt * 5.8f).coerceAtMost(155f)
+        }
+        if (player.reactorOverclock) {
+            player.heat = (player.heat + dt * 3.4f).coerceAtMost(155f)
+        }
         player.heat = (player.heat - coolRate * dt).coerceIn(14f, 155f)
         if (player.heat >= 86f) {
             soundEngine?.playAlert()
@@ -1213,13 +1289,27 @@ class GameEngine(
             }
         }
 
-        // Thruster & canopy space dust particles (local relative!)
+        // Thruster & canopy space dust particles (local relative!) + Custom Thruster Colors (#273) + Hull Sparks (#261)
         val speed = player.vel.length()
         thrusterEmitAccum += dt * (if (player.supercruiseActive || canBoost) 45f else if (speed > 80.0) 24f else 6f)
         while (thrusterEmitAccum >= 1f) {
             thrusterEmitAccum -= 1f
             val tailLocalOffset = -player.orientation.forward() * 14f
-            particles.emitThruster(tailLocalOffset, -player.orientation.forward(), canBoost || player.supercruiseActive)
+            particles.emitThruster(
+                tailLocalOffset,
+                -player.orientation.forward(),
+                canBoost || player.supercruiseActive,
+                player.thrusterColor.r,
+                player.thrusterColor.g,
+                player.thrusterColor.b
+            )
+        }
+        if (player.hull < player.maxHull() * 0.55f) {
+            hullLeakAccum += dt * 12f
+            while (hullLeakAccum >= 1f) {
+                hullLeakAccum -= 1f
+                particles.emitHullLeak(-player.orientation.forward() * 8f)
+            }
         }
 
         val speedRatio = (speed / 1_400.0).toFloat().coerceAtMost(3.0f)
@@ -1235,11 +1325,16 @@ class GameEngine(
         }
 
         if (player.hitFlash > 0f) player.hitFlash = (player.hitFlash - dt * 5f).coerceAtLeast(0f)
-        if (player.shieldRegenDelay > 0f) {
+        if (!player.shieldsPowered || player.silentRunning) {
+            // Silent running drops active shield emissions (#255) & powered-off shields fade
+            if (player.shield > 0f) {
+                player.shield = (player.shield - dt * 14f).coerceAtLeast(0f)
+            }
+        } else if (player.shieldRegenDelay > 0f) {
             player.shieldRegenDelay -= dt
         } else if (player.shield < player.maxShield()) {
             val focusBonus = if (player.powerFocus == PowerFocus.SYS) 1.65f else 1.0f
-            val regenRate = (8f + (player.upgrades[UpgradeType.SHIELD]!! - 1) * 3.5f) * focusBonus
+            val regenRate = (8f + (player.upgrades[UpgradeType.SHIELD]!! - 1) * 3.5f) * focusBonus * player.shieldClass.regenMult
             player.shield = (player.shield + regenRate * dt).coerceAtMost(player.maxShield())
         }
 
@@ -1363,23 +1458,39 @@ class GameEngine(
         val rightD = player.orientation.rightDouble()
 
         if (fireLaserHeld && !player.supercruiseActive && player.laserCooldown <= 0f) {
-            player.laserCooldown = player.fireRate()
-            player.heat = (player.heat + 2.8f).coerceAtMost(155f)
+            if (!player.weaponsPowered) {
+                showBanner(Localization.text(language, "الأسلحة مفصولة عن الطاقة! شغّلها من شبكة الطاقة", "Weapons Unpowered — Enable in Power Grid!"), 1.8f)
+                player.laserCooldown = 0.5f
+                return
+            }
+            if (player.cloakTimer > 0f) {
+                player.cloakTimer = 0f
+                showBanner(Localization.text(language, "تم كشف الإخفاء بسبب إطلاق النار!", "Cloak Disengaged on Weapon Fire!"), 2.0f)
+            }
+            val isGroup2 = player.fireGroup == FireGroup.GROUP_2
+            player.laserCooldown = if (isGroup2) player.fireRate() * 1.45f else player.fireRate()
+            player.heat = (player.heat + (if (isGroup2) 4.4f else 2.8f)).coerceAtMost(155f)
             var aimDir = fwdD
             val targetEnemy = sys.enemies.firstOrNull { it.id == lockedTargetId && it.alive }
             if (targetEnemy != null) {
                 val toEnemy = targetEnemy.pos - player.pos
                 val dist = toEnemy.length()
-                if (dist < 28_000.0 && toEnemy.normalized().dot(fwdD) > 0.72) {
-                    // Second-order Lead Target Predictor (#100)
+                val trackCone = when (player.weaponMountMode) {
+                    WeaponMountMode.TURRETED -> -1.0
+                    WeaponMountMode.GIMBALLED -> 0.70
+                    WeaponMountMode.FIXED -> 0.96
+                }
+                if (dist < 28_000.0 && toEnemy.normalized().dot(fwdD) >= trackCone) {
+                    // Second-order Lead Target Predictor (#100) + Gimbal/Turret Mount (#271)
                     val leadPos = OrbitalMechanics.computeLeadTargetPos(
                         player.pos, player.vel, 9_500.0, targetEnemy.pos, targetEnemy.vel, targetEnemy.accel
                     )
                     aimDir = (leadPos - player.pos).normalized()
                 }
             }
-            val boltSpeed = 9_500.0
-            val dmg = player.laserDamage()
+            val boltSpeed = if (isGroup2) 8_200.0 else 9_500.0
+            val dmg = player.laserDamage() * (if (isGroup2) 1.38f else 1.0f)
+            val boltColor = if (isGroup2) Vec3(1.0f, 0.45f, 0.20f) else Vec3(0.18f, 0.95f, 1.0f)
             projectiles.add(
                 Projectile(
                     pos = player.pos + rightD * 14.0 + fwdD * 12.0,
@@ -1389,7 +1500,7 @@ class GameEngine(
                     targetEnemyId = null,
                     damage = dmg * 0.5f,
                     life = 2.6f,
-                    color = Vec3(0.18f, 0.95f, 1.0f)
+                    color = boltColor
                 )
             )
             projectiles.add(
@@ -1401,7 +1512,7 @@ class GameEngine(
                     targetEnemyId = null,
                     damage = dmg * 0.5f,
                     life = 2.6f,
-                    color = Vec3(0.18f, 0.95f, 1.0f)
+                    color = boltColor
                 )
             )
             // Cannon Kinetic Recoil (#76): lighter ships kick back noticeably
@@ -1663,7 +1774,13 @@ class GameEngine(
                 val targetPosVel: Pair<Vec3d, Vec3d>? = if (proj.isPlayer && proj.targetEnemyId != null) {
                     sys.enemies.firstOrNull { it.id == proj.targetEnemyId && it.alive }?.let { it.pos to it.vel }
                 } else if (!proj.isPlayer && proj.targetEnemyId == "player") {
-                    player.pos to player.vel
+                    // Section 6 (#256, #257): Flares lure enemy missiles away; Chaff/Cloak/SilentRunning break lock!
+                    val nearestFlare = decoys.filter { it.isFlare }.minByOrNull { it.pos.distanceSqTo(proj.pos) }
+                    when {
+                        nearestFlare != null -> nearestFlare.pos to nearestFlare.vel
+                        player.chaffActiveTimer > 0f || player.cloakTimer > 0f || player.silentRunning -> null
+                        else -> player.pos to player.vel
+                    }
                 } else null
 
                 if (targetPosVel != null) {
@@ -1680,6 +1797,19 @@ class GameEngine(
                     val desiredSpeed = 6_800.0
                     val curSpd = proj.vel.length().coerceAtLeast(10.0)
                     proj.vel = proj.vel * (desiredSpeed / curSpd)
+                }
+
+                // Section 6 (#258): Automated Point Defense Turret intercepts incoming missiles!
+                if (!proj.isPlayer && player.pointDefenseActive && pointDefenseCooldown <= 0f) {
+                    val dToPlayer = proj.pos.distanceTo(player.pos)
+                    if (dToPlayer in 150.0..1_250.0) {
+                        pointDefenseCooldown = 0.75f
+                        particles.emitSparks((proj.pos - player.pos).toVec3(), 0.35f, 0.95f, 1.0f, 12)
+                        soundEngine?.playLaser()
+                        showBanner(Localization.text(language, "الدفاع النقطي دمّر صاروخاً مقترباً!", "Point Defense Intercepted Enemy Missile!"), 1.6f)
+                        it.remove()
+                        continue
+                    }
                 }
             }
 
@@ -1725,13 +1855,44 @@ class GameEngine(
     private fun damageEnemy(enemy: EnemyShip, dmg: Float) {
         enemy.hitFlash = 1.0f
         var rem = dmg
-        if (enemy.shield > 0f) {
-            val absorbed = rem.coerceAtMost(enemy.shield)
+        if (enemy.shield > 0f && !enemy.shieldsDisabled) {
+            val shieldHit = if (player.targetSubSystem == SubTargetSystem.SHIELDS) dmg * 1.35f else dmg
+            val absorbed = shieldHit.coerceAtMost(enemy.shield)
             enemy.shield -= absorbed
-            rem -= absorbed
+            rem = (dmg - absorbed).coerceAtLeast(0f)
         }
         if (rem > 0f) {
-            enemy.hp -= rem
+            // Section 6 (#251): Precise Sub-System Targeting (Engines / Shields / Weapons)!
+            when (player.targetSubSystem) {
+                SubTargetSystem.ENGINES -> {
+                    val wasOnline = !enemy.enginesDisabled
+                    enemy.enginesHp = (enemy.enginesHp - rem * 1.15f).coerceAtLeast(0f)
+                    enemy.hp -= rem * 0.72f
+                    if (wasOnline && enemy.enginesDisabled) {
+                        showBanner(Localization.text(language, "تم تعطيل محركات الهدف! سرعة شبه منعدمة", "Target ENGINES Disabled! Thrusters Crippled!"), 2.4f)
+                    }
+                }
+                SubTargetSystem.SHIELDS -> {
+                    val wasOnline = !enemy.shieldsDisabled
+                    enemy.shieldsGenHp = (enemy.shieldsGenHp - rem * 1.15f).coerceAtLeast(0f)
+                    enemy.hp -= rem * 0.75f
+                    if (wasOnline && enemy.shieldsDisabled) {
+                        enemy.shield = 0f
+                        showBanner(Localization.text(language, "تم تدمير مولد دروع العدو!", "Target SHIELD GENERATOR Destroyed!"), 2.4f)
+                    }
+                }
+                SubTargetSystem.WEAPONS -> {
+                    val wasOnline = !enemy.weaponsDisabled
+                    enemy.weaponsHp = (enemy.weaponsHp - rem * 1.15f).coerceAtLeast(0f)
+                    enemy.hp -= rem * 0.75f
+                    if (wasOnline && enemy.weaponsDisabled) {
+                        showBanner(Localization.text(language, "تم تعطيل أسلحة العدو! غير قادر على الإطلاق", "Target WEAPONS Hardpoints Neutralized!"), 2.4f)
+                    }
+                }
+                SubTargetSystem.HULL -> {
+                    enemy.hp -= rem
+                }
+            }
         }
         soundEngine?.playHit()
 
@@ -1795,9 +1956,10 @@ class GameEngine(
     private fun damagePlayer(dmg: Float, sys: StarSystem) {
         player.hitFlash = 1.0f
         player.shieldRegenDelay = 3.2f
-        val shieldMitigation = if (player.powerFocus == PowerFocus.SYS) 0.78f else 1.0f
+        val empShieldSave = 1.0f - (player.empHardeningLevel * 0.12f).coerceAtMost(0.45f)
+        val shieldMitigation = (if (player.powerFocus == PowerFocus.SYS) 0.78f else 1.0f) * empShieldSave
         var rem = dmg
-        if (player.shield > 0f) {
+        if (player.shield > 0f && player.shieldsPowered) {
             val eff = rem * shieldMitigation
             val absorbed = eff.coerceAtMost(player.shield)
             player.shield -= absorbed
@@ -1805,21 +1967,50 @@ class GameEngine(
         }
         if (rem > 0f) {
             player.hull -= rem
+            // Section 6 (#269): Canopy Crack when hull is critically damaged without shields
+            if (!player.canopyCracked && player.hull < player.maxHull() * 0.35f && Random.nextFloat() < 0.45f) {
+                player.canopyCracked = true
+                player.canopyOxygenTimer = 120f
+                soundEngine?.playCanopyCrack()
+                showBanner(
+                    Localization.text(
+                        language,
+                        "تحذير حرج: تصدع زجاج قمرة القيادة! تسرب الأكسجين 120 ثانية!",
+                        "CRITICAL: CANOPY BREACHED! Emergency O2 Reserve 120s!"
+                    ),
+                    3.8f
+                )
+            }
         }
         soundEngine?.playHit()
 
         if (player.hull <= 0f) {
+            // Section 6 (#278, #279): Escape Pod Ejection & Insurance Rebuy Recovery
             particles.emitExplosion(Vec3.ZERO, 32, 6f)
             soundEngine?.playExplosion()
+            player.escapePodCount += 1
+            val insurancePenalty = if (player.shipInsurancePaid) (player.hullType.price * 0.05).toInt() else (player.hullType.price * 0.15).toInt()
+            if (insurancePenalty > 0 && player.credits >= insurancePenalty) {
+                player.credits -= insurancePenalty
+            }
             player.pos = initialSpawnPos(sys)
             player.vel = Vec3d.ZERO
             player.supercruiseActive = false
             player.autopilotActive = false
+            player.canopyCracked = false
+            player.canopyOxygenTimer = 120f
             player.heat = 20f
-            player.hull = player.maxHull() * 0.75f
+            player.hull = player.maxHull() * (if (player.shipInsurancePaid) 0.90f else 0.55f)
             player.shield = player.maxShield()
-            player.fuel = player.maxFuel * 0.8f
-            showBanner(Localization.shipDestroyedMsg(language), 4.0f)
+            player.fuel = player.maxFuelCapacity() * 0.85f
+            showBanner(
+                Localization.text(
+                    language,
+                    "إجلاء بكبسولة الهروب (#${player.escapePodCount})! إعادة بناء بالتأمين (-$insurancePenalty CR)",
+                    "Escape Pod Ejected (#${player.escapePodCount})! Insurance Rebuy (-$insurancePenalty CR)"
+                ),
+                4.2f
+            )
         }
     }
 
@@ -1831,15 +2022,21 @@ class GameEngine(
             val toPlayer = player.pos - enemy.pos
             val dist = toPlayer.length()
             val nearStation = sys.stations.any { enemy.pos.distanceTo(it.pos) < 8_500.0 }
+            // Section 6 (#255, #291): Silent Running & Cloaking reduce enemy detection range drastically!
+            val stealthRadius = when {
+                player.cloakTimer > 0f -> 900.0
+                player.silentRunning -> 2_200.0
+                else -> 52_000.0
+            }
 
             enemy.aiState = when {
                 nearStation || (enemy.shield <= 0f && enemy.hp < enemy.maxHp * 0.28f && dist < 8_000.0) -> EnemyAiState.EVADE
-                dist < 52_000.0 && !player.supercruiseActive -> EnemyAiState.ENGAGE
+                dist < stealthRadius && !player.supercruiseActive -> EnemyAiState.ENGAGE
                 else -> EnemyAiState.PATROL
             }
 
             val desiredDir: Vec3d
-            val speed: Double
+            val baseSpeed: Double
             when (enemy.aiState) {
                 EnemyAiState.PATROL -> {
                     enemy.patrolAngle += dt * 0.25f
@@ -1849,7 +2046,7 @@ class GameEngine(
                         sin(enemy.patrolAngle.toDouble()) * 6_500.0
                     )
                     desiredDir = (patrolTarget - enemy.pos).normalized()
-                    speed = 650.0
+                    baseSpeed = 650.0
                 }
                 EnemyAiState.ENGAGE -> {
                     desiredDir = if (dist > 4_200.0) {
@@ -1857,13 +2054,14 @@ class GameEngine(
                     } else {
                         toPlayer.normalized().cross(Vec3d.UP).normalized()
                     }
-                    speed = if (enemy.isBoss) 950.0 else 1_350.0
+                    baseSpeed = if (enemy.isBoss) 950.0 else 1_350.0
                 }
                 EnemyAiState.EVADE -> {
                     desiredDir = (enemy.pos - player.pos).normalized()
-                    speed = 1_550.0
+                    baseSpeed = 1_550.0
                 }
             }
+            val speed = if (enemy.enginesDisabled) baseSpeed * 0.16 else baseSpeed
 
             val targetQ = Quat.lookRotation(desiredDir.toVec3(), Vec3.UP)
             enemy.orientation = enemy.orientation.slerp(targetQ, (dt * 2.5f).coerceIn(0f, 1f))
@@ -1873,7 +2071,7 @@ class GameEngine(
             enemy.pos = enemy.pos + enemy.vel * dt.toDouble()
 
             enemy.fireCooldown -= dt
-            if (enemy.aiState == EnemyAiState.ENGAGE && dist < 18_000.0 && enemy.fireCooldown <= 0f) {
+            if (!enemy.weaponsDisabled && enemy.aiState == EnemyAiState.ENGAGE && dist < 18_000.0 && enemy.fireCooldown <= 0f) {
                 enemy.fireCooldown = if (enemy.isBoss) 0.55f else 1.25f + Random.nextFloat() * 0.5f
                 val aim = (player.pos + player.vel * 0.35 - enemy.pos).normalized()
                 // Bosses & high-danger pirates occasionally fire evadable PN homing torpedoes!
@@ -1906,8 +2104,10 @@ class GameEngine(
             }
             val toPlayer = player.pos - pod.pos
             val dist = toPlayer.length()
-            if (dist < 2_800.0 && dist > 1.0) {
-                pod.vel = pod.vel.lerp(toPlayer.normalized() * 1_650.0, (dt * 5.0).coerceIn(0.0, 1.0))
+            val scoopRadius = if (player.cargoScoopOpen) 6_800.0 else 2_800.0
+            val pullSpeed = if (player.cargoScoopOpen) 2_600.0 else 1_650.0
+            if (dist < scoopRadius && dist > 1.0) {
+                pod.vel = pod.vel.lerp(toPlayer.normalized() * pullSpeed, (dt * 5.5).coerceIn(0.0, 1.0))
             } else {
                 pod.vel = pod.vel * (1.0 - dt * 0.8)
             }
@@ -2592,6 +2792,9 @@ class GameEngine(
     }
 
     fun buyOrEquipShip(ship: ShipHullType): Boolean = synchronized(stateLock) {
+        if (player.hullType != ship) {
+            player.storedShips[player.hullType] = currentSystem().seed
+        }
         if (player.unlockedShips.contains(ship)) {
             player.hullType = ship
             player.hull = player.maxHull()
@@ -2621,20 +2824,504 @@ class GameEngine(
         player.credits -= cost
         player.hull = player.maxHull()
         player.shield = player.maxShield()
-        player.fuel = player.maxFuel
+        player.fuel = player.maxFuelCapacity()
         player.missiles = player.maxMissiles()
+        player.chaffCharges = 6
+        player.flareCharges = 6
+        player.scbCharges = 3
+        player.afmuCharges = 4
+        player.limpetCharges = 4
+        player.heatSinkCharges = 3
         player.heat = 18f
         player.solarPanelsBroken = false
+        player.canopyCracked = false
+        player.canopyOxygenTimer = 120f
+        player.hullStressPct = 0f
         soundEngine?.playPickup()
         return true
     }
 
     fun serviceCost(): Int = synchronized(stateLock) {
         val needHull = (player.maxHull() - player.hull).coerceAtLeast(0f)
-        val needFuel = (player.maxFuel - player.fuel).coerceAtLeast(0f)
+        val needFuel = (player.maxFuelCapacity() - player.fuel).coerceAtLeast(0f)
         val needMissiles = (player.maxMissiles() - player.missiles).coerceAtLeast(0)
-        val solarFix = if (player.solarPanelsBroken) 120 else 0
-        (needHull * 1.2f + needFuel * 1.5f + needMissiles * 45f).toInt() + solarFix
+        val needAmmo = ((6 - player.chaffCharges) + (6 - player.flareCharges) + (3 - player.scbCharges) * 2 + (4 - player.afmuCharges) * 2).coerceAtLeast(0)
+        val solarFix = if (player.solarPanelsBroken || player.canopyCracked) 140 else 0
+        (needHull * 1.2f + needFuel * 1.5f + needMissiles * 45f + needAmmo * 25f).toInt() + solarFix
+    }
+
+    // =========================================================================
+    // Section 6: Ship Subsystems, Internal Engineering & Countermeasures
+    // =========================================================================
+
+    private fun updateSection6Subsystems(dt: Float, sys: StarSystem) {
+        // 1. Update Chaff & Flare Decoys (#256, #257)
+        val decIt = decoys.iterator()
+        while (decIt.hasNext()) {
+            val d = decIt.next()
+            d.life -= dt
+            d.pos = d.pos + d.vel * dt.toDouble()
+            if (d.life <= 0f) decIt.remove()
+        }
+
+        // 2. Hangar Fighter Drone AI (#264)
+        if (fighterDrone.active) {
+            val formPos = player.pos - player.orientation.rightDouble() * 85.0 + player.orientation.upDouble() * 32.0 - player.orientation.forwardDouble() * 30.0
+            val host = if (player.supercruiseActive) null else sys.enemies.filter { it.alive && it.pos.distanceTo(player.pos) < 30_000.0 }.minByOrNull { it.pos.distanceSqTo(player.pos) }
+            if (host != null) {
+                val aim = (host.pos - fighterDrone.pos).normalized()
+                fighterDrone.orientation = fighterDrone.orientation.slerp(Quat.lookRotation(aim.toVec3(), Vec3.UP), (dt * 6f).coerceIn(0f, 1f))
+                fighterDrone.pos = fighterDrone.pos.lerp(host.pos - aim * 1_100.0, (dt * 3.8).coerceIn(0.0, 1.0))
+                fighterDrone.fireCooldown -= dt
+                if (fighterDrone.fireCooldown <= 0f) {
+                    fighterDrone.fireCooldown = 0.42f
+                    projectiles.add(
+                        Projectile(
+                            pos = fighterDrone.pos + aim * 14.0,
+                            vel = aim * 9_400.0,
+                            isPlayer = true,
+                            isMissile = false,
+                            targetEnemyId = null,
+                            damage = 14f,
+                            life = 2.2f,
+                            color = Vec3(0.32f, 1.0f, 0.55f)
+                        )
+                    )
+                }
+            } else {
+                fighterDrone.pos = fighterDrone.pos.lerp(formPos, (dt * 4.5).coerceIn(0.0, 1.0))
+                fighterDrone.orientation = fighterDrone.orientation.slerp(player.orientation, (dt * 5f).coerceIn(0f, 1f))
+            }
+        }
+
+        // 3. Canopy Breach & Life Support Oxygen Timer (#269)
+        if (player.canopyCracked || !player.lifeSupportPowered) {
+            player.canopyOxygenTimer = (player.canopyOxygenTimer - dt).coerceAtLeast(0f)
+            if (player.canopyOxygenTimer < 20f) soundEngine?.playAlert()
+            if (player.canopyOxygenTimer <= 0f) {
+                damagePlayer(dt * 12f, sys)
+            }
+        } else {
+            player.canopyOxygenTimer = (player.canopyOxygenTimer + dt * 6f).coerceAtMost(120f)
+        }
+
+        // 4. High-G & Gravity Well Hull Structural Stress (#299)
+        val turnIntensity = (abs(stickX) + abs(stickY) + player.gForceStrain * 0.25f)
+        if (turnIntensity > 0.7f && player.vel.length() > 450.0) {
+            player.hullStressPct = (player.hullStressPct + dt * (turnIntensity - 0.5f) * 8.5f).coerceAtMost(100f)
+            if (player.hullStressPct > 88f && Random.nextFloat() < dt * 0.6f) {
+                damagePlayer(4f, sys)
+                showBanner(Localization.text(language, "تحذير: إجهاد هيكلي حاد! خفف المناورة", "STRUCTURAL HULL STRESS! Ease Maneuver!"), 2.0f)
+            }
+        } else {
+            player.hullStressPct = (player.hullStressPct - dt * 11f).coerceAtLeast(0f)
+        }
+
+        // 5. Auto-Docking Computer Glide Path (#297)
+        if (player.autoDockingActive) {
+            val st = sys.stations.minByOrNull { it.pos.distanceSqTo(player.pos) }
+            if (st != null && st.pos.distanceTo(player.pos) < 8_000.0) {
+                val distSt = st.pos.distanceTo(player.pos)
+                if (distSt <= st.dockRangeMeters * 0.85) {
+                    player.autoDockingActive = false
+                    player.vel = Vec3d.ZERO
+                    throttle = 0f
+                    soundEngine?.playScanComplete()
+                    showBanner(Localization.text(language, "تم الالتحام الآلي بالمحطة ${st.nameAr} بنجاح!", "Auto-Dock Complete at ${st.nameEn}!"), 2.8f)
+                } else {
+                    val dirToSt = (st.pos - player.pos).normalized()
+                    player.orientation = player.orientation.slerp(Quat.lookRotation(dirToSt.toVec3(), Vec3.UP), (dt * 3.5f).coerceIn(0f, 1f))
+                    player.vel = dirToSt * 480.0
+                    player.supercruiseActive = false
+                }
+            } else {
+                player.autoDockingActive = false
+            }
+        }
+
+        // 6. Distress Signal Rescue Drone (#295)
+        if (player.distressBeaconActive) {
+            distressRescueTimer += dt
+            if (distressRescueTimer >= 6.5f) {
+                distressRescueTimer = 0f
+                player.distressBeaconActive = false
+                val fee = 180.coerceAtMost(player.credits)
+                player.credits -= fee
+                player.fuel = (player.fuel + 35f).coerceAtMost(player.maxFuelCapacity())
+                player.hull = (player.hull + 25f).coerceAtMost(player.maxHull())
+                soundEngine?.playScanComplete()
+                showBanner(
+                    Localization.text(
+                        language,
+                        "وصلت سفينة الإنقاذ! تزويد +35 وقود وإصلاح (-$fee CR)",
+                        "Rescue Fuel Rat Arrived! +35 Fuel & Patch (-$fee CR)"
+                    ),
+                    3.2f
+                )
+            }
+        } else {
+            distressRescueTimer = 0f
+        }
+
+        // 7. Personal Fleet Carrier Orbit Follow (#293)
+        if (player.fleetCarrierOwned) {
+            if (fleetCarrierPos.distanceTo(player.pos) > 35_000.0 && !player.supercruiseActive) {
+                fleetCarrierPos = fleetCarrierPos.lerp(player.pos + Vec3d(2_800.0, 260.0, -3_600.0), (dt * 0.5).coerceIn(0.0, 1.0))
+            }
+        }
+    }
+
+    fun cycleSubTarget() {
+        synchronized(stateLock) {
+            val all = SubTargetSystem.entries
+            player.targetSubSystem = all[(player.targetSubSystem.ordinal + 1) % all.size]
+            soundEngine?.playClick()
+            val lbl = Localization.text(language, player.targetSubSystem.nameAr, player.targetSubSystem.nameEn)
+            showBanner(Localization.text(language, "هدف النظام الفرعي: $lbl", "Sub-Target System: $lbl"), 2.0f)
+        }
+    }
+
+    fun toggleSilentRunning(): Boolean = synchronized(stateLock) {
+        player.silentRunning = !player.silentRunning
+        soundEngine?.playClick()
+        showBanner(
+            if (player.silentRunning) Localization.text(language, "التشغيل الصامت مفعّل! تخفي حراري وراداري", "Silent Running ON! Thermal Signature Masked")
+            else Localization.text(language, "التشغيل الصامت: معطّل (تبريد طبيعي)", "Silent Running OFF (Radiators Open)"),
+            2.4f
+        )
+        return player.silentRunning
+    }
+
+    fun launchChaff(): Boolean = synchronized(stateLock) {
+        if (player.chaffCharges <= 0) {
+            showBanner(Localization.text(language, "نفدت رقائق التشويش Chaff!", "Out of Chaff! Restock at Station"), 2.0f)
+            return false
+        }
+        player.chaffCharges -= 1
+        player.chaffActiveTimer = 5.0f
+        repeat(3) {
+            val spread = Vec3d(Random.nextDouble(-120.0, 120.0), Random.nextDouble(-60.0, 60.0), Random.nextDouble(-120.0, 120.0))
+            decoys.add(DecoyCountermeasure(player.pos + spread * 0.25, player.vel * 0.2 - player.orientation.forwardDouble() * 350.0 + spread, isFlare = false, life = 5.5f))
+        }
+        soundEngine?.playChaffOrFlare()
+        showBanner(Localization.text(language, "تم إطلاق رقائق التشويش Chaff (${player.chaffCharges})", "Chaff Dispersed! Lock Broken (${player.chaffCharges} left)"), 2.0f)
+        return true
+    }
+
+    fun launchFlare(): Boolean = synchronized(stateLock) {
+        if (player.flareCharges <= 0) {
+            showBanner(Localization.text(language, "نفدت الشعلات الحرارية!", "Out of Thermal Flares!"), 2.0f)
+            return false
+        }
+        player.flareCharges -= 1
+        repeat(2) { idx ->
+            val side = if (idx == 0) 1.0 else -1.0
+            decoys.add(
+                DecoyCountermeasure(
+                    pos = player.pos + player.orientation.rightDouble() * (side * 24.0),
+                    vel = player.vel * 0.3 + player.orientation.rightDouble() * (side * 650.0) - player.orientation.forwardDouble() * 400.0,
+                    isFlare = true,
+                    life = 6.0f
+                )
+            )
+        }
+        soundEngine?.playChaffOrFlare()
+        showBanner(Localization.text(language, "إطلاق شعلات حرارية! صرف الصواريخ (${player.flareCharges})", "Thermal Flares Launched! (${player.flareCharges} left)"), 2.0f)
+        return true
+    }
+
+    fun activateShieldCellBank(): Boolean = synchronized(stateLock) {
+        if (player.scbCharges <= 0) {
+            showBanner(Localization.text(language, "نفدت خلايا الشحن الفوري للدرع SCB!", "No Shield Cell Banks Left!"), 2.0f)
+            return false
+        }
+        player.scbCharges -= 1
+        player.shield = (player.shield + player.maxShield() * 0.65f).coerceAtMost(player.maxShield())
+        player.heat = (player.heat + 28f).coerceAtMost(155f)
+        soundEngine?.playSupercharge()
+        showBanner(Localization.text(language, "حقن خلية الدرع! +65% درع (+حرارة)", "Shield Cell Bank Fired! +65% Shield!"), 2.4f)
+        return true
+    }
+
+    fun activateAfmuRepair(): Boolean = synchronized(stateLock) {
+        if (player.afmuCharges <= 0) {
+            showBanner(Localization.text(language, "نفدت شحنات وحدة الصيانة AFMU!", "AFMU Out of Charges!"), 2.0f)
+            return false
+        }
+        player.afmuCharges -= 1
+        player.canopyCracked = false
+        player.canopyOxygenTimer = 120f
+        player.solarPanelsBroken = false
+        player.hull = (player.hull + player.maxHull() * 0.30f).coerceAtMost(player.maxHull())
+        player.hullStressPct = 0f
+        soundEngine?.playAfmuRepair()
+        showBanner(Localization.text(language, "وحدة AFMU: إصلاح القمرة والأنظمة (+30% هيكل)", "AFMU Repair Complete: Canopy Sealed & Systems Restored!"), 2.8f)
+        return true
+    }
+
+    fun deployRepairLimpet(): Boolean = synchronized(stateLock) {
+        if (player.limpetCharges <= 0) return false
+        player.limpetCharges -= 1
+        player.hull = (player.hull + player.maxHull() * 0.45f).coerceAtMost(player.maxHull())
+        particles.emitSparks(Vec3.ZERO, 0.35f, 1.0f, 0.65f, 14)
+        soundEngine?.playAfmuRepair()
+        showBanner(Localization.text(language, "طائرة الصيانة Limpet رمّمت الهيكل +45%!", "Repair Limpet Patched Hull +45%!"), 2.6f)
+        return true
+    }
+
+    fun toggleFighterBay(): Boolean = synchronized(stateLock) {
+        if (player.hullType.dryMassTons < 70.0 && !player.fleetCarrierOwned) {
+            showBanner(Localization.text(language, "تتطلب حظيرة المقاتلات سفينة ثقيلة أو حاملة أسطول!", "Fighter Hangar requires Heavy Ship (>70t) or Fleet Carrier!"), 2.6f)
+            return false
+        }
+        fighterDrone.active = !fighterDrone.active
+        player.fighterBayActive = fighterDrone.active
+        if (fighterDrone.active) {
+            fighterDrone.pos = player.pos - player.orientation.upDouble() * 30.0
+            fighterDrone.orientation = player.orientation
+            soundEngine?.playSupercruise()
+            showBanner(Localization.text(language, "تم إطلاق المقاتلة المرافقة من الحظيرة!", "Ship-Launched Fighter Deployed!"), 2.4f)
+        } else {
+            soundEngine?.playClick()
+            showBanner(Localization.text(language, "عادت المقاتلة إلى حظيرة السفينة", "Fighter Docked in Hangar"), 2.0f)
+        }
+        return fighterDrone.active
+    }
+
+    fun toggleCloakingDevice(): Boolean = synchronized(stateLock) {
+        if (player.cloakTimer > 0f) {
+            player.cloakTimer = 0f
+            soundEngine?.playCloakToggle()
+            return false
+        }
+        if (player.cloakCooldown > 0f) {
+            showBanner(Localization.text(language, "جهاز الإخفاء يبرد (${player.cloakCooldown.toInt()}ث)", "Cloak Recharging (${player.cloakCooldown.toInt()}s)"), 2.0f)
+            return false
+        }
+        player.cloakTimer = 14f
+        player.cloakCooldown = 28f
+        soundEngine?.playCloakToggle()
+        showBanner(Localization.text(language, "تم تفعيل جهاز الإخفاء الشبحي (14ث)!", "Stealth Cloaking Field Engaged (14s)!"), 2.5f)
+        return true
+    }
+
+    fun toggleHeadlights() = synchronized(stateLock) {
+        player.headlightsOn = !player.headlightsOn
+        soundEngine?.playClick()
+        showBanner(Localization.text(language, if (player.headlightsOn) "الكشافات الأمامية: مضاءة" else "الكشافات الأمامية: مطفأة", if (player.headlightsOn) "Ship Floodlights: ON" else "Ship Floodlights: OFF"), 1.8f)
+    }
+
+    fun toggleCargoScoop() = synchronized(stateLock) {
+        player.cargoScoopOpen = !player.cargoScoopOpen
+        soundEngine?.playClick()
+        showBanner(Localization.text(language, if (player.cargoScoopOpen) "فوهة شفط الشحنات: مفتوحة (مدى مضاعف)" else "فوهة الشحنات: مغلقة", if (player.cargoScoopOpen) "Cargo Scoop: OPEN (Long-Range Tractor)" else "Cargo Scoop: CLOSED"), 2.0f)
+    }
+
+    fun toggleFireGroup() = synchronized(stateLock) {
+        player.fireGroup = if (player.fireGroup == FireGroup.GROUP_1) FireGroup.GROUP_2 else FireGroup.GROUP_1
+        soundEngine?.playClick()
+        showBanner(Localization.text(language, player.fireGroup.nameAr, player.fireGroup.nameEn), 1.8f)
+    }
+
+    fun toggleReactorOverclock() = synchronized(stateLock) {
+        player.reactorOverclock = !player.reactorOverclock
+        soundEngine?.playClick()
+        showBanner(
+            Localization.text(
+                language,
+                if (player.reactorOverclock) "كسر سرعة المفاعل: +35% طاقة وليزر (+حرارة)" else "المفاعل: الوضع القياسي المستقر",
+                if (player.reactorOverclock) "Reactor Overclocked: +35% Power & DPS (+Heat)" else "Reactor: Normal Nominal Output"
+            ),
+            2.4f
+        )
+    }
+
+    fun toggleAutoDocking() = synchronized(stateLock) {
+        player.autoDockingActive = !player.autoDockingActive
+        soundEngine?.playClick()
+        showBanner(Localization.text(language, if (player.autoDockingActive) "كمبيوتر الالتحام الآلي: مفعّل" else "كمبيوتر الالتحام الآلي: متوقف", if (player.autoDockingActive) "Auto-Docking Computer Engaged" else "Auto-Docking Disengaged"), 2.2f)
+    }
+
+    fun toggleDistressBeacon() = synchronized(stateLock) {
+        player.distressBeaconActive = !player.distressBeaconActive
+        soundEngine?.playAlert()
+        showBanner(Localization.text(language, if (player.distressBeaconActive) "بث نداء استغاثة مجري للإنقاذ..." else "تم إيقاف نداء الاستغاثة", if (player.distressBeaconActive) "Broadcasting Galactic Distress Beacon..." else "Distress Beacon Cancelled"), 2.5f)
+    }
+
+    fun toggleShipInterior() = synchronized(stateLock) {
+        player.inShipInterior = !player.inShipInterior
+        player.interiorRoomIdx = 0
+        player.interiorWalkZ = 0f
+        soundEngine?.playClick()
+        showBanner(
+            Localization.text(
+                language,
+                if (player.inShipInterior) "وضع التجول داخل السفينة — جسر القيادة والمفاعل" else "العودة لمقعد القيادة الخارجي",
+                if (player.inShipInterior) "Ship Interior Walk — Bridge, Corridor & Reactor" else "Returned to Flight Seat"
+            ),
+            2.4f
+        )
+    }
+
+    fun stepInteriorRoom(delta: Int) = synchronized(stateLock) {
+        if (!player.inShipInterior) return
+        player.interiorRoomIdx = (player.interiorRoomIdx + delta).coerceIn(0, 2)
+        soundEngine?.playClick()
+        val roomName = when (player.interiorRoomIdx) {
+            0 -> Localization.text(language, "جسر القيادة (Bridge)", "Command Bridge")
+            1 -> Localization.text(language, "ممر الطاقم ومخزن الأسلحة", "Crew Corridor & Armory")
+            else -> Localization.text(language, "غرفة المفاعل النووي", "Fusion Reactor Bay")
+        }
+        showBanner(roomName, 1.8f)
+    }
+
+    fun toggleSubsystemPower(key: String) = synchronized(stateLock) {
+        when (key) {
+            "SHIELDS" -> player.shieldsPowered = !player.shieldsPowered
+            "WEAPONS" -> player.weaponsPowered = !player.weaponsPowered
+            "SCANNER" -> player.scannerPowered = !player.scannerPowered
+            "LIFE" -> player.lifeSupportPowered = !player.lifeSupportPowered
+            "PD" -> player.pointDefenseActive = !player.pointDefenseActive
+        }
+        soundEngine?.playClick()
+    }
+
+    fun activateEmergencyBattery(): Boolean = synchronized(stateLock) {
+        player.emergencyBatteryActive = !player.emergencyBatteryActive
+        if (player.emergencyBatteryActive && player.fuel < 8f) {
+            player.fuel = 12f
+        }
+        soundEngine?.playClick()
+        return player.emergencyBatteryActive
+    }
+
+    fun equipPaintJob(paint: ShipPaintJob): Boolean = synchronized(stateLock) {
+        val cost = if (paint == ShipPaintJob.STANDARD) 0 else 320
+        if (player.credits < cost) return false
+        if (player.paintJob != paint) player.credits -= cost
+        player.paintJob = paint
+        soundEngine?.playPickup()
+        return true
+    }
+
+    fun equipThrusterColor(col: ThrusterColor): Boolean = synchronized(stateLock) {
+        val cost = if (col == ThrusterColor.CYAN) 0 else 280
+        if (player.credits < cost) return false
+        if (player.thrusterColor != col) player.credits -= cost
+        player.thrusterColor = col
+        soundEngine?.playPickup()
+        return true
+    }
+
+    fun buyOrEquipShieldClass(cls: ShieldClass): Boolean = synchronized(stateLock) {
+        val cost = when (cls) {
+            ShieldClass.STANDARD -> 0
+            ShieldClass.BI_WEAVE -> 950
+            ShieldClass.PRISMATIC -> 1850
+        }
+        if (player.credits < cost) return false
+        if (player.shieldClass != cls) player.credits -= cost
+        player.shieldClass = cls
+        player.shield = player.maxShield()
+        soundEngine?.playPickup()
+        return true
+    }
+
+    fun buyOrEquipArmorComposite(arm: ArmorComposite): Boolean = synchronized(stateLock) {
+        val cost = when (arm) {
+            ArmorComposite.STANDARD -> 0
+            ArmorComposite.LIGHTWEIGHT -> 800
+            ArmorComposite.MILITARY -> 1600
+            ArmorComposite.THERMAL_MIRRORED -> 1400
+        }
+        if (player.credits < cost) return false
+        if (player.armorComposite != arm) player.credits -= cost
+        player.armorComposite = arm
+        player.hull = player.maxHull()
+        soundEngine?.playPickup()
+        return true
+    }
+
+    fun equipWeaponMountMode(mode: WeaponMountMode): Boolean = synchronized(stateLock) {
+        val cost = 450
+        if (player.credits < cost && mode != WeaponMountMode.GIMBALLED) return false
+        if (player.weaponMountMode != mode && mode != WeaponMountMode.GIMBALLED) player.credits -= cost
+        player.weaponMountMode = mode
+        soundEngine?.playClick()
+        return true
+    }
+
+    fun buyShieldBooster(): Boolean = synchronized(stateLock) {
+        if (player.shieldBoostersCount >= 4 || player.credits < 650) return false
+        player.credits -= 650
+        player.shieldBoostersCount += 1
+        player.shield = player.maxShield()
+        soundEngine?.playPickup()
+        return true
+    }
+
+    fun buyExtraFuelTank(): Boolean = synchronized(stateLock) {
+        if (player.extraFuelTanksCount >= 3 || player.credits < 520) return false
+        player.credits -= 520
+        player.extraFuelTanksCount += 1
+        player.fuel = player.maxFuelCapacity()
+        soundEngine?.playPickup()
+        return true
+    }
+
+    fun upgradeFsdEngineering(): Boolean = synchronized(stateLock) {
+        if (player.fsdEngLevel >= 4 || player.credits < 1100) return false
+        player.credits -= 1100
+        player.fsdEngLevel += 1
+        soundEngine?.playSupercharge()
+        return true
+    }
+
+    fun upgradeEmpHardening(): Boolean = synchronized(stateLock) {
+        if (player.empHardeningLevel >= 3 || player.credits < 780) return false
+        player.credits -= 780
+        player.empHardeningLevel += 1
+        soundEngine?.playPickup()
+        return true
+    }
+
+    fun buyFleetCarrier(): Boolean = synchronized(stateLock) {
+        if (player.fleetCarrierOwned) {
+            fleetCarrierPos = player.pos + Vec3d(2_200.0, 220.0, -3_000.0)
+            soundEngine?.playSupercruise()
+            showBanner(Localization.text(language, "قفزت حاملة الأسطول إلى موقعك!", "Fleet Carrier Warped to Your Position!"), 2.8f)
+            return true
+        }
+        val price = 15_000
+        if (player.credits < price) return false
+        player.credits -= price
+        player.fleetCarrierOwned = true
+        fleetCarrierPos = player.pos + Vec3d(2_200.0, 220.0, -3_000.0)
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "مبارك! امتلكت حاملة الأسطول الفضائية العملاقة!", "Acquired Mobile Fleet Carrier Battleship!"), 3.4f)
+        return true
+    }
+
+    fun buyFuelScoopFilter(): Boolean = synchronized(stateLock) {
+        if (player.fuelScoopFilterOwned || player.credits < 720) return false
+        player.credits -= 720
+        player.fuelScoopFilterOwned = true
+        soundEngine?.playPickup()
+        return true
+    }
+
+    fun buyColdThrusters(): Boolean = synchronized(stateLock) {
+        if (player.coldThrustersOwned || player.credits < 840) return false
+        player.credits -= 840
+        player.coldThrustersOwned = true
+        soundEngine?.playPickup()
+        return true
+    }
+
+    fun toggleInsurance(): Boolean = synchronized(stateLock) {
+        player.shipInsurancePaid = !player.shipInsurancePaid
+        soundEngine?.playClick()
+        return player.shipInsurancePaid
     }
 
     fun acceptMission(id: String) {
@@ -2879,6 +3566,7 @@ class GameEngine(
         )
 
         val banner = statusBanner ?: when {
+            player.canopyCracked -> Localization.text(language, "تصدع زجاج القمرة! متبقي ${player.canopyOxygenTimer.toInt()}ث أكسجين!", "CANOPY BREACH! ${player.canopyOxygenTimer.toInt()}s Emergency O2!")
             player.pullUpWarning -> Localization.text(language, "تحذير ارتطام بالأرض! ارفع الأنف PULL UP!", "TERRAIN WARNING! PULL UP!")
             player.inExclusionZone -> Localization.text(language, "تحذير: النطاق الحرج للنجم EXCLUSION ZONE!", "WARNING: STELLAR EXCLUSION ZONE!")
             player.heat >= 86f -> Localization.overheatMsg(language)
@@ -2889,6 +3577,26 @@ class GameEngine(
             nearPlanet != null -> Localization.orbitalZoneMsg(language, Localization.text(language, nearPlanet.nameAr, nearPlanet.nameEn))
             else -> null
         }
+
+        // Section 6 (#283): Rear Threat / Missile Warning Detector
+        val fwdD = player.orientation.forwardDouble()
+        var closestRear = Double.MAX_VALUE
+        for (e in sys.enemies) {
+            if (!e.alive) continue
+            val dE = e.pos.distanceTo(player.pos)
+            if (dE < 5_000.0 && (e.pos - player.pos).normalized().dot(fwdD) < -0.42 && dE < closestRear) {
+                closestRear = dE
+            }
+        }
+        for (p in projectiles) {
+            if (!p.isPlayer && p.isMissile) {
+                val dP = p.pos.distanceTo(player.pos)
+                if (dP < 5_000.0 && (p.pos - player.pos).normalized().dot(fwdD) < -0.25 && dP < closestRear) {
+                    closestRear = dP
+                }
+            }
+        }
+        val rearThreatStr = if (closestRear < 5_000.0) "${(closestRear / 1000.0).let { String.format("%.1f", it) }} km" else null
 
         HudSnapshot(
             language = language,
@@ -2910,7 +3618,7 @@ class GameEngine(
             shield = player.shield,
             maxShield = player.maxShield(),
             fuel = player.fuel,
-            maxFuel = player.maxFuel,
+            maxFuel = player.maxFuelCapacity(),
             credits = player.credits,
             level = player.level,
             missiles = player.missiles,
@@ -2977,7 +3685,29 @@ class GameEngine(
             solarCollectorsActive = player.solarCollectorsActive,
             eclipseShielded = player.eclipseShielded,
             inExclusionZone = player.inExclusionZone,
-            radiationFluxWatts = player.radiationFluxWatts
+            radiationFluxWatts = player.radiationFluxWatts,
+            subTarget = player.targetSubSystem,
+            silentRunning = player.silentRunning,
+            cloakActive = player.cloakTimer > 0f,
+            reactorOverclock = player.reactorOverclock,
+            headlightsOn = player.headlightsOn,
+            cargoScoopOpen = player.cargoScoopOpen,
+            canopyCracked = player.canopyCracked,
+            canopyOxygenTimer = player.canopyOxygenTimer,
+            hullStressPct = player.hullStressPct,
+            chaffCharges = player.chaffCharges,
+            flareCharges = player.flareCharges,
+            scbCharges = player.scbCharges,
+            afmuCharges = player.afmuCharges,
+            fireGroup = player.fireGroup,
+            inShipInterior = player.inShipInterior,
+            interiorRoomIdx = player.interiorRoomIdx,
+            rearThreatDist = rearThreatStr,
+            usedWatts = player.powerUsedWatts(),
+            totalWatts = player.powerCapacityWatts(),
+            fleetCarrierOwned = player.fleetCarrierOwned,
+            autoDockingActive = player.autoDockingActive,
+            distressBeaconActive = player.distressBeaconActive
         )
     }
 }

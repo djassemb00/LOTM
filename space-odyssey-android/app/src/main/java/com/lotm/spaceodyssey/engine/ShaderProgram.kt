@@ -313,6 +313,10 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
             uniform float uEmissive;
             uniform float uFlash;
             uniform float uSpecular;
+            uniform float uWearFactor;
+            uniform float uCloakFactor;
+            uniform float uHeadlightPower;
+            uniform vec3 uShipForward;
 
             void main() {
                 vec4 texCol = (uHasTexture != 0) ? texture(uBaseColorTex, vTexCoord) : vec4(1.0);
@@ -330,6 +334,13 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                 float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.30;
 
                 vec3 base = vColor * texCol.rgb * uBaseColorFactor.rgb * uTintColor;
+                // Hull wear scratches & burn scorches (#261)
+                if (uWearFactor > 0.02) {
+                    float scratch = fract(sin(dot(vRelPos.xy * 7.3 + vRelPos.z * 5.1, vec2(12.9898, 78.233))) * 43758.5453);
+                    float scorch = smoothstep(0.62, 0.96, scratch) * clamp(uWearFactor, 0.0, 1.0);
+                    base = mix(base, vec3(0.14, 0.11, 0.10), scorch * 0.65);
+                }
+
                 vec3 lit = base * (uAmbientColor + uSunColor * diff + vec3(0.20, 0.28, 0.42) * backFill);
                 lit += uSunColor * spec;
 
@@ -342,11 +353,29 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                     lit += base * uCompanionColor * diff2 + uCompanionColor * spec2;
                 }
 
+                // Forward Ship Floodlights Cone (#275)
+                if (uHeadlightPower > 0.05) {
+                    float dShip = length(vRelPos);
+                    if (dShip > 8.0 && dShip < 420.0) {
+                        vec3 toObj = normalize(vRelPos);
+                        float cone = smoothstep(0.84, 0.985, dot(toObj, normalize(uShipForward)));
+                        float atten = clamp(1.0 - dShip / 420.0, 0.0, 1.0);
+                        lit += base * vec3(0.95, 0.98, 1.0) * cone * atten * uHeadlightPower * 1.6;
+                    }
+                }
+
                 lit += vec3(0.25, 0.72, 1.0) * rim * 0.45;
                 lit += base * uEmissive + uEmissiveColor;
                 lit = mix(lit, vec3(1.0, 0.95, 0.85), clamp(uFlash, 0.0, 1.0));
 
-                fragColor = vec4(lit, 1.0);
+                // Cloaking Device Shimmer (#291)
+                float outAlpha = 1.0;
+                if (uCloakFactor > 0.02) {
+                    lit = mix(lit, vec3(0.25, 0.72, 1.0) * (rim * 2.5 + 0.12), clamp(uCloakFactor, 0.0, 1.0));
+                    outAlpha = clamp(1.0 - uCloakFactor * 0.85, 0.12, 1.0);
+                }
+
+                fragColor = vec4(lit, outAlpha);
             }
         """.trimIndent()
 
