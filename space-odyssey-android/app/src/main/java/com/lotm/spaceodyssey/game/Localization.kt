@@ -59,6 +59,9 @@ object Localization {
         StarKind.WOLF_RAYET -> text(lang, "💠 وولف-رايت", "💠 Wolf-Rayet")
         StarKind.BROWN_DWARF -> text(lang, "🟤 قزم بني", "🟤 Brown Dwarf")
         StarKind.QUASAR -> text(lang, "◈ كوازار نشط", "◈ Active Quasar")
+        StarKind.CARBON_STAR -> text(lang, "♦ نجم كربوني", "♦ Carbon Star (C-Type)")
+        StarKind.BLACK_DWARF -> text(lang, "◆ قزم أسود متبلور", "◆ Crystalline Black Dwarf")
+        StarKind.NOVA_REMNANT -> text(lang, "💥 مستعر مهدد", "💥 Periodic Nova")
     }
 
     fun planetTypeLabel(lang: Language, type: PlanetType): String = when (type) {
@@ -201,4 +204,6 @@ object Localization {
     fun altLabel(lang: Language) = text(lang, "ارتفاع", "ALT")
     fun o2Label(lang: Language) = text(lang, "أكسجين", "O2")
     fun btnThermalIr(lang: Language, on: Boolean) = if (on) text(lang, "حراري:✓", "IR:ON") else text(lang, "حراري", "IR")
+    fun btnHeatSink(lang: Language, charges: Int) = text(lang, "مبرد:$charges", "HS:$charges")
+    fun btnSolarArray(lang: Language, active: Boolean) = if (active) text(lang, "ألواح:✓", "SOLAR:ON") else text(lang, "ألواح شمسية", "SOLAR ARRAY")
 }

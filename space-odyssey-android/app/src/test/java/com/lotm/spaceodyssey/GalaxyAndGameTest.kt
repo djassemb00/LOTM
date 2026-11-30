@@ -18,6 +18,8 @@ import com.lotm.spaceodyssey.game.ResourceType
 import com.lotm.spaceodyssey.game.SaveManager
 import com.lotm.spaceodyssey.game.ShipHullType
 import com.lotm.spaceodyssey.game.StarKind
+import com.lotm.spaceodyssey.game.StarMegastructureType
+import com.lotm.spaceodyssey.game.StarSummary
 import com.lotm.spaceodyssey.game.SupernovaShellType
 import com.lotm.spaceodyssey.game.SurfacePoiType
 import com.lotm.spaceodyssey.game.UpgradeType
@@ -496,5 +498,93 @@ class GalaxyAndGameTest {
         assertTrue(engine.toggleThermalScanner())
         assertTrue(engine.createHudSnapshot().thermalScannerActive)
         assertFalse(engine.toggleThermalScanner())
+    }
+
+    @Test
+    fun testSection5AstrophysicsStarsFsdSuperchargeAndHeatSinks() {
+        val engine = GameEngine(soundEngine = null)
+        val solis = engine.currentSystem()
+
+        // 1. H-R Diagram Star Reports, Pegasus Evaporation & Solar Sailers (#201, #225, #228, #231)
+        val starRepEn = solis.scientificStarReport(Language.EN)
+        val starRepAr = solis.scientificStarReport(Language.AR)
+        assertTrue(starRepEn.contains("H-R Class:") && starRepEn.contains("5778K"))
+        assertTrue(starRepAr.contains("تصنيف H-R:") && starRepAr.contains("5778K"))
+        assertTrue("Pyra I should be an evaporating Pegasus planet", solis.planets.first { it.id == "solis_cinder" }.isPegasusEvaporating)
+        assertTrue("Solis Prime should have Solar Sail ship", solis.solarSails.isNotEmpty())
+        val sailBefore = solis.solarSails[0].orbitAngle
+        engine.update(0.1f)
+        assertTrue(solis.solarSails[0].orbitAngle > sailBefore)
+
+        // 2. Solar Eclipse Shielding behind Terra Nova (#230) & Radiation Flux (#247)
+        val terra = solis.planets.first { it.id == "solis_terra" }
+        val terraOutDir = terra.pos.normalized()
+        engine.player.pos = terra.pos + terraOutDir * (terra.radiusMeters * 3.0)
+        engine.update(0.05f)
+        val snapEclipse = engine.createHudSnapshot()
+        assertTrue("Player directly behind planet shadow must get Eclipse Shielding", snapEclipse.eclipseShielded)
+        assertTrue("Radiation flux in W/m2 must be positive", snapEclipse.radiationFluxWatts > 10.0)
+
+        // 3. Heat Sink Launcher (#237) & Solar Collectors (#248)
+        engine.player.heat = 110f
+        val chargesBefore = engine.player.heatSinkCharges
+        assertTrue(engine.launchHeatSink())
+        assertTrue(engine.player.heat < 60f)
+        assertEquals(chargesBefore - 1, engine.player.heatSinkCharges)
+        assertTrue(engine.toggleSolarCollectors())
+        assertTrue(engine.createHudSnapshot().solarCollectorsActive)
+
+        // 4. Exclusion Zone (#236)
+        engine.player.pos = Vec3d(solis.sunRadiusMeters * 1.25, 0.0, 0.0)
+        engine.update(0.05f)
+        assertTrue("Entering sun corona interior must trigger Exclusion Zone", engine.createHudSnapshot().inExclusionZone)
+
+        // 5. Pulsar 400% FSD Supercharge & Core Ionization (#211, #212, #213)
+        val nebulaSys = engine.storySystems[2] // Nebula X-9 Pulsar
+        engine.setActiveSystemDirect(nebulaSys)
+        engine.update(0.02f)
+        val coneAxis = com.lotm.spaceodyssey.engine.Vec3(
+            kotlin.math.cos(nebulaSys.pulsarBeamAngle) * 0.35f,
+            0.92f,
+            kotlin.math.sin(nebulaSys.pulsarBeamAngle) * 0.35f
+        ).normalized()
+        // Safe outer jet cone gliding -> 400% FSD Supercharge
+        engine.player.pos = Vec3d(coneAxis.x.toDouble(), coneAxis.y.toDouble(), coneAxis.z.toDouble()) * (nebulaSys.sunRadiusMeters * 4.5)
+        engine.update(0.05f)
+        assertTrue("FSD should supercharge to 400%", engine.player.fsdSupercharge >= 3.9f)
+
+        // Inner core beam -> Shield ionization & signal blackout
+        engine.player.pos = Vec3d(coneAxis.x.toDouble(), coneAxis.y.toDouble(), coneAxis.z.toDouble()) * (nebulaSys.sunRadiusMeters * 1.8)
+        val shieldBefore = engine.player.shield
+        engine.update(0.05f)
+        assertTrue("Core pulsar beam must ionize shields", engine.player.pulsarBeamHit && engine.player.shield < shieldBefore)
+
+        // Supercharged warp uses zero fuel and resets charge
+        engine.player.fuel = 5f
+        val targetSummary = StarSummary(
+            seed = engine.storySystems[0].seed,
+            storyIndex = 0,
+            nameAr = engine.storySystems[0].nameAr,
+            nameEn = engine.storySystems[0].nameEn,
+            descAr = "", descEn = "",
+            spectralClass = "G2V",
+            starKind = StarKind.NORMAL,
+            dangerLevel = 1,
+            galPosLy = engine.storySystems[0].galPosLy,
+            sunRadiusMeters = engine.storySystems[0].sunRadiusMeters,
+            starCoreColor = engine.storySystems[0].starCoreColor,
+            starEdgeColor = engine.storySystems[0].starEdgeColor,
+            sunLightColor = engine.storySystems[0].sunLightColor,
+            nebulaA = engine.storySystems[0].nebulaA,
+            nebulaB = engine.storySystems[0].nebulaB
+        )
+        assertTrue("400% Supercharged FSD allows low-fuel free warp", engine.triggerWarpToSummary(targetSummary))
+        assertEquals(1.0f, engine.player.fsdSupercharge, 0.01f)
+
+        // 6. Procedural H-R Star Diversity across Galaxy Sectors (#201-#205, #239)
+        val allStars = ProceduralGalaxy.findStarsNear(Vec3d(0.0, 22.0, 26_000.0), sectorRadius = 3, maxCount = 200)
+        assertTrue(allStars.any { it.spectralClass.startsWith("M") || it.spectralClass.startsWith("K") })
+        assertTrue(allStars.any { it.tempKelvin >= 14000 || it.starKind == StarKind.WHITE_DWARF || it.starKind == StarKind.WOLF_RAYET })
+        assertEquals(StarMegastructureType.DYSON_SPHERE, engine.storySystems[4].megaType)
     }
 }

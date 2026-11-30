@@ -65,6 +65,8 @@ object SaveManager {
         root.put("outpostsBuilt", player.outpostsBuiltCount)
         root.put("exobiologySamples", player.exobiologySamplesCount)
         root.put("canyonRacesWon", player.canyonRacesWonCount)
+        root.put("fsdSupercharge", player.fsdSupercharge.toDouble())
+        root.put("heatSinks", player.heatSinkCharges)
 
         val visitedArr = JSONArray()
         for (vs in player.visitedSeeds) visitedArr.put(vs)
@@ -179,6 +181,8 @@ object SaveManager {
         player.outpostsBuiltCount = root.optInt("outpostsBuilt", 0).coerceAtLeast(0)
         player.exobiologySamplesCount = root.optInt("exobiologySamples", 0).coerceAtLeast(0)
         player.canyonRacesWonCount = root.optInt("canyonRacesWon", 0).coerceAtLeast(0)
+        player.fsdSupercharge = root.optDouble("fsdSupercharge", 1.0).toFloat().coerceIn(1.0f, 4.0f)
+        player.heatSinkCharges = root.optInt("heatSinks", 3).coerceIn(0, 6)
 
         val visitedArr = root.optJSONArray("visitedSeeds")
         if (visitedArr != null) {

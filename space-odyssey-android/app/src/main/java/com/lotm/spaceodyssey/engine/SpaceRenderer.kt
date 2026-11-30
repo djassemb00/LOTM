@@ -469,6 +469,8 @@ class SpaceRenderer(
                             ls.setMat4("uViewProj", viewProjFarMat)
                             ls.setVec3("uSunDir", Vec3(0f, 1f, 0f))
                             ls.setVec3("uSunColor", 0.9f, 0.95f, 1f)
+                            ls.setVec3("uCompanionDir", Vec3.UP)
+                            ls.setVec3("uCompanionColor", Vec3.ZERO)
                             ls.setVec3("uAmbientColor", 0.8f, 0.9f, 1f)
                             ls.setFloat("uFlash", 0f)
                             ls.setFloat("uEmissive", 1.35f)
@@ -500,20 +502,32 @@ class SpaceRenderer(
                     fx.setMat4("uViewProj", viewProjFarMat)
                     fx.setFloat("uTime", engine.totalTime)
                     fx.setInt("uRingGap", 0)
+                    fx.setVec3("uRingSunDir", Vec3.ZERO)
                     GLES30.glDepthMask(false)
                     GLES30.glEnable(GLES30.GL_BLEND)
                     GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
                     GLES30.glDisable(GLES30.GL_CULL_FACE)
 
+                    val proxSat = (AstronomicalUnits.AU_METERS / d.coerceAtLeast(sys.sunRadiusMeters)).toFloat().coerceIn(0.4f, 1.35f)
+
                     when (sys.starKind) {
                         StarKind.BLACK_HOLE -> {
                             val diskQ = Quat.fromAxisAngle(Vec3(0.22f, 0f, 1f), 0.36f)
-                            val diskScale = vRad * 3.4f
+                            val diskScale = vRad * 3.6f
                             Mat4.composeTRS(vPos, diskQ, Vec3(diskScale, 1f, diskScale), modelMat)
                             fx.setMat4("uModel", modelMat)
                             fx.setInt("uFxMode", 3)
-                            fx.setVec4("uFxColor", 1.0f, 0.45f, 0.12f, 0.92f)
+                            fx.setVec4("uFxColor", 1.0f, 0.45f, 0.12f, 0.94f)
                             ringMesh?.draw()
+
+                            // Einstein Gravitational Lensing Ring (#215, #249)
+                            Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(vRad * 1.95f, vRad * 1.95f, vRad * 1.95f), modelMat)
+                            fx.setMat4("uModel", modelMat)
+                            fx.setInt("uFxMode", 6)
+                            fx.setInt("uRingGap", 1)
+                            fx.setVec4("uFxColor", 0.72f, 0.88f, 1.0f, 0.68f)
+                            sphereMesh?.draw()
+                            fx.setInt("uRingGap", 0)
 
                             Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(vRad * 1.45f, vRad * 1.45f, vRad * 1.45f), modelMat)
                             fx.setMat4("uModel", modelMat)
@@ -522,14 +536,22 @@ class SpaceRenderer(
                             sphereMesh?.draw()
                         }
                         StarKind.QUASAR -> {
-                            // Huge Swirling Quasar Accretion Disk + Blazing Relativistic Polar Jets!
+                            // Huge Swirling Quasar Accretion Disk + Blazing Relativistic Polar Jets + Einstein Ring!
                             val diskQ = Quat.fromAxisAngle(Vec3(0.18f, 0f, 1f), 0.28f)
-                            val diskScale = vRad * 4.4f
+                            val diskScale = vRad * 4.5f
                             Mat4.composeTRS(vPos, diskQ, Vec3(diskScale, 1f, diskScale), modelMat)
                             fx.setMat4("uModel", modelMat)
                             fx.setInt("uFxMode", 3)
                             fx.setVec4("uFxColor", 0.45f, 0.78f, 1.0f, 0.96f)
                             ringMesh?.draw()
+
+                            Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(vRad * 2.15f, vRad * 2.15f, vRad * 2.15f), modelMat)
+                            fx.setMat4("uModel", modelMat)
+                            fx.setInt("uFxMode", 6)
+                            fx.setInt("uRingGap", 1)
+                            fx.setVec4("uFxColor", 0.68f, 0.92f, 1.0f, 0.78f)
+                            sphereMesh?.draw()
+                            fx.setInt("uRingGap", 0)
 
                             Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(vRad * 0.36f, vRad * 13.5f, vRad * 0.36f), modelMat)
                             fx.setMat4("uModel", modelMat)
@@ -545,31 +567,81 @@ class SpaceRenderer(
                         }
                         StarKind.PULSAR, StarKind.MAGNETAR -> {
                             val jetColor = if (sys.starKind == StarKind.MAGNETAR) Vec3(0.32f, 1.0f, 0.96f) else Vec3(0.55f, 0.85f, 1.0f)
-                            Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(vRad * 0.25f, vRad * 7.8f, vRad * 0.25f), modelMat)
+                            // Rotating Lighthouse Radiation Beams (#211)
+                            val beamRot = Quat.fromAxisAngle(Vec3.UP, sys.pulsarBeamAngle) * Quat.fromAxisAngle(Vec3.RIGHT, 0.36f)
+                            Mat4.composeTRS(vPos, beamRot, Vec3(vRad * 0.32f, vRad * 10.5f, vRad * 0.32f), modelMat)
                             fx.setMat4("uModel", modelMat)
                             fx.setInt("uFxMode", 0)
-                            fx.setVec4("uFxColor", jetColor.x, jetColor.y, jetColor.z, 0.76f)
+                            fx.setVec4("uFxColor", jetColor.x, jetColor.y, jetColor.z, 0.84f)
                             unitBoxMesh?.draw()
 
-                            Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(vRad * 1.45f, vRad * 1.45f, vRad * 1.45f), modelMat)
+                            Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(vRad * 1.55f, vRad * 1.55f, vRad * 1.55f), modelMat)
                             fx.setMat4("uModel", modelMat)
                             fx.setInt("uFxMode", 1)
-                            fx.setVec4("uFxColor", sys.starEdgeColor.x, sys.starEdgeColor.y, sys.starEdgeColor.z, 0.70f)
+                            fx.setVec4("uFxColor", sys.starEdgeColor.x, sys.starEdgeColor.y, sys.starEdgeColor.z, 0.72f)
+                            sphereMesh?.draw()
+                        }
+                        StarKind.BLACK_DWARF -> {
+                            // Subtle crystalline cold rim
+                            Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(vRad * 1.15f, vRad * 1.15f, vRad * 1.15f), modelMat)
+                            fx.setMat4("uModel", modelMat)
+                            fx.setInt("uFxMode", 1)
+                            fx.setVec4("uFxColor", 0.35f, 0.50f, 0.82f, 0.28f)
                             sphereMesh?.draw()
                         }
                         else -> {
-                            // Multi-layer Solar Corona
-                            Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(vRad * 1.28f, vRad * 1.28f, vRad * 1.28f), modelMat)
+                            // 3D Magnetic Solar Prominences (#207)
+                            Mat4.composeTRS(
+                                vPos,
+                                Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 0.14f),
+                                Vec3(vRad * 1.16f, vRad * 1.16f, vRad * 1.16f),
+                                modelMat
+                            )
+                            fx.setMat4("uModel", modelMat)
+                            fx.setInt("uFxMode", 5)
+                            fx.setInt("uRingGap", 3)
+                            fx.setVec4("uFxColor", sys.starEdgeColor.x, sys.starEdgeColor.y, sys.starEdgeColor.z, 0.68f)
+                            sphereMesh?.draw()
+                            fx.setInt("uRingGap", 0)
+
+                            // Multi-layer Solar Corona + UV/Violet Corona Halo (#209, #238, #240)
+                            Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(vRad * 1.30f, vRad * 1.30f, vRad * 1.30f), modelMat)
                             fx.setMat4("uModel", modelMat)
                             fx.setInt("uFxMode", 1)
-                            fx.setVec4("uFxColor", sys.starEdgeColor.x, sys.starEdgeColor.y, sys.starEdgeColor.z, 0.58f)
+                            fx.setVec4("uFxColor", sys.starEdgeColor.x, sys.starEdgeColor.y, sys.starEdgeColor.z, (0.54f * proxSat).coerceIn(0.32f, 0.82f))
+                            sphereMesh?.draw()
+
+                            Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(vRad * 1.56f, vRad * 1.56f, vRad * 1.56f), modelMat)
+                            fx.setMat4("uModel", modelMat)
+                            fx.setInt("uFxMode", 1)
+                            fx.setVec4("uFxColor", 0.56f, 0.34f, 1.0f, (0.28f * proxSat).coerceIn(0.16f, 0.52f))
                             sphereMesh?.draw()
                         }
                     }
 
-                    // Dyson Sphere Megastructure Lattice
-                    if (sys.hasDysonStructure) {
-                        val dysonR = vRad * 1.78f
+                    // Exclusion Zone Red Warning Ring (#236)
+                    if (d < sys.sunRadiusMeters * 12.0) {
+                        val exclR = vRad * 1.72f
+                        Mat4.composeTRS(vPos, Quat.fromAxisAngle(Vec3.RIGHT, 0.12f), Vec3(exclR, 1f, exclR), modelMat)
+                        fx.setMat4("uModel", modelMat)
+                        fx.setInt("uFxMode", 6)
+                        fx.setVec4("uFxColor", 1.0f, 0.22f, 0.18f, if (engine.player.inExclusionZone) 0.85f else 0.35f)
+                        ringMesh?.draw()
+                    }
+
+                    // Zodiacal Ecliptic Reflective Dust Halo (#246)
+                    if (sys.hasZodiacalDust) {
+                        val zodR = vRad * 6.5f
+                        Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(zodR, 1f, zodR), modelMat)
+                        fx.setMat4("uModel", modelMat)
+                        fx.setInt("uFxMode", 2)
+                        fx.setVec4("uFxColor", 0.88f, 0.74f, 0.52f, 0.12f)
+                        ringMesh?.draw()
+                    }
+
+                    // Dyson Sphere / Dyson Swarm / Starlifter Megastructure (#218, #219, #220)
+                    if (sys.megaType != StarMegastructureType.NONE || sys.hasDysonStructure) {
+                        val dysonR = vRad * 1.80f
                         Mat4.composeTRS(
                             vPos,
                             Quat.fromAxisAngle(Vec3(0.3f, 1f, 0.1f), engine.totalTime * 0.08f),
@@ -578,8 +650,17 @@ class SpaceRenderer(
                         )
                         fx.setMat4("uModel", modelMat)
                         fx.setInt("uFxMode", 5)
-                        fx.setVec4("uFxColor", 1.0f, 0.82f, 0.30f, 0.82f)
+                        fx.setInt(
+                            "uRingGap",
+                            when (sys.megaType) {
+                                StarMegastructureType.DYSON_SWARM -> 1
+                                StarMegastructureType.STARLIFTER -> 2
+                                else -> 0
+                            }
+                        )
+                        fx.setVec4("uFxColor", 1.0f, 0.82f, 0.30f, 0.85f)
                         sphereMesh?.draw()
+                        fx.setInt("uRingGap", 0)
                     }
 
                     GLES30.glEnable(GLES30.GL_CULL_FACE)
@@ -673,6 +754,14 @@ class SpaceRenderer(
                     s.setMat4("uViewProj", viewProjFarMat)
                     s.setFloat("uTime", engine.totalTime)
                     s.setVec3("uSunColor", sys.sunLightColor)
+                    val comp = sys.companionStar
+                    if (comp != null && comp.kind != StarKind.BLACK_HOLE) {
+                        s.setVec3("uCompanionDir", (comp.pos - p.pos).normalized().toVec3())
+                        s.setVec3("uCompanionColor", comp.coreColor * 0.68f)
+                    } else {
+                        s.setVec3("uCompanionDir", Vec3.UP)
+                        s.setVec3("uCompanionColor", Vec3.ZERO)
+                    }
                     Mat4.composeTRS(
                         vPos,
                         planetRotQ,
@@ -748,6 +837,22 @@ class SpaceRenderer(
                         fx.setVec4("uFxColor", 0.95f, 0.48f, 0.20f, 0.56f)
                         sphereMesh?.draw()
                     }
+                    // Pegasus Planet Evaporating Comet-Like Atmospheric Tail (#228)
+                    if (p.isPegasusEvaporating) {
+                        val awaySun = (-sunDirFromPlanet).normalized()
+                        val qTail = Quat.lookRotation(awaySun, Vec3.UP)
+                        val tailL = vRad * 4.2f
+                        Mat4.composeTRS(
+                            vPos + awaySun * (tailL * 0.55f),
+                            qTail,
+                            Vec3(vRad * 0.75f, vRad * 0.75f, tailL),
+                            modelMat
+                        )
+                        fx.setMat4("uModel", modelMat)
+                        fx.setInt("uFxMode", 0)
+                        fx.setVec4("uFxColor", 0.55f, 0.85f, 1.0f, 0.42f)
+                        unitBoxMesh?.draw()
+                    }
                     val haloScale = vRad * 1.045f
                     Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(haloScale, haloScale, haloScale), modelMat)
                     fx.setMat4("uModel", modelMat)
@@ -772,6 +877,14 @@ class SpaceRenderer(
                     s.setMat4("uViewProj", viewProjFarMat)
                     s.setFloat("uTime", engine.totalTime)
                     s.setVec3("uSunColor", sys.sunLightColor)
+                    val compM = sys.companionStar
+                    if (compM != null && compM.kind != StarKind.BLACK_HOLE) {
+                        s.setVec3("uCompanionDir", (compM.pos - m.pos).normalized().toVec3())
+                        s.setVec3("uCompanionColor", compM.coreColor * 0.65f)
+                    } else {
+                        s.setVec3("uCompanionDir", Vec3.UP)
+                        s.setVec3("uCompanionColor", Vec3.ZERO)
+                    }
                     Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(vRad, vRad, vRad), modelMat)
                     s.setMat4("uModel", modelMat)
                     s.setInt("uPlanetType", m.type.shaderId)
@@ -961,6 +1074,50 @@ class SpaceRenderer(
             }
         }
 
+        // Commercial Solar Sail Clippers (#225) & Ejected Solar Plasma Blobs (#235)
+        if (sys.solarSails.isNotEmpty() || sys.plasmaBlobs.isNotEmpty()) {
+            fxShader?.let { fx ->
+                fx.use()
+                fx.setMat4("uViewProj", viewProjFarMat)
+                fx.setFloat("uTime", engine.totalTime)
+                fx.setInt("uRingGap", 0)
+                fx.setVec3("uRingSunDir", Vec3.ZERO)
+                GLES30.glDepthMask(false)
+                GLES30.glEnable(GLES30.GL_BLEND)
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+                GLES30.glDisable(GLES30.GL_CULL_FACE)
+
+                for (sail in sys.solarSails) {
+                    val dS = sail.pos.distanceTo(smoothCamPos).coerceAtLeast(500.0)
+                    val sScale = (if (dS <= farCompressStart) 1.0 else (farCompressStart + ln(dS - farCompressStart + 1.0) * 14_000.0) / dS).toFloat()
+                    val vPosS = ((sail.pos - smoothCamPos) / dS).toVec3() * (dS * sScale).toFloat()
+                    val awaySun = (sail.pos - sys.sunPos).normalized().toVec3()
+                    val qSail = Quat.lookRotation(awaySun, Vec3.UP)
+                    val sailSize = (sail.sailRadiusMeters * sScale).coerceAtLeast(18f)
+                    Mat4.composeTRS(vPosS, qSail, Vec3(sailSize, sailSize, 2.5f), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 0)
+                    fx.setVec4("uFxColor", sail.color.x, sail.color.y, sail.color.z, 0.78f)
+                    unitBoxMesh?.draw()
+                }
+                for (blob in sys.plasmaBlobs) {
+                    val dB = blob.pos.distanceTo(smoothCamPos).coerceAtLeast(500.0)
+                    val bScale = (if (dB <= farCompressStart) 1.0 else (farCompressStart + ln(dB - farCompressStart + 1.0) * 14_000.0) / dB).toFloat()
+                    val vPosB = ((blob.pos - smoothCamPos) / dB).toVec3() * (dB * bScale).toFloat()
+                    val bRad = (blob.radiusMeters * bScale).toFloat().coerceAtLeast(14f)
+                    Mat4.composeTRS(vPosB, Quat.IDENTITY, Vec3(bRad, bRad, bRad), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 1)
+                    fx.setVec4("uFxColor", 1.0f, 0.45f, 0.12f, 0.85f)
+                    sphereMesh?.draw()
+                }
+
+                GLES30.glEnable(GLES30.GL_CULL_FACE)
+                GLES30.glDisable(GLES30.GL_BLEND)
+                GLES30.glDepthMask(true)
+            }
+        }
+
         // -----------------------------------------------------------------
         // PASS 3: NEAR LOCAL PASS (1:1 Real SI Meters around Camera)
         // -----------------------------------------------------------------
@@ -975,6 +1132,14 @@ class SpaceRenderer(
             s.setVec3("uEmissiveColor", 0f, 0f, 0f)
             s.setVec3("uSunDir", relSunDir)
             s.setVec3("uSunColor", sys.sunLightColor)
+            val compN = sys.companionStar
+            if (compN != null && compN.kind != StarKind.BLACK_HOLE) {
+                s.setVec3("uCompanionDir", (compN.pos - smoothCamPos).normalized().toVec3())
+                s.setVec3("uCompanionColor", compN.coreColor * 0.65f)
+            } else {
+                s.setVec3("uCompanionDir", Vec3.UP)
+                s.setVec3("uCompanionColor", Vec3.ZERO)
+            }
             s.setVec3("uAmbientColor", 0.34f, 0.38f, 0.48f)
             s.setVec3("uTintColor", 1f, 1f, 1f)
             s.setFloat("uEmissive", 0.14f)
@@ -1635,6 +1800,8 @@ class SpaceRenderer(
                 ps.setMat4("uModel", modelMat)
                 ps.setVec3("uSunDir", sunDirSurf)
                 ps.setVec3("uSunColor", sys.sunLightColor)
+                ps.setVec3("uCompanionDir", Vec3.UP)
+                ps.setVec3("uCompanionColor", Vec3.ZERO)
                 ps.setVec3("uColorA", surface.parentPlanetColor)
                 ps.setVec3("uColorB", surface.parentPlanetColor * 0.45f)
                 ps.setVec3("uAtmoColor", Vec3(0.45f, 0.80f, 1.0f))
@@ -1684,6 +1851,8 @@ class SpaceRenderer(
             s.setMat4("uViewProj", viewProjNearMat)
             s.setVec3("uSunDir", sunDirSurf)
             s.setVec3("uSunColor", sys.sunLightColor)
+            s.setVec3("uCompanionDir", Vec3.UP)
+            s.setVec3("uCompanionColor", Vec3.ZERO)
             s.setVec3("uAmbientColor", atmoColor * 0.42f + Vec3(0.18f, 0.20f, 0.24f))
             s.setFloat("uFlash", 0f)
             s.setFloat("uEmissive", 0f)

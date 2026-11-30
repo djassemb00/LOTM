@@ -25,8 +25,38 @@ enum class StarKind(val shaderMode: Int) {
     RED_SUPERGIANT(5),
     WOLF_RAYET(6),
     BROWN_DWARF(7),
-    QUASAR(8)
+    QUASAR(8),
+    CARBON_STAR(9),
+    BLACK_DWARF(10),
+    NOVA_REMNANT(11)
 }
+
+enum class StarMegastructureType(val nameAr: String, val nameEn: String) {
+    NONE("بلا منشأة", "None"),
+    DYSON_SWARM("سرب ألواح دايسون", "Dyson Swarm"),
+    DYSON_SPHERE("كرة دايسون", "Dyson Sphere"),
+    STARLIFTER("رافعة استخراج الهيدروجين النجمية", "Starlifting Megastructure")
+}
+
+class SolarSailShip(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var orbitRadiusMeters: Double,
+    val orbitSpeed: Double,
+    var orbitAngle: Double,
+    val sailRadiusMeters: Float = 85f,
+    val color: Vec3 = Vec3(1.0f, 0.90f, 0.56f)
+) {
+    var pos: Vec3d = Vec3d.ZERO
+}
+
+class EjectedPlasmaBlob(
+    var pos: Vec3d,
+    val vel: Vec3d,
+    val radiusMeters: Double = 60_000.0,
+    var life: Float = 16f
+)
 
 enum class SupernovaShellType {
     NONE,
@@ -324,7 +354,8 @@ class Planet(
         else -> "Trace Exosphere"
     },
     val hasCraterArc: Boolean = false,
-    val hasNuclearFallout: Boolean = type == PlanetType.RUINS
+    val hasNuclearFallout: Boolean = type == PlanetType.RUINS,
+    val isPegasusEvaporating: Boolean = false
 ) {
     var pos: Vec3d = Vec3d.ZERO
 
@@ -698,7 +729,11 @@ data class StarSummary(
     val starEdgeColor: Vec3,
     val sunLightColor: Vec3,
     val nebulaA: Vec3,
-    val nebulaB: Vec3
+    val nebulaB: Vec3,
+    val tempKelvin: Int = 5778,
+    val massSolar: Double = 1.0,
+    val luminositySolar: Double = 1.0,
+    val ageBillionYears: Double = 4.6
 )
 
 class StarSystem(
@@ -734,9 +769,50 @@ class StarSystem(
     val cepheidPeriodSec: Float = 0f,
     val cepheidAmplitude: Float = 0f,
     val hasDysonStructure: Boolean = false,
-    val lagrangePoints: MutableList<LagrangePoint> = mutableListOf()
+    val lagrangePoints: MutableList<LagrangePoint> = mutableListOf(),
+    val tempKelvin: Int = 5778,
+    val massSolar: Double = 1.0,
+    val luminositySolar: Double = 1.0,
+    val ageBillionYears: Double = 4.6,
+    val megaType: StarMegastructureType = if (hasDysonStructure) StarMegastructureType.DYSON_SPHERE else StarMegastructureType.NONE,
+    val solarSails: MutableList<SolarSailShip> = mutableListOf(),
+    val plasmaBlobs: MutableList<EjectedPlasmaBlob> = mutableListOf(),
+    val novaThreatActive: Boolean = starKind == StarKind.NOVA_REMNANT,
+    val binaryPulsarPartner: Boolean = false,
+    val hasZodiacalDust: Boolean = true,
+    val starRadioFreqHz: Float = 220f,
+    var novaBurstTimer: Float = 18f,
+    var gammaBurstTimer: Float = 26f,
+    var pulsarBeamAngle: Float = 0f
 ) {
     val sunPos: Vec3d = Vec3d.ZERO
+
+    fun scientificStarReport(lang: Language): String {
+        val mStr = String.format("%.2f M☉", massSolar)
+        val lStr = if (luminositySolar >= 100.0) String.format("%.0f L☉", luminositySolar) else String.format("%.3f L☉", luminositySolar)
+        val ageStr = String.format("%.2f Gyr", ageBillionYears)
+        val hrClass = when {
+            starKind == StarKind.BLACK_HOLE -> Localization.text(lang, "تفرد ثقالي / ثقب أسود", "Singularity / Black Hole")
+            starKind == StarKind.QUASAR -> Localization.text(lang, "كوازار نسبي نشط", "Relativistic Active Quasar")
+            starKind == StarKind.PULSAR -> Localization.text(lang, "نجم نيوتروني نابض", "Neutron Pulsar")
+            starKind == StarKind.MAGNETAR -> Localization.text(lang, "مغناطير فائق المجال", "Extreme Magnetar")
+            starKind == StarKind.WHITE_DWARF -> Localization.text(lang, "قزم أبيض متحلل (H-R أسفل اليسار)", "Degenerate White Dwarf (H-R Lower Left)")
+            starKind == StarKind.RED_SUPERGIANT -> Localization.text(lang, "عملاق أحمر فائق (H-R أعلى اليمين)", "Red Supergiant (H-R Top Right)")
+            starKind == StarKind.BROWN_DWARF -> Localization.text(lang, "قزم بني منخفض الكتلة", "Sub-Stellar Brown Dwarf")
+            starKind == StarKind.CARBON_STAR -> Localization.text(lang, "نجم كربوني غني بالغبار", "Dusty Carbon Star (C-Type)")
+            starKind == StarKind.BLACK_DWARF -> Localization.text(lang, "قزم أسود كربوني متبلور", "Crystalline Black Dwarf Remnant")
+            starKind == StarKind.NOVA_REMNANT -> Localization.text(lang, "نجم متفجر مستعر دوري", "Periodic Nova Instability")
+            spectralClass.startsWith("O") || spectralClass.startsWith("B") -> Localization.text(lang, "عملاق أزرق ساطع (H-R أعلى اليسار)", "Blue Luminous Star (H-R Top Left)")
+            else -> Localization.text(lang, "التسلسل الرئيسي H-R", "Main Sequence (H-R Diagram)")
+        }
+        val megaStr = if (megaType != StarMegastructureType.NONE) " | ⚙ ${Localization.text(lang, megaType.nameAr, megaType.nameEn)}" else ""
+        return Localization.text(
+            lang,
+            "تصنيف H-R: $hrClass ($spectralClass)\nالحرارة: ${tempKelvin}K | الكتلة: $mStr | السطوع: $lStr\nالعمر: $ageStr | التردد الراديوي: ${starRadioFreqHz.toInt()} Hz$megaStr",
+            "H-R Class: $hrClass ($spectralClass)\nTemp: ${tempKelvin}K | Mass: $mStr | Lum: $lStr\nAge: $ageStr | Radio Freq: ${starRadioFreqHz.toInt()} Hz$megaStr"
+        )
+    }
+
     fun starGravitationalMu(): Double = when (starKind) {
         StarKind.BLACK_HOLE, StarKind.QUASAR -> 1.327e20 * 120.0
         StarKind.RED_SUPERGIANT -> 1.327e20 * 14.0
@@ -811,6 +887,17 @@ class PlayerState {
     var solarPanelsBroken: Boolean = false
     var thermalScannerActive: Boolean = false
     var orbitPrediction: OrbitPrediction? = null
+
+    // Section 5: Advanced Stars, Pulsar Supercharge, Heat Sinks & Radiation Telemetry
+    var fsdSupercharge: Float = 1.0f
+    var heatSinkCharges: Int = 3
+    var heatSinkCooldown: Float = 0f
+    var solarCollectorsActive: Boolean = false
+    var eclipseShielded: Boolean = false
+    var inExclusionZone: Boolean = false
+    var radiationFluxWatts: Double = 0.0
+    var pulsarBeamHit: Boolean = false
+    var starRadioTimer: Float = 0f
 
     // Section 3: Planetary Entry, Landing, Rover & EVA Surface Exploration
     var beaconsPlacedCount: Int = 0
@@ -1003,5 +1090,11 @@ data class HudSnapshot(
     val canWeldShip: Boolean = false,
     val canyonRaceText: String? = null,
     val nearStarportService: Boolean = false,
-    val thermalScannerActive: Boolean = false
+    val thermalScannerActive: Boolean = false,
+    val fsdSupercharge: Float = 1.0f,
+    val heatSinkCharges: Int = 3,
+    val solarCollectorsActive: Boolean = false,
+    val eclipseShielded: Boolean = false,
+    val inExclusionZone: Boolean = false,
+    val radiationFluxWatts: Double = 0.0
 )

@@ -342,6 +342,14 @@ class GameEngine(
             player.solarPanelsBroken = false
             player.fuelPurgeCooldown = 0f
             player.probeCooldown = 0f
+            player.fsdSupercharge = 1.0f
+            player.heatSinkCharges = 3
+            player.heatSinkCooldown = 0f
+            player.solarCollectorsActive = false
+            player.eclipseShielded = false
+            player.inExclusionZone = false
+            player.radiationFluxWatts = 0.0
+            player.pulsarBeamHit = false
             player.flightDomain = FlightDomain.SPACE
             player.surfacePlanetId = null
             player.roverDeployed = false
@@ -392,9 +400,15 @@ class GameEngine(
             }
             if (player.fuelPurgeCooldown > 0f) player.fuelPurgeCooldown = (player.fuelPurgeCooldown - dt).coerceAtLeast(0f)
             if (player.probeCooldown > 0f) player.probeCooldown = (player.probeCooldown - dt).coerceAtLeast(0f)
+            if (player.heatSinkCooldown > 0f) player.heatSinkCooldown = (player.heatSinkCooldown - dt).coerceAtLeast(0f)
             if (slingshotBannerCooldown > 0f) slingshotBannerCooldown = (slingshotBannerCooldown - dt).coerceAtLeast(0f)
 
             val sys = currentSystem()
+            sys.pulsarBeamAngle += (if (sys.starKind == StarKind.MAGNETAR) 2.4f else 1.55f) * dt
+            for (sail in sys.solarSails) {
+                sail.orbitAngle += sail.orbitSpeed * dt
+                sail.pos = Vec3d(cos(sail.orbitAngle) * sail.orbitRadiusMeters, 0.0, sin(sail.orbitAngle) * sail.orbitRadiusMeters)
+            }
 
             // Companion star + Keplerian elliptical planets, moons, Lagrange points & comets
             sys.companionStar?.let { comp ->
@@ -569,6 +583,147 @@ class GameEngine(
             sw.life -= dt
             sw.radiusMeters += sw.speedMps * dt
             if (sw.life <= 0f) swIt.remove()
+        }
+
+        // Ejected Solar Plasma Blobs (#235), Periodic Nova Explosions (#206, #226) & Gamma-Ray Bursts (#234)
+        val blobIt = sys.plasmaBlobs.iterator()
+        while (blobIt.hasNext()) {
+            val blob = blobIt.next()
+            blob.life -= dt
+            blob.pos = blob.pos + blob.vel * dt.toDouble()
+            if (blob.pos.distanceTo(player.pos) < blob.radiusMeters) {
+                player.heat = (player.heat + dt * 28f).coerceAtMost(155f)
+                if (player.shield > 0f) player.shield = (player.shield - dt * 16f).coerceAtLeast(0f)
+                currentHazardWarning = Localization.text(
+                    language,
+                    "تحذير: اصطدام بكتلة بلازما شمسية مقذوفة!",
+                    "PLASMA EJECTION IMPACT: High Thermal Surge!"
+                )
+            }
+            if (blob.life <= 0f) blobIt.remove()
+        }
+        if (sys.starKind != StarKind.BLACK_HOLE && sys.starKind != StarKind.BLACK_DWARF && pDistSun < sys.sunRadiusMeters * 6.5) {
+            if (sys.plasmaBlobs.size < 6 && Random.nextFloat() < dt * 0.45f) {
+                val ejectDir = (player.pos.normalized() + Vec3d(Random.nextDouble(-0.3, 0.3), Random.nextDouble(-0.15, 0.15), Random.nextDouble(-0.3, 0.3))).normalized()
+                sys.plasmaBlobs.add(
+                    EjectedPlasmaBlob(
+                        pos = ejectDir * (sys.sunRadiusMeters * 1.15),
+                        vel = ejectDir * (sys.sunRadiusMeters * 0.48),
+                        radiusMeters = sys.sunRadiusMeters * 0.32,
+                        life = 14f
+                    )
+                )
+            }
+        }
+        if (sys.novaThreatActive) {
+            sys.novaBurstTimer -= dt
+            if (sys.novaBurstTimer <= 0f) {
+                sys.novaBurstTimer = 22f
+                solarFlares.add(
+                    SolarFlareWave(
+                        radiusMeters = sys.sunRadiusMeters * 1.4,
+                        speedMps = AstronomicalUnits.AU_METERS * 0.14,
+                        life = 9f,
+                        maxLife = 9f,
+                        color = Vec3(1.0f, 0.45f, 0.92f)
+                    )
+                )
+                showBanner(
+                    Localization.text(
+                        language,
+                        "تحذير إخلاء فلكي: ثوران مستعر (Nova) يضرب القطاع!",
+                        "ASTRONOMY ALERT: Nova Outburst Sweeping Sector!"
+                    ),
+                    3.4f
+                )
+            }
+        }
+        if (sys.starKind == StarKind.PULSAR || sys.starKind == StarKind.QUASAR || sys.starKind == StarKind.MAGNETAR) {
+            sys.gammaBurstTimer -= dt
+            if (sys.gammaBurstTimer <= 0f) {
+                sys.gammaBurstTimer = 28f
+                shockwaves.add(
+                    ShockwaveRing(
+                        origin = sys.sunPos,
+                        radiusMeters = sys.sunRadiusMeters * 1.5,
+                        speedMps = AstronomicalUnits.AU_METERS * 0.18,
+                        life = 7f,
+                        maxLife = 7f,
+                        color = Vec3(0.42f, 0.96f, 1.0f)
+                    )
+                )
+                if (pDistSun < AstronomicalUnits.AU_METERS * 1.5) {
+                    player.signalBlackout = true
+                }
+            }
+        }
+
+        // Pulsar / Magnetar / White Dwarf Lighthouse Jet Cone Supercharge (400%) & Ionization (#211, #212, #213)
+        player.pulsarBeamHit = false
+        if (sys.starKind == StarKind.PULSAR || sys.starKind == StarKind.MAGNETAR || sys.starKind == StarKind.WHITE_DWARF) {
+            val dirFromSun = if (pDistSun > 10.0) (player.pos / pDistSun).toVec3() else Vec3.UP
+            val coneAxis = Vec3(cos(sys.pulsarBeamAngle) * 0.35f, 0.92f, sin(sys.pulsarBeamAngle) * 0.35f).normalized()
+            val coneAlign = abs(dirFromSun.dot(coneAxis))
+            if (coneAlign > 0.86f && pDistSun < sys.sunRadiusMeters * 9.5) {
+                if (pDistSun < sys.sunRadiusMeters * 2.5) {
+                    // Direct inner core beam: shield ionization & nav collapse (#212)
+                    player.pulsarBeamHit = true
+                    player.signalBlackout = true
+                    player.shield = (player.shield - dt * 24f).coerceAtLeast(0f)
+                    currentHazardWarning = Localization.text(
+                        language,
+                        "خطر شعاع النجم النابض! تأيّن الدروع وتعطل الملاحة!",
+                        "PULSAR CORE BEAM: Shield Ionized & Nav Jammed!"
+                    )
+                } else if (player.fsdSupercharge < 3.9f) {
+                    // Outer jet gliding: FSD Supercharge to 400%! (#213)
+                    player.fsdSupercharge = 4.0f
+                    soundEngine?.playSupercharge()
+                    showBanner(
+                        Localization.text(
+                            language,
+                            "تم شحن محرك القفز الفائق FSD إلى 400% من مخروط النابض!",
+                            "FSD SUPERCHARGED TO 400% via Neutron Jet Cone!"
+                        ),
+                        3.5f
+                    )
+                }
+            }
+        }
+
+        // Stellar Exclusion Zone (#236), Radiation Flux Watts (#247), Solar Eclipse Shielding (#230) & Star Radio (#217, #250)
+        val exclusionRadius = sys.sunRadiusMeters * 1.65 + 800_000.0
+        player.inExclusionZone = pDistSun <= exclusionRadius
+        val lumW = sys.luminositySolar.coerceAtLeast(0.01) * 1361.0
+        val auDist = (pDistSun / AstronomicalUnits.AU_METERS).coerceAtLeast(0.04)
+        player.radiationFluxWatts = lumW / (auDist * auDist)
+
+        var eclipsed = false
+        for (p in sys.planets) {
+            val toSun = -player.pos
+            val dSun = toSun.length()
+            if (dSun > p.radiusMeters) {
+                val sunDir = toSun / dSun
+                val toPlanet = p.pos - player.pos
+                val proj = toPlanet.dot(sunDir)
+                if (proj > 0.0 && proj < dSun) {
+                    val perp = (toPlanet - sunDir * proj).length()
+                    if (perp < p.radiusMeters * 0.96) {
+                        eclipsed = true
+                        break
+                    }
+                }
+            }
+        }
+        player.eclipseShielded = eclipsed
+
+        player.starRadioTimer -= dt
+        if (player.starRadioTimer <= 0f && (pDistSun < sys.sunRadiusMeters * 6.0 || sys.starKind == StarKind.BLACK_HOLE || sys.starKind == StarKind.PULSAR)) {
+            player.starRadioTimer = 3.2f
+            soundEngine?.playStarRadioTone(
+                sys.starRadioFreqHz,
+                sys.starKind == StarKind.BLACK_HOLE || sys.starKind == StarKind.QUASAR
+            )
         }
 
         for (nc in sys.nebulaClouds) {
@@ -828,20 +983,28 @@ class GameEngine(
             player.fuel = (player.fuel + dt * passiveRecov).coerceAtMost(player.maxFuel)
         }
 
-        // Solar Fuel Scooping & Thermal Heat near stars!
+        // Solar Fuel Scooping & Thermal Heat near stars (mitigated by Solar Eclipse Shielding #230)!
         val distFromSun = player.pos.length()
         val scoopRange = sys.sunRadiusMeters * 3.2 + 2_000_000.0
-        if (sys.starKind != StarKind.BLACK_HOLE && distFromSun <= scoopRange && player.fuel < player.maxFuel) {
+        if (sys.starKind != StarKind.BLACK_HOLE && sys.starKind != StarKind.BLACK_DWARF && distFromSun <= scoopRange && player.fuel < player.maxFuel) {
             player.scoopingFuel = true
-            player.fuel = (player.fuel + dt * 7.5f).coerceAtMost(player.maxFuel)
-            player.heat = (player.heat + dt * 7.0f).coerceAtMost(155f)
+            player.fuel = (player.fuel + dt * 7.8f).coerceAtMost(player.maxFuel)
+            val heatGain = if (player.eclipseShielded) 0.8f else 7.0f
+            player.heat = (player.heat + dt * heatGain).coerceAtMost(155f)
         } else {
             player.scoopingFuel = false
         }
 
-        // Radiative Cooling (#85) + Reactor Meltdown Explosion > 150% (#82)
+        if (player.solarCollectorsActive && !player.solarPanelsBroken && sys.starKind != StarKind.BLACK_HOLE) {
+            val proxFactor = (1.5 / (distFromSun / AstronomicalUnits.AU_METERS).coerceAtLeast(0.3)).toFloat().coerceIn(0.4f, 3.0f)
+            player.shield = (player.shield + dt * 2.8f * proxFactor).coerceAtMost(player.maxShield())
+            player.fuel = (player.fuel + dt * 1.4f * proxFactor).coerceAtMost(player.maxFuel)
+        }
+
+        // Radiative Cooling (#85) + Eclipse Cooling (#230) + Reactor Meltdown Explosion > 150% (#82)
         val coldBonus = if (player.coldBatteryPenalty) 4.0f else 0f
-        val coolRate = (if (player.powerFocus == PowerFocus.WEP) 16f else 11.5f) + coldBonus
+        val eclipseCool = if (player.eclipseShielded) 12.0f else 0f
+        val coolRate = (if (player.powerFocus == PowerFocus.WEP) 16f else 11.5f) + coldBonus + eclipseCool
         player.heat = (player.heat - coolRate * dt).coerceIn(14f, 155f)
         if (player.heat >= 86f) {
             soundEngine?.playAlert()
@@ -1976,6 +2139,42 @@ class GameEngine(
         return player.thermalScannerActive
     }
 
+    fun launchHeatSink(): Boolean = synchronized(stateLock) {
+        if (player.heatSinkCharges <= 0 || player.heatSinkCooldown > 0f) return false
+        player.heatSinkCharges -= 1
+        player.heatSinkCooldown = 4.5f
+        player.heat = (player.heat - 65f).coerceAtLeast(14f)
+        particles.emitFuelPurgeFlare(Vec3(0f, 0f, 6f), -player.orientation.forward(), 14)
+        soundEngine?.playWarp()
+        showBanner(
+            Localization.text(
+                language,
+                "تم قذف كبسولة المبرد الحراري! (${player.heatSinkCharges} متبقية)",
+                "Heat Sink Ejected! Instant Cooling (${player.heatSinkCharges} left)"
+            ),
+            2.4f
+        )
+        return true
+    }
+
+    fun toggleSolarCollectors(): Boolean = synchronized(stateLock) {
+        if (player.solarPanelsBroken) {
+            showBanner(Localization.text(language, "الألواح الشمسية معطلة! أصلحها بالخروج الفضائي", "Solar Arrays Damaged — EVA Weld Required!"), 2.4f)
+            return false
+        }
+        player.solarCollectorsActive = !player.solarCollectorsActive
+        soundEngine?.playClick()
+        showBanner(
+            if (player.solarCollectorsActive) {
+                Localization.text(language, "مجمعات الطاقة الشمسية: منشورة للشحن", "Solar Collectors: DEPLOYED")
+            } else {
+                Localization.text(language, "مجمعات الطاقة الشمسية: مطوية", "Solar Collectors: RETRACTED")
+            },
+            2.0f
+        )
+        return player.solarCollectorsActive
+    }
+
     fun toggleLandingGear(): Boolean = synchronized(stateLock) {
         if (player.flightDomain == FlightDomain.ATMOSPHERIC_FLIGHT) {
             player.landingGearDown = !player.landingGearDown
@@ -2242,12 +2441,14 @@ class GameEngine(
             return false
         }
         val nearGate = nearestWarpGateInRange()
-        val fuelCost = if (freeJump || (nearGate != null && nearGate.targetSystemSeed == summary.seed)) 0f else 18f
+        val isSupercharged = player.fsdSupercharge >= 3.5f
+        val fuelCost = if (freeJump || isSupercharged || (nearGate != null && nearGate.targetSystemSeed == summary.seed)) 0f else 18f
         if (player.fuel < fuelCost) {
             showBanner(Localization.text(language, "وقود غير كافٍ للقفز الفائق!", "Insufficient fuel for Hyperjump!"), 2.5f)
             return false
         }
         player.fuel -= fuelCost
+        if (isSupercharged) player.fsdSupercharge = 1.0f
         player.supercruiseActive = false
         player.autopilotActive = false
         pendingWarpSummary = summary
@@ -2312,9 +2513,11 @@ class GameEngine(
     // =========================================================================
 
     fun priceAtCurrentStation(res: ResourceType): Int {
-        val st = currentSystem().stations.firstOrNull()
+        val sys = currentSystem()
+        val st = sys.stations.firstOrNull()
         val mult = st?.marketMultipliers?.get(res) ?: 1.0f
-        return (res.baseValue * mult).toInt().coerceAtLeast(10)
+        val bhResearchBonus = if ((sys.starKind == StarKind.BLACK_HOLE || sys.starKind == StarKind.QUASAR) && !res.isOre) 1.60f else 1.0f
+        return (res.baseValue * mult * bhResearchBonus).toInt().coerceAtLeast(10)
     }
 
     fun buyResource(res: ResourceType, amount: Int): Boolean = synchronized(stateLock) {
@@ -2677,9 +2880,11 @@ class GameEngine(
 
         val banner = statusBanner ?: when {
             player.pullUpWarning -> Localization.text(language, "تحذير ارتطام بالأرض! ارفع الأنف PULL UP!", "TERRAIN WARNING! PULL UP!")
+            player.inExclusionZone -> Localization.text(language, "تحذير: النطاق الحرج للنجم EXCLUSION ZONE!", "WARNING: STELLAR EXCLUSION ZONE!")
             player.heat >= 86f -> Localization.overheatMsg(language)
             isOnSurface && surf?.dustStormActive == true -> Localization.text(language, "عاصفة غبار سطحية نشطة — رياح جانبية!", "Surface Dust Storm — High Crosswind!")
             currentHazardWarning != null -> currentHazardWarning
+            player.eclipseShielded -> Localization.text(language, "حماية الكسوف: تبريد فوري خلف الكوكب!", "ECLIPSE SHIELDING: Solar Heat Blocked!")
             player.scoopingFuel -> Localization.fuelScoopMsg(language)
             nearPlanet != null -> Localization.orbitalZoneMsg(language, Localization.text(language, nearPlanet.nameAr, nearPlanet.nameEn))
             else -> null
@@ -2766,7 +2971,13 @@ class GameEngine(
             canWeldShip = canWeld,
             canyonRaceText = canyonText,
             nearStarportService = nearPadService,
-            thermalScannerActive = player.thermalScannerActive
+            thermalScannerActive = player.thermalScannerActive,
+            fsdSupercharge = player.fsdSupercharge,
+            heatSinkCharges = player.heatSinkCharges,
+            solarCollectorsActive = player.solarCollectorsActive,
+            eclipseShielded = player.eclipseShielded,
+            inExclusionZone = player.inExclusionZone,
+            radiationFluxWatts = player.radiationFluxWatts
         )
     }
 }

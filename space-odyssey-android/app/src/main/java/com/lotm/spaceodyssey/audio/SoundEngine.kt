@@ -31,9 +31,13 @@ class SoundEngine {
     private val scanDoneBuf = genChime(0.32f, 523f, 784f, 0.30f)
     private val alertBuf = genSweep(0.16f, 640f, 440f, 0.28f, sawtooth = true)
     private val clickBuf = genSweep(0.04f, 760f, 520f, 0.20f, sawtooth = false)
+    private val bhHumBuf = genSweep(0.45f, 58f, 42f, 0.28f, sawtooth = false)
+    private val superchargeBuf = genChime(0.38f, 620f, 1480f, 0.34f)
+    private val pulsarRadioBuf = genChime(0.14f, 520f, 640f, 0.16f)
 
     private var lastMiningMs = 0L
     private var lastAlertMs = 0L
+    private var lastStarRadioMs = 0L
 
     fun playLaser() = playBuffer(laserBuf)
     fun playMissile() = playBuffer(missileBuf)
@@ -45,6 +49,20 @@ class SoundEngine {
     fun playTargetLock() = playBuffer(lockBuf)
     fun playScanComplete() = playBuffer(scanDoneBuf)
     fun playClick() = playBuffer(clickBuf)
+    fun playSupercharge() = playBuffer(superchargeBuf)
+
+    fun playStarRadioTone(freqHz: Float, isBlackHole: Boolean) {
+        val now = System.currentTimeMillis()
+        if (now - lastStarRadioMs < 1850L) return
+        lastStarRadioMs = now
+        if (isBlackHole) {
+            playBuffer(bhHumBuf)
+        } else {
+            val clamped = freqHz.coerceIn(90f, 950f)
+            if (clamped > 480f) playBuffer(pulsarRadioBuf)
+            else playBuffer(genChime(0.18f, clamped, clamped * 1.15f, 0.14f))
+        }
+    }
 
     fun playAlert() {
         val now = System.currentTimeMillis()

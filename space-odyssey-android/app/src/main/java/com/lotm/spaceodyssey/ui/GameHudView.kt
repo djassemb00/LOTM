@@ -460,6 +460,15 @@ class GameHudView(
             canvas.drawRoundRect(btnSurfBeacon, 7f * d, 7f * d, strokePaint)
             textPaint.color = if (snap.thermalScannerActive) Color.rgb(254, 240, 138) else Color.WHITE
             canvas.drawText(Localization.btnThermalIr(snap.language, snap.thermalScannerActive), btnSurfBeacon.centerX(), btnSurfBeacon.centerY() + 3.5f * d, textPaint)
+
+            // Heat Sink Launcher Pill (#237)
+            val hsReady = snap.heatSinkCharges > 0
+            fillPaint.color = if (hsReady) Color.argb(190, 12, 74, 110) else Color.argb(150, 30, 41, 59)
+            canvas.drawRoundRect(btnSurfExtra, 7f * d, 7f * d, fillPaint)
+            strokePaint.color = if (hsReady) Color.rgb(103, 232, 249) else Color.rgb(71, 85, 105)
+            canvas.drawRoundRect(btnSurfExtra, 7f * d, 7f * d, strokePaint)
+            textPaint.color = if (hsReady) Color.rgb(165, 243, 252) else Color.rgb(148, 163, 184)
+            canvas.drawText(Localization.btnHeatSink(snap.language, snap.heatSinkCharges), btnSurfExtra.centerX(), btnSurfExtra.centerY() + 3.5f * d, textPaint)
         } else if (snap.flightDomain == FlightDomain.ATMOSPHERIC_FLIGHT) {
             // Landing Gear + Escape Orbit buttons (#101, #108)
             fillPaint.color = if (snap.landingGearDown) Color.argb(210, 21, 128, 61) else Color.argb(180, 15, 23, 42)
@@ -604,11 +613,19 @@ class GameHudView(
             val orbitLine = buildString {
                 if (snap.periapsisLabel != null) append(snap.periapsisLabel)
                 if (snap.apoapsisLabel != null) append(" · ${snap.apoapsisLabel}")
+                val radW = if (snap.radiationFluxWatts >= 1000.0) String.format("%.1fkW", snap.radiationFluxWatts / 1000.0) else String.format("%.0fW", snap.radiationFluxWatts)
+                append(" | ☀$radW")
+                if (snap.fsdSupercharge >= 3.5f) append(" | ⚡FSD 400%")
+                if (snap.eclipseShielded) append(" | 🛡ECLIPSE")
                 if (snap.timeDilationFactor < 0.99) append(" | τ=${String.format("%.2fx", snap.timeDilationFactor)}")
                 if (snap.signalBlackout) append(" | 📡 ${Localization.blackoutTag(snap.language)}")
             }
             if (orbitLine.isNotEmpty()) {
-                subTextPaint.color = if (snap.signalBlackout) Color.rgb(248, 113, 113) else Color.rgb(167, 243, 208)
+                subTextPaint.color = when {
+                    snap.inExclusionZone || snap.signalBlackout -> Color.rgb(248, 113, 113)
+                    snap.fsdSupercharge >= 3.5f -> Color.rgb(103, 232, 249)
+                    else -> Color.rgb(167, 243, 208)
+                }
                 canvas.drawText(orbitLine, boxLeft + 10f * d, boxTop + 121f * d, subTextPaint)
             }
         }
@@ -880,13 +897,18 @@ class GameHudView(
                     return
                 }
             }
-            btnSurfExtra.contains(x, y) && (lastSnapshot?.flightDomain != FlightDomain.SPACE && lastSnapshot?.flightDomain != FlightDomain.ATMOSPHERIC_FLIGHT) -> {
-                if (lastSnapshot?.canRecallShip == true) {
-                    engine.recallShipToRover()
-                } else {
-                    engine.buildSurfaceOutpost()
+            btnSurfExtra.contains(x, y) -> {
+                if (lastSnapshot?.flightDomain == FlightDomain.SPACE || lastSnapshot?.flightDomain == null) {
+                    engine.launchHeatSink()
+                    return
+                } else if (lastSnapshot?.flightDomain != FlightDomain.ATMOSPHERIC_FLIGHT) {
+                    if (lastSnapshot?.canRecallShip == true) {
+                        engine.recallShipToRover()
+                    } else {
+                        engine.buildSurfaceOutpost()
+                    }
+                    return
                 }
-                return
             }
             btnStrafeUp.contains(x, y) -> {
                 pointerButtons[pid] = "strafe_up"

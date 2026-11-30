@@ -83,54 +83,130 @@ object ProceduralGalaxy {
             val core: Vec3
             val edge: Vec3
             val light: Vec3
+            val tempK: Int
+            val massSol: Double
+            val lumSol: Double
+            val ageGyr: Double
             when {
-                specRoll < 0.34 -> {
+                specRoll < 0.30 -> {
                     spectral = "M${sr.nextInt(9)}V"
                     starKind = StarKind.NORMAL
                     sunRad = AstronomicalUnits.SUN_RADIUS_METERS * (0.35 + sr.nextDouble() * 0.32)
                     core = Vec3(1.0f, 0.72f, 0.48f)
                     edge = Vec3(0.95f, 0.24f, 0.08f)
                     light = Vec3(1.0f, 0.78f, 0.65f)
+                    tempK = 2800 + sr.nextInt(1000)
+                    massSol = 0.22 + sr.nextDouble() * 0.32
+                    lumSol = 0.015 + sr.nextDouble() * 0.04
+                    ageGyr = 6.0 + sr.nextDouble() * 6.5
                 }
-                specRoll < 0.56 -> {
+                specRoll < 0.48 -> {
                     spectral = "K${sr.nextInt(9)}V"
                     starKind = StarKind.NORMAL
                     sunRad = AstronomicalUnits.SUN_RADIUS_METERS * (0.72 + sr.nextDouble() * 0.22)
                     core = Vec3(1.0f, 0.88f, 0.65f)
                     edge = Vec3(1.0f, 0.45f, 0.14f)
                     light = Vec3(1.0f, 0.90f, 0.76f)
+                    tempK = 4100 + sr.nextInt(1000)
+                    massSol = 0.62 + sr.nextDouble() * 0.24
+                    lumSol = 0.20 + sr.nextDouble() * 0.30
+                    ageGyr = 4.0 + sr.nextDouble() * 5.0
                 }
-                specRoll < 0.71 -> {
+                specRoll < 0.61 -> {
                     spectral = "G${sr.nextInt(9)}V"
                     starKind = StarKind.NORMAL
                     sunRad = AstronomicalUnits.SUN_RADIUS_METERS * (0.92 + sr.nextDouble() * 0.25)
                     core = Vec3(1.0f, 0.97f, 0.76f)
                     edge = Vec3(1.0f, 0.58f, 0.15f)
                     light = Vec3(1.0f, 0.96f, 0.88f)
+                    tempK = 5400 + sr.nextInt(600)
+                    massSol = 0.90 + sr.nextDouble() * 0.20
+                    lumSol = 0.8 + sr.nextDouble() * 0.6
+                    ageGyr = 2.0 + sr.nextDouble() * 5.0
                 }
-                specRoll < 0.79 -> {
+                specRoll < 0.68 -> {
+                    spectral = "F${sr.nextInt(9)}V"
+                    starKind = StarKind.NORMAL
+                    sunRad = AstronomicalUnits.SUN_RADIUS_METERS * (1.20 + sr.nextDouble() * 0.35)
+                    core = Vec3(0.98f, 0.98f, 0.92f)
+                    edge = Vec3(0.85f, 0.88f, 1.0f)
+                    light = Vec3(0.98f, 0.98f, 1.0f)
+                    tempK = 6200 + sr.nextInt(1100)
+                    massSol = 1.15 + sr.nextDouble() * 0.42
+                    lumSol = 2.2 + sr.nextDouble() * 3.5
+                    ageGyr = 1.2 + sr.nextDouble() * 2.8
+                }
+                specRoll < 0.74 -> {
                     spectral = "A${sr.nextInt(9)}V"
                     starKind = StarKind.NORMAL
                     sunRad = AstronomicalUnits.SUN_RADIUS_METERS * (1.5 + sr.nextDouble() * 0.9)
                     core = Vec3(0.88f, 0.96f, 1.0f)
                     edge = Vec3(0.32f, 0.65f, 1.0f)
                     light = Vec3(0.88f, 0.94f, 1.0f)
+                    tempK = 7800 + sr.nextInt(2100)
+                    massSol = 1.65 + sr.nextDouble() * 0.8
+                    lumSol = 12.0 + sr.nextDouble() * 28.0
+                    ageGyr = 0.4 + sr.nextDouble() * 0.9
                 }
-                specRoll < 0.85 -> {
+                specRoll < 0.785 -> {
+                    spectral = "B${sr.nextInt(9)}V"
+                    starKind = StarKind.NORMAL
+                    sunRad = AstronomicalUnits.SUN_RADIUS_METERS * (3.0 + sr.nextDouble() * 2.5)
+                    core = Vec3(0.76f, 0.88f, 1.0f)
+                    edge = Vec3(0.36f, 0.52f, 1.0f)
+                    light = Vec3(0.80f, 0.88f, 1.0f)
+                    tempK = 14000 + sr.nextInt(12000)
+                    massSol = 4.5 + sr.nextDouble() * 8.0
+                    lumSol = 450.0 + sr.nextDouble() * 4500.0
+                    ageGyr = 0.05 + sr.nextDouble() * 0.15
+                }
+                specRoll < 0.808 -> {
+                    spectral = "O${3 + sr.nextInt(6)}V"
+                    starKind = StarKind.NORMAL
+                    sunRad = AstronomicalUnits.SUN_RADIUS_METERS * (6.5 + sr.nextDouble() * 3.5)
+                    core = Vec3(0.78f, 0.76f, 1.0f)
+                    edge = Vec3(0.46f, 0.30f, 1.0f)
+                    light = Vec3(0.82f, 0.84f, 1.0f)
+                    tempK = 32000 + sr.nextInt(12000)
+                    massSol = 18.0 + sr.nextDouble() * 28.0
+                    lumSol = 40000.0 + sr.nextDouble() * 120000.0
+                    ageGyr = 0.005 + sr.nextDouble() * 0.015
+                }
+                specRoll < 0.845 -> {
                     spectral = "L${sr.nextInt(9)}V"
                     starKind = StarKind.BROWN_DWARF
                     sunRad = AstronomicalUnits.SUN_RADIUS_METERS * 0.16
                     core = Vec3(0.72f, 0.20f, 0.18f)
                     edge = Vec3(0.42f, 0.06f, 0.10f)
                     light = Vec3(0.86f, 0.48f, 0.42f)
+                    tempK = 1400 + sr.nextInt(700)
+                    massSol = 0.05 + sr.nextDouble() * 0.03
+                    lumSol = 0.0004
+                    ageGyr = 5.5 + sr.nextDouble() * 4.5
                 }
-                specRoll < 0.90 -> {
+                specRoll < 0.885 -> {
                     spectral = "DA${1 + sr.nextInt(7)}"
                     starKind = StarKind.WHITE_DWARF
                     sunRad = AstronomicalUnits.SUN_RADIUS_METERS * 0.18
                     core = Vec3(0.96f, 0.99f, 1.0f)
                     edge = Vec3(0.48f, 0.82f, 1.0f)
                     light = Vec3(0.90f, 0.96f, 1.0f)
+                    tempK = 16000 + sr.nextInt(18000)
+                    massSol = 0.65 + sr.nextDouble() * 0.55
+                    lumSol = 0.02 + sr.nextDouble() * 0.08
+                    ageGyr = 4.2 + sr.nextDouble() * 6.0
+                }
+                specRoll < 0.910 -> {
+                    spectral = "C${2 + sr.nextInt(6)}"
+                    starKind = StarKind.CARBON_STAR
+                    sunRad = AstronomicalUnits.SUN_RADIUS_METERS * (5.5 + sr.nextDouble() * 3.0)
+                    core = Vec3(0.86f, 0.18f, 0.12f)
+                    edge = Vec3(0.38f, 0.05f, 0.06f)
+                    light = Vec3(0.94f, 0.46f, 0.36f)
+                    tempK = 2400 + sr.nextInt(700)
+                    massSol = 2.1 + sr.nextDouble() * 2.5
+                    lumSol = 3800.0 + sr.nextDouble() * 4200.0
+                    ageGyr = 2.8 + sr.nextDouble() * 3.5
                 }
                 specRoll < 0.935 -> {
                     spectral = "M${sr.nextInt(4)}Ia"
@@ -139,38 +215,82 @@ object ProceduralGalaxy {
                     core = Vec3(1.0f, 0.62f, 0.30f)
                     edge = Vec3(0.96f, 0.16f, 0.06f)
                     light = Vec3(1.0f, 0.74f, 0.56f)
+                    tempK = 3100 + sr.nextInt(600)
+                    massSol = 14.0 + sr.nextDouble() * 12.0
+                    lumSol = 65000.0 + sr.nextDouble() * 90000.0
+                    ageGyr = 0.012 + sr.nextDouble() * 0.02
                 }
-                specRoll < 0.955 -> {
+                specRoll < 0.952 -> {
                     spectral = "WN${2 + sr.nextInt(6)}"
                     starKind = StarKind.WOLF_RAYET
                     sunRad = AstronomicalUnits.SUN_RADIUS_METERS * 4.5
                     core = Vec3(0.82f, 0.98f, 1.0f)
                     edge = Vec3(0.62f, 0.30f, 1.0f)
                     light = Vec3(0.84f, 0.95f, 1.0f)
+                    tempK = 42000 + sr.nextInt(15000)
+                    massSol = 22.0 + sr.nextDouble() * 20.0
+                    lumSol = 220000.0
+                    ageGyr = 0.004
                 }
-                specRoll < 0.972 -> {
+                specRoll < 0.964 -> {
+                    spectral = "NOV-${sr.nextInt(99)}"
+                    starKind = StarKind.NOVA_REMNANT
+                    sunRad = AstronomicalUnits.SUN_RADIUS_METERS * 2.8
+                    core = Vec3(0.95f, 0.62f, 1.0f)
+                    edge = Vec3(0.95f, 0.25f, 0.45f)
+                    light = Vec3(0.98f, 0.72f, 0.96f)
+                    tempK = 19000 + sr.nextInt(11000)
+                    massSol = 1.38
+                    lumSol = 18000.0
+                    ageGyr = 3.1
+                }
+                specRoll < 0.974 -> {
+                    spectral = "BD-0"
+                    starKind = StarKind.BLACK_DWARF
+                    sunRad = AstronomicalUnits.SUN_RADIUS_METERS * 0.22
+                    core = Vec3(0.18f, 0.26f, 0.44f)
+                    edge = Vec3(0.08f, 0.12f, 0.22f)
+                    light = Vec3(0.36f, 0.46f, 0.68f)
+                    tempK = 520
+                    massSol = 0.85
+                    lumSol = 0.00001
+                    ageGyr = 13.7
+                }
+                specRoll < 0.983 -> {
                     spectral = "PSR-${sr.nextInt(99)}"
                     starKind = StarKind.PULSAR
                     sunRad = AstronomicalUnits.SUN_RADIUS_METERS * 0.42
                     core = Vec3(0.82f, 0.94f, 1.0f)
                     edge = Vec3(0.38f, 0.65f, 1.0f)
                     light = Vec3(0.75f, 0.90f, 1.0f)
+                    tempK = 650000
+                    massSol = 1.44
+                    lumSol = 85.0
+                    ageGyr = 0.08
                 }
-                specRoll < 0.985 -> {
+                specRoll < 0.990 -> {
                     spectral = "SGR-${sr.nextInt(99)}"
                     starKind = StarKind.MAGNETAR
                     sunRad = AstronomicalUnits.SUN_RADIUS_METERS * 0.46
                     core = Vec3(0.86f, 1.0f, 0.98f)
                     edge = Vec3(0.20f, 0.88f, 1.0f)
                     light = Vec3(0.78f, 0.98f, 1.0f)
+                    tempK = 900000
+                    massSol = 1.82
+                    lumSol = 240.0
+                    ageGyr = 0.01
                 }
-                specRoll < 0.994 -> {
+                specRoll < 0.996 -> {
                     spectral = "BH-${sr.nextInt(99)}"
                     starKind = StarKind.BLACK_HOLE
                     sunRad = AstronomicalUnits.SUN_RADIUS_METERS * 2.4
                     core = Vec3(0.02f, 0.01f, 0.04f)
                     edge = Vec3(1.0f, 0.55f, 0.18f)
                     light = Vec3(0.95f, 0.72f, 0.55f)
+                    tempK = 0
+                    massSol = 14.5 + sr.nextDouble() * 40.0
+                    lumSol = 0.01
+                    ageGyr = 7.5
                 }
                 else -> {
                     spectral = "QSO-${sr.nextInt(99)}"
@@ -179,6 +299,10 @@ object ProceduralGalaxy {
                     core = Vec3(0.06f, 0.04f, 0.14f)
                     edge = Vec3(0.58f, 0.78f, 1.0f)
                     light = Vec3(0.88f, 0.92f, 1.0f)
+                    tempK = 120000
+                    massSol = 1200000.0
+                    lumSol = 900000.0
+                    ageGyr = 1.8
                 }
             }
 
@@ -194,11 +318,14 @@ object ProceduralGalaxy {
                 StarKind.BROWN_DWARF -> "قزم بني $prefix-$code"
                 StarKind.RED_SUPERGIANT -> "عملاق أحمر فائق $prefix-$code"
                 StarKind.WOLF_RAYET -> "نجم وولف-رايت $prefix-$code"
+                StarKind.CARBON_STAR -> "نجم كربوني $prefix-$code"
+                StarKind.BLACK_DWARF -> "قزم أسود متبلور $prefix-$code"
+                StarKind.NOVA_REMNANT -> "نجم مستعر مهدد $prefix-$code"
                 StarKind.NORMAL -> "نجم $prefix-$code ($spectral)"
             }
 
             val danger = when {
-                starKind == StarKind.BLACK_HOLE || starKind == StarKind.QUASAR || starKind == StarKind.MAGNETAR -> 5
+                starKind == StarKind.BLACK_HOLE || starKind == StarKind.QUASAR || starKind == StarKind.MAGNETAR || starKind == StarKind.NOVA_REMNANT -> 5
                 starKind == StarKind.WOLF_RAYET || starKind == StarKind.RED_SUPERGIANT -> 4
                 rGal < 8_000.0 -> 5
                 rGal > 38_000.0 -> 4
@@ -226,7 +353,11 @@ object ProceduralGalaxy {
                     starEdgeColor = edge,
                     sunLightColor = light,
                     nebulaA = nebA,
-                    nebulaB = nebB
+                    nebulaB = nebB,
+                    tempKelvin = tempK,
+                    massSolar = massSol,
+                    luminositySolar = lumSol,
+                    ageBillionYears = ageGyr
                 )
             )
         }
@@ -571,7 +702,54 @@ object ProceduralGalaxy {
             10f + rng.nextFloat() * 14f
         } else 0f
         val cepheidAmp = if (cepheidPeriod > 0f) 0.16f + rng.nextFloat() * 0.12f else 0f
-        val hasDyson = summary.starKind == StarKind.WOLF_RAYET || (summary.dangerLevel >= 3 && rng.nextDouble() < 0.08)
+        val megaType = when {
+            summary.starKind == StarKind.WOLF_RAYET -> StarMegastructureType.STARLIFTER
+            summary.dangerLevel >= 4 && rng.nextDouble() < 0.10 -> StarMegastructureType.DYSON_SPHERE
+            rng.nextDouble() < 0.14 -> StarMegastructureType.DYSON_SWARM
+            else -> StarMegastructureType.NONE
+        }
+        val hasDyson = megaType != StarMegastructureType.NONE
+
+        val solarSails = mutableListOf<SolarSailShip>()
+        if (summary.starKind != StarKind.BLACK_HOLE && rng.nextDouble() < 0.45) {
+            solarSails.add(
+                SolarSailShip(
+                    id = "sail_${summary.seed}_0",
+                    nameAr = "سفينة الشراع الشمسي ${summary.nameEn}",
+                    nameEn = "Solar Sailer ${summary.nameEn}",
+                    orbitRadiusMeters = 0.65 * au + rng.nextDouble() * 0.6 * au,
+                    orbitSpeed = 0.00015,
+                    orbitAngle = rng.nextDouble() * 6.28
+                )
+            )
+        }
+        // Galactic Beacon in dark nebulae (#229)
+        if (nebulaClouds.any { it.kind == NebulaCloudKind.DARK_DUST || it.kind == NebulaCloudKind.MOLECULAR }) {
+            beacons.add(
+                SignalBeacon(
+                    id = "gbeacon_${summary.seed}",
+                    nameAr = "منارة إرشاد مجرية #229",
+                    nameEn = "Galactic Navigation Beacon",
+                    pos = anchorPlanet.pos + Vec3d(-35_000.0, 4_500.0, 28_000.0),
+                    rewardCredits = 550,
+                    rewardResource = ResourceType.QUANTUM_CHIPS,
+                    rewardAmount = 2
+                )
+            )
+        }
+        // High-Value Hot Accretion Dust Asteroids near Black Holes (#242)
+        if (summary.starKind == StarKind.BLACK_HOLE || summary.starKind == StarKind.QUASAR) {
+            asteroids.addAll(
+                generateLocalAsteroidCluster(
+                    prefix = "bh_dust_${summary.seed}",
+                    center = Vec3d(summary.sunRadiusMeters * 4.5, 0.0, summary.sunRadiusMeters * 3.8),
+                    count = 16,
+                    orePool = listOf(ResourceType.DARK_MATTER, ResourceType.PLASMA_CRYSTAL),
+                    danger = 5,
+                    rng = rng
+                )
+            )
+        }
 
         val lagranges = OrbitalMechanics.computeLagrangePoints(Vec3d.ZERO, anchorPlanet.pos, anchorPlanet.radiusMeters)
             .map { (lbl, lPos) ->
@@ -582,6 +760,14 @@ object ProceduralGalaxy {
                     pos = lPos
                 )
             }.toMutableList()
+
+        val radioFreq = when (summary.starKind) {
+            StarKind.PULSAR -> 520f + rng.nextFloat() * 180f
+            StarKind.MAGNETAR -> 680f + rng.nextFloat() * 120f
+            StarKind.BLACK_HOLE, StarKind.QUASAR -> 72f + rng.nextFloat() * 35f
+            StarKind.WHITE_DWARF -> 390f + rng.nextFloat() * 90f
+            else -> 160f + rng.nextFloat() * 110f
+        }
 
         return StarSystem(
             index = -1,
@@ -616,7 +802,17 @@ object ProceduralGalaxy {
             cepheidPeriodSec = cepheidPeriod,
             cepheidAmplitude = cepheidAmp,
             hasDysonStructure = hasDyson,
-            lagrangePoints = lagranges
+            lagrangePoints = lagranges,
+            tempKelvin = summary.tempKelvin,
+            massSolar = summary.massSolar,
+            luminositySolar = summary.luminositySolar,
+            ageBillionYears = summary.ageBillionYears,
+            megaType = megaType,
+            solarSails = solarSails,
+            novaThreatActive = summary.starKind == StarKind.NOVA_REMNANT || (summary.starKind == StarKind.RED_SUPERGIANT && rng.nextDouble() < 0.35),
+            binaryPulsarPartner = summary.starKind == StarKind.PULSAR && companion != null,
+            hasZodiacalDust = true,
+            starRadioFreqHz = radioFreq
         )
     }
 
@@ -736,7 +932,8 @@ object GalaxyGenerator {
                         retrogradeSpin = true,
                         oceanChemistry = OceanChemistry.SILICATE_LAVA,
                         mineralCrust = MineralCrust.IRON_RED,
-                        hasCraterArc = true
+                        hasCraterArc = true,
+                        isPegasusEvaporating = true
                     ),
                     Planet(
                         "solis_terra", "تيرا نوفا (أبعاد الأرض)", "Terra Nova",
@@ -1499,6 +1696,42 @@ object GalaxyGenerator {
             rng = rng
         )
 
+        val sailFleet = mutableListOf<SolarSailShip>()
+        if (starKind != StarKind.BLACK_HOLE) {
+            sailFleet.add(
+                SolarSailShip(
+                    id = "sail_${id}_0",
+                    nameAr = "قافلة الشراع الشمسي التجارية",
+                    nameEn = "Commercial Solar Sail Clipper",
+                    orbitRadiusMeters = 0.72 * AstronomicalUnits.AU_METERS,
+                    orbitSpeed = 0.00018,
+                    orbitAngle = 0.45
+                )
+            )
+        }
+        val (tempK, massSol, lumSol, ageGyr) = when (starKind) {
+            StarKind.BLACK_HOLE -> listOf(0.0, 4_150_000.0, 0.02, 11.2)
+            StarKind.QUASAR -> listOf(120_000.0, 2_800_000.0, 950_000.0, 2.4)
+            StarKind.PULSAR -> listOf(650_000.0, 1.44, 92.0, 0.05)
+            StarKind.MAGNETAR -> listOf(920_000.0, 1.85, 280.0, 0.01)
+            StarKind.RED_SUPERGIANT -> listOf(3_400.0, 18.0, 115_000.0, 0.014)
+            else -> if (spectral.startsWith("O")) listOf(32_000.0, 22.0, 85_000.0, 0.01)
+            else if (spectral.startsWith("A")) listOf(9_600.0, 2.15, 40.0, 0.45)
+            else listOf(5_778.0, 1.0, 1.0, 4.6)
+        }
+        val megaType = when {
+            hasDysonStructure -> StarMegastructureType.DYSON_SPHERE
+            starKind == StarKind.RED_SUPERGIANT -> StarMegastructureType.STARLIFTER
+            index == 1 -> StarMegastructureType.DYSON_SWARM
+            else -> StarMegastructureType.NONE
+        }
+        val radioHz = when (starKind) {
+            StarKind.PULSAR -> 580f
+            StarKind.MAGNETAR -> 740f
+            StarKind.BLACK_HOLE, StarKind.QUASAR -> 78f
+            else -> 240f
+        }
+
         return StarSystem(
             index = index,
             seed = sysSeed,
@@ -1531,8 +1764,18 @@ object GalaxyGenerator {
             supernovaRadiusMeters = if (supernovaShell != SupernovaShellType.NONE) 18.0 * AstronomicalUnits.AU_METERS else 0.0,
             cepheidPeriodSec = cepheidPeriodSec,
             cepheidAmplitude = cepheidAmplitude,
-            hasDysonStructure = hasDysonStructure,
-            lagrangePoints = lagranges
+            hasDysonStructure = hasDysonStructure || megaType != StarMegastructureType.NONE,
+            lagrangePoints = lagranges,
+            tempKelvin = tempK.toInt(),
+            massSolar = massSol,
+            luminositySolar = lumSol,
+            ageBillionYears = ageGyr,
+            megaType = megaType,
+            solarSails = sailFleet,
+            novaThreatActive = starKind == StarKind.RED_SUPERGIANT || starKind == StarKind.NOVA_REMNANT,
+            binaryPulsarPartner = starKind == StarKind.PULSAR,
+            hasZodiacalDust = true,
+            starRadioFreqHz = radioHz
         )
     }
 

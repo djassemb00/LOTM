@@ -200,8 +200,10 @@ object OverlayDialogs {
         val kindTag = Localization.starKindLabel(lang, sys.starKind)
         val extraTags = buildString {
             if (sys.supernovaShell != SupernovaShellType.NONE) append(" | 💥 ${sys.supernovaShell.name}")
-            if (sys.hasDysonStructure) append(" | ⬡ Dyson Sphere")
+            if (sys.megaType != StarMegastructureType.NONE) append(" | ⬡ ${Localization.text(lang, sys.megaType.nameAr, sys.megaType.nameEn)}")
+            else if (sys.hasDysonStructure) append(" | ⬡ Dyson Sphere")
             if (sys.cepheidPeriodSec > 0f) append(" | ✦ Cepheid")
+            if (sys.novaThreatActive) append(" | ⚠ NOVA THREAT")
             if (sys.companionStar != null) {
                 append(if (sys.companionStar!!.isContactBinary) " | ⇄ Contact Binary" else " | ★ Binary")
             }
@@ -209,11 +211,25 @@ object OverlayDialogs {
         root.addView(
             makeText(
                 ctx,
-                "${Localization.text(lang, sys.nameAr, sys.nameEn)} [$kindTag] | R=${String.format("%,.0f", sys.sunRadiusMeters / 1000.0)} km$extraTags",
-                11.5f,
+                "${Localization.text(lang, sys.nameAr, sys.nameEn)} [$kindTag] | R=${String.format("%,.0f", sys.sunRadiusMeters / 1000.0)} km$extraTags\n${sys.scientificStarReport(lang)}",
+                11.0f,
                 0xFFFACC15.toInt()
-            ).apply { setPadding(0, 4, 0, 10) }
+            ).apply { setPadding(0, 4, 0, 8) }
         )
+
+        val actionBar = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, 8)
+        }
+        val solarBtn = makeButton(
+            ctx,
+            Localization.btnSolarArray(lang, engine.player.solarCollectorsActive),
+            if (engine.player.solarCollectorsActive) 0xFF0284C7.toInt() else 0xFF1E293B.toInt()
+        ) {
+            engine.toggleSolarCollectors()
+        }
+        actionBar.addView(solarBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(actionBar)
 
         val scrollH = (ctx.resources.displayMetrics.heightPixels * 0.48f).toInt().coerceAtLeast(220)
         val scroll = ScrollView(ctx).apply {
@@ -704,17 +720,23 @@ object OverlayDialogs {
                     StarKind.RED_SUPERGIANT -> "🔴 "
                     StarKind.WOLF_RAYET -> "💠 "
                     StarKind.BROWN_DWARF -> "🟤 "
+                    StarKind.CARBON_STAR -> "♦ "
+                    StarKind.BLACK_DWARF -> "◆ "
+                    StarKind.NOVA_REMNANT -> "💥 "
                     StarKind.NORMAL -> ""
                 }
                 info.addView(makeText(ctx, "$icon${Localization.text(lang, st.nameAr, st.nameEn)} $starsStr", 12.2f, Color.WHITE, true))
-                info.addView(makeText(ctx, "${String.format("%,.1f ly", distLy)}  |  ${st.spectralClass}", 10.5f, 0xFF38BDF8.toInt()))
+                info.addView(makeText(ctx, "${String.format("%,.1f ly", distLy)} | ${st.spectralClass} | ${st.tempKelvin}K | ${String.format("%.1f M☉", st.massSolar)}", 10.2f, 0xFF38BDF8.toInt()))
                 card.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
+                val canJump = !isCurrent && (engine.player.fuel >= 18f || engine.player.fsdSupercharge >= 3.5f)
                 val btn = makeButton(
                     ctx,
-                    if (isCurrent) Localization.currentHere(lang) else Localization.jumpToSystem(lang),
-                    bgColor = if (isCurrent) 0xFF334155.toInt() else 0xFF7E22CE.toInt(),
-                    enabled = !isCurrent && engine.player.fuel >= 18f
+                    if (isCurrent) Localization.currentHere(lang)
+                    else if (engine.player.fsdSupercharge >= 3.5f) "⚡ 400% ${Localization.jumpToSystem(lang)}"
+                    else Localization.jumpToSystem(lang),
+                    bgColor = if (isCurrent) 0xFF334155.toInt() else if (engine.player.fsdSupercharge >= 3.5f) 0xFF0284C7.toInt() else 0xFF7E22CE.toInt(),
+                    enabled = canJump
                 ) {
                     if (engine.triggerWarpToSummary(st)) {
                         dialog.dismiss()
@@ -736,7 +758,9 @@ object OverlayDialogs {
                 dangerLevel = s.dangerLevel, galPosLy = s.galPosLy,
                 sunRadiusMeters = s.sunRadiusMeters,
                 starCoreColor = s.starCoreColor, starEdgeColor = s.starEdgeColor,
-                sunLightColor = s.sunLightColor, nebulaA = s.nebulaA, nebulaB = s.nebulaB
+                sunLightColor = s.sunLightColor, nebulaA = s.nebulaA, nebulaB = s.nebulaB,
+                tempKelvin = s.tempKelvin, massSolar = s.massSolar,
+                luminositySolar = s.luminositySolar, ageBillionYears = s.ageBillionYears
             )
         }
 
@@ -878,8 +902,8 @@ object OverlayDialogs {
                     ctx,
                     Localization.text(
                         lang,
-                        "◈ سجل الاستكشاف: الأنظمة ${p.visitedSeeds.size} | المسافة $lyStr | كواكب/أقمار/مذنبات ${p.planetsScannedCount} | أعداء ${p.enemiesDefeatedCount} | إشارات ${p.signalsRescuedCount}\n★ الظواهر الفلكية (9 أنواع نجوم • 11 نوع كواكب • بقايا سوبرنوفا ناسا • ثقوب دودية • كرات دايسون • مذنبات إهليلجية)",
-                        "◈ CODEX: Systems ${p.visitedSeeds.size} | Distance $lyStr | Scanned ${p.planetsScannedCount} | Hostiles ${p.enemiesDefeatedCount} | Rescues ${p.signalsRescuedCount}\n★ Cosmic Catalog: 9 Star Classes • 11 Planet Biomes • NASA Supernovas • Wormholes • Dyson Spheres • Elliptical Comets"
+                        "◈ سجل الاستكشاف: الأنظمة ${p.visitedSeeds.size} | المسافة $lyStr | كواكب/أقمار/مذنبات ${p.planetsScannedCount} | أعداء ${p.enemiesDefeatedCount} | إشارات ${p.signalsRescuedCount}\n★ السجل الفلكي (12 فئة نجمية H-R • 11 بيئة كوكبية • مستعرات ناسا • ثقوب دودية • كرات دايسون • أشعة غاما • تبريد الكسوف)",
+                        "◈ CODEX: Systems ${p.visitedSeeds.size} | Distance $lyStr | Scanned ${p.planetsScannedCount} | Hostiles ${p.enemiesDefeatedCount} | Rescues ${p.signalsRescuedCount}\n★ Astrophysics Catalog: 12 H-R Star Classes • 11 Planet Biomes • NASA Supernovas • Wormholes • Dyson Spheres • GRB & Eclipse Shielding"
                     ),
                     10.8f,
                     0xFFA7F3D0.toInt()
