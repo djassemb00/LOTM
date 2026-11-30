@@ -147,6 +147,31 @@ object SaveManager {
         }
         root.put("missions", missArr)
 
+        // Section 8: Factions, Ranks, Permits, Alien Lexicon & Hybrid Tech
+        val facRepObj = JSONObject()
+        val facRankObj = JSONObject()
+        for (f in MajorFaction.entries) {
+            facRepObj.put(f.id, player.factionReputation[f] ?: 0)
+            facRankObj.put(f.id, player.factionMilitaryRank[f] ?: 0)
+        }
+        root.put("factionReputation", facRepObj)
+        root.put("factionMilitaryRank", facRankObj)
+        val permArr = JSONArray()
+        for (pf in player.grantedPermits) permArr.put(pf.id)
+        root.put("grantedPermits", permArr)
+        root.put("miningSyndicateMember", player.miningSyndicateMember)
+        root.put("explorersGuildRank", player.explorersGuildRank)
+        root.put("alienLexiconWords", player.alienLexiconWords)
+        root.put("guardianArtifactsCollected", player.guardianArtifactsCollected)
+        val hybArr = JSONArray()
+        for (hm in player.unlockedHybridModules) hybArr.put(hm.id)
+        root.put("unlockedHybridModules", hybArr)
+        root.put("engineerOverdriveCount", player.engineerOverdriveCount)
+        root.put("shipManufacturerSponsor", player.shipManufacturerSponsor?.id ?: "")
+        root.put("aceRelationshipScore", player.aceRelationshipScore)
+        root.put("medicalPermit", player.medicalPermit)
+        root.put("colonizationProgress", player.colonizationProgress)
+
         return root.toString()
     }
 
@@ -264,7 +289,7 @@ object SaveManager {
         val upgObj = root.optJSONObject("upgrades")
         if (upgObj != null) {
             for (u in UpgradeType.entries) {
-                player.upgrades[u] = upgObj.optInt(u.id, 1).coerceIn(1, 5)
+                player.upgrades[u] = upgObj.optInt(u.id, 1).coerceIn(1, 6)
             }
         }
 
@@ -331,6 +356,43 @@ object SaveManager {
                 m.claimed = mo.optBoolean("claimed", false)
             }
         }
+
+        // Section 8 Restore
+        val facRepObj = root.optJSONObject("factionReputation")
+        val facRankObj = root.optJSONObject("factionMilitaryRank")
+        if (facRepObj != null) {
+            for (f in MajorFaction.entries) {
+                if (facRepObj.has(f.id)) player.factionReputation[f] = facRepObj.optInt(f.id, 0).coerceIn(-100, 100)
+                if (facRankObj != null && facRankObj.has(f.id)) player.factionMilitaryRank[f] = facRankObj.optInt(f.id, 0).coerceIn(0, 5)
+            }
+        }
+        val permArr = root.optJSONArray("grantedPermits")
+        if (permArr != null) {
+            player.grantedPermits.clear()
+            for (i in 0 until permArr.length()) {
+                val id = permArr.optString(i)
+                MajorFaction.entries.firstOrNull { it.id == id }?.let { player.grantedPermits.add(it) }
+            }
+            if (player.grantedPermits.isEmpty()) player.grantedPermits.add(MajorFaction.TERRAN_ALLIANCE)
+        }
+        player.miningSyndicateMember = root.optBoolean("miningSyndicateMember", false)
+        player.explorersGuildRank = root.optInt("explorersGuildRank", 1).coerceIn(1, 10)
+        player.alienLexiconWords = root.optInt("alienLexiconWords", 0).coerceAtLeast(0)
+        player.guardianArtifactsCollected = root.optInt("guardianArtifactsCollected", 0).coerceIn(0, 5)
+        val hybArr = root.optJSONArray("unlockedHybridModules")
+        player.unlockedHybridModules.clear()
+        if (hybArr != null) {
+            for (i in 0 until hybArr.length()) {
+                val id = hybArr.optString(i)
+                AlienHybridModule.entries.firstOrNull { it.id == id }?.let { player.unlockedHybridModules.add(it) }
+            }
+        }
+        player.engineerOverdriveCount = root.optInt("engineerOverdriveCount", 0).coerceAtLeast(0)
+        val spId = root.optString("shipManufacturerSponsor", "")
+        player.shipManufacturerSponsor = MajorFaction.entries.firstOrNull { it.id == spId }
+        player.aceRelationshipScore = root.optInt("aceRelationshipScore", 0).coerceAtLeast(0)
+        player.medicalPermit = root.optBoolean("medicalPermit", false)
+        player.colonizationProgress = root.optInt("colonizationProgress", 0).coerceIn(0, 100)
 
         return LoadedSettings(lang, gyro, assist, muted)
     }

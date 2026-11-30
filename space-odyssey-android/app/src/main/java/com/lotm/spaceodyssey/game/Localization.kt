@@ -251,4 +251,9 @@ object Localization {
     fun btnBoarding(lang: Language) = text(lang, "اقتحام", "BOARD")
     fun btnScanWake(lang: Language) = text(lang, "مسح قفز", "WAKE")
     fun btnRansom(lang: Language) = text(lang, "قبول فدية الاستسلام!", "ACCEPT PIRATE RANSOM!")
+
+    // Section 8: Factions, GalNet, Diplomacy & Living Civilizations
+    fun tabGalNetDiplomacy(lang: Language) = text(lang, "الفصائل والدبلوماسية", "Factions & GalNet")
+    fun btnFestivalRace(lang: Language) = text(lang, "سباق المهرجان المجري!", "START FESTIVAL RACE!")
+    fun btnQuarantineLocked(lang: Language) = text(lang, "محطة بحجر صحي (تحتاج تصريح/دواء)", "QUARANTINE (NEED PERMIT/MEDS)")
 }

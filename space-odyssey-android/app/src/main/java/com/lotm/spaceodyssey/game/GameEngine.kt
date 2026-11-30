@@ -50,6 +50,11 @@ class GameEngine(
     private var pirateRansomCredits: Int = 0
     private var hullLeakAccum: Float = 0f
     private var distressRescueTimer: Float = 0f
+    private var borderWarTickTimer: Float = 42f
+    private var stationGreetingSentForSeed: Long = -1L
+    var festivalRaceActive: Boolean = false
+    var festivalRaceTimer: Float = 0f
+    var festivalCheckpointsHit: Int = 0
 
     // Settings & state
     var language: Language = Language.AR
@@ -390,6 +395,43 @@ class GameEngine(
             noFireViolationTimer = 0f
             nebulaSensorDisruption = false
             pirateRansomCredits = 0
+            borderWarTickTimer = 42f
+            stationGreetingSentForSeed = -1L
+            festivalRaceActive = false
+            festivalRaceTimer = 0f
+            festivalCheckpointsHit = 0
+
+            MajorFaction.entries.forEach { f ->
+                player.factionReputation[f] = when (f) {
+                    MajorFaction.TERRAN_ALLIANCE, MajorFaction.EXPLORERS_GUILD -> 20
+                    MajorFaction.CORSAIR_CLANS, MajorFaction.ROGUE_AI_COLLECTIVE -> -35
+                    MajorFaction.VOID_CULT -> -25
+                    else -> 0
+                }
+                player.factionMilitaryRank[f] = 0
+            }
+            player.grantedPermits.clear()
+            player.grantedPermits.add(MajorFaction.TERRAN_ALLIANCE)
+            player.miningSyndicateMember = false
+            player.explorersGuildRank = 1
+            player.alienLexiconWords = 0
+            player.guardianArtifactsCollected = 0
+            player.unlockedHybridModules.clear()
+            player.engineerOverdriveCount = 0
+            player.shipManufacturerSponsor = null
+            player.activeGalNetNews.clear()
+            player.aceRelationshipScore = 0
+            player.medicalPermit = false
+            player.colonizationProgress = 0
+            player.activeTraderDistressId = null
+            player.hyperdictionCooldown = 25f
+            player.hyperdictionTimer = 0f
+            addGalNetNews(
+                "افتتاح موسم التجارة والاستكشاف المجري",
+                "Galactic Trade & Exploration Season Opens",
+                "تحالف الأرض يرحب بالقادة في سوليس برايم وسط توتر حدودي في نواة الأثير وتفشّي وباء في فيغا.",
+                "Terran Alliance welcomes pilots to Solis Prime amid Frontier Empire border clashes and a medical outbreak in Vega Frontier."
+            )
 
             player.totalLyTraveled = 0.0
             player.visitedSeeds.clear()
@@ -505,6 +547,11 @@ class GameEngine(
             if (pointDefenseCooldown > 0f) pointDefenseCooldown = (pointDefenseCooldown - dt).coerceAtLeast(0f)
             if (stationTurretCooldown > 0f) stationTurretCooldown = (stationTurretCooldown - dt).coerceAtLeast(0f)
             if (slingshotBannerCooldown > 0f) slingshotBannerCooldown = (slingshotBannerCooldown - dt).coerceAtLeast(0f)
+            if (player.hyperdictionCooldown > 0f) player.hyperdictionCooldown = (player.hyperdictionCooldown - dt).coerceAtLeast(0f)
+            if (player.hyperdictionTimer > 0f) player.hyperdictionTimer = (player.hyperdictionTimer - dt).coerceAtLeast(0f)
+            if (player.unlockedHybridModules.contains(AlienHybridModule.BIO_HULL_REGEN) && player.hull < player.maxHull()) {
+                player.hull = (player.hull + dt * 1.8f).coerceAtMost(player.maxHull())
+            }
 
             val sys = currentSystem()
             sys.pulsarBeamAngle += (if (sys.starKind == StarKind.MAGNETAR) 2.4f else 1.55f) * dt
@@ -589,6 +636,7 @@ class GameEngine(
             updatePlayerFlight(dt, sys)
             updateSection6Subsystems(dt, sys)
             updateSection7Systems(dt, sys)
+            updateSection8Systems(dt, sys)
             updateWingman(dt, sys)
             updateProbesAndDebris(dt, sys)
             updateWeaponsAndMining(dt, sys)
@@ -1696,6 +1744,46 @@ class GameEngine(
                 }
             }
 
+            // Section 8 (#373): Harvest Bio Space Barnacles around asteroids with Mining Beam
+            val barn = sys.spaceBarnacles.firstOrNull { !it.harvested && it.pos.distanceTo(player.pos) <= range }
+            if (barn != null && ((barn.pos - player.pos).normalized().dot(fwdD) > 0.25 || barn.pos.distanceTo(player.pos) < 1_500.0)) {
+                miningBeamTarget = barn.pos
+                barn.harvested = true
+                player.addCargo(barn.bioResource, 2)
+                player.alienLexiconWords += 2
+                player.credits += 380
+                gainXp(110)
+                soundEngine?.playScanComplete()
+                val bName = Localization.text(language, barn.bioResource.nameAr, barn.bioResource.nameEn)
+                showBanner(Localization.text(language, "حصاد كائنات Space Barnacle: +2 $bName و +2 مفردات أجنبية!", "Bio-Barnacle Harvested: +2 $bName & +2 Alien Lexicon!"), 2.8f)
+                return
+            }
+
+            // Section 8 (#361, #372): Scan Alien Motherships & Living Space Creatures
+            val mShip = sys.motherships.firstOrNull { it.alive && !it.scanned && it.pos.distanceTo(player.pos) <= range * 1.4 }
+            if (mShip != null && (mShip.pos - player.pos).normalized().dot(fwdD) > 0.25) {
+                miningBeamTarget = mShip.pos
+                mShip.scanned = true
+                player.alienLexiconWords += 6
+                player.credits += 750
+                adjustFactionRep(MajorFaction.EXPLORERS_GUILD, 8, "مسح سفينة أم أجنبية", "Alien Mothership Scan")
+                soundEngine?.playScanComplete()
+                showBanner(Localization.text(language, "تم مسح السفينة الأم الأجنبية! +750 CR و +6 مفردات لغوية!", "Alien Mothership Scanned! +750 CR & +6 Lexicon!"), 3.0f)
+                return
+            }
+            val crit = sys.spaceCreatures.firstOrNull { it.alive && !it.scanned && it.pos.distanceTo(player.pos) <= range * 1.4 }
+            if (crit != null && (crit.pos - player.pos).normalized().dot(fwdD) > 0.25) {
+                miningBeamTarget = crit.pos
+                crit.scanned = true
+                player.exobiologySamplesCount += 1
+                player.credits += 520
+                gainXp(130)
+                soundEngine?.playScanComplete()
+                val cName = Localization.text(language, crit.nameAr, crit.nameEn)
+                showBanner(Localization.text(language, "مسح بيولوجي لـ $cName! +520 CR", "Exobiology Scan: $cName (+520 CR)!"), 2.8f)
+                return
+            }
+
             // Moon scan (with Cryo-Geyser / Volcanic bonus!)
             for (p in sys.planets) {
                 for (m in p.moons) {
@@ -2096,6 +2184,43 @@ class GameEngine(
                     }
                 }
                 if (!hitSomething) {
+                    for (creat in sys.spaceCreatures) {
+                        if (!creat.alive) continue
+                        val crR = 26.0 * creat.scaleMeters
+                        if (proj.pos.distanceSqTo(creat.pos) <= crR * crR) {
+                            creat.hp -= proj.damage
+                            if (creat.isLeviathan) creat.provoked = true
+                            particles.emitSparks((proj.pos - player.pos).toVec3(), 0.25f, 0.95f, 0.85f, 8)
+                            if (!creat.alive) {
+                                player.credits += 900
+                                lootPods.add(LootPod("lev_loot_${creat.id}", creat.pos, Vec3d.ZERO, ResourceType.ALIEN_RELICS, 2, 0))
+                                showBanner(Localization.text(language, "تم إسقاط لوياثان الفضاء! غنائم حيوية نادرة", "Space Leviathan Defeated! Bio-Relics Dropped!"), 2.8f)
+                            }
+                            hitSomething = true
+                            break
+                        }
+                    }
+                }
+                if (!hitSomething) {
+                    for (ms in sys.motherships) {
+                        if (!ms.alive) continue
+                        val msR = 1400.0
+                        if (proj.pos.distanceSqTo(ms.pos) <= msR * msR) {
+                            if (ms.shield > 0f) ms.shield = (ms.shield - proj.damage).coerceAtLeast(0f)
+                            else ms.hp = (ms.hp - proj.damage).coerceAtLeast(0f)
+                            particles.emitSparks((proj.pos - player.pos).toVec3(), 0.2f, 0.9f, 1.0f, 10)
+                            if (!ms.alive) {
+                                player.credits += 3500
+                                player.addCargo(ResourceType.ALIEN_RELICS, 2)
+                                adjustFactionRep(MajorFaction.EXPLORERS_GUILD, 15, "تدمير سفينة أم معادية", "Alien Mothership Neutralized")
+                                showBanner(Localization.text(language, "تم تدمير السفينة الأم الأجنبية! +3500 CR!", "Alien Mothership Destroyed! +3500 CR!"), 3.2f)
+                            }
+                            hitSomething = true
+                            break
+                        }
+                    }
+                }
+                if (!hitSomething) {
                     for (ast in sys.asteroids) {
                         if (!ast.alive) continue
                         val r = ast.radiusMeters + 65.0
@@ -2284,6 +2409,23 @@ class GameEngine(
                         "Destroyed $eName!$streakTag +$totalReward CR"
                     )
                 )
+
+                // Section 8 (#355, #393): Faction Reputation & Immediate Trader Protection Reward
+                if (enemy.faction == EnemyFaction.PIRATE || enemy.faction == EnemyFaction.SENTINEL) {
+                    val sys = currentSystem()
+                    if (!sys.controllingFaction.isOutlaw) {
+                        adjustFactionRep(sys.controllingFaction, 5, "حماية النظام", "Sector Defense", silent = true)
+                    }
+                    adjustFactionRep(MajorFaction.CORSAIR_CLANS, -4, "قتال القراصنة", "Corsair Skirmish", silent = true)
+                    val distressTrader = sys.envoyShips.firstOrNull { it.kind == EnvoyKind.TRADER_DISTRESS && it.alive && !it.helped && it.pos.distanceTo(enemy.pos) < 28_000.0 }
+                    if (distressTrader != null) {
+                        distressTrader.helped = true
+                        player.activeTraderDistressId = null
+                        player.credits += 650
+                        adjustFactionRep(MajorFaction.INDEPENDENT_TRADERS, 10, "حماية قافلة تاجر", "Merchant Distress Saved", silent = true)
+                        showBanner(Localization.text(language, "شكراً لحماية القافلة! التاجر يمنحك مكافأة +650 CR!", "Merchant Saved! Immediate Protection Bounty +650 CR!"), 3.0f)
+                    }
+                }
             }
 
             val debCount = if (enemy.isBoss) 4 else 2
@@ -2698,6 +2840,173 @@ class GameEngine(
                     break
                 }
             }
+        }
+    }
+
+    // =========================================================================
+    // Section 8: Alien Civilizations, Factions, Living Space, Envoys & GalNet
+    // =========================================================================
+
+    private fun updateSection8Systems(dt: Float, sys: StarSystem) {
+        // 1. Living Space Creatures: Void Whales & Defensive Leviathans (#372)
+        for (c in sys.spaceCreatures) {
+            if (!c.alive) continue
+            c.swimPhase += dt * (if (c.isLeviathan) 2.2f else 1.4f)
+            val anchor = sys.stations.firstOrNull()?.pos ?: Vec3d(1.0 * AstronomicalUnits.AU_METERS, 0.0, 0.0)
+            if (c.isLeviathan && c.provoked) {
+                val toP = player.pos - c.pos
+                val dist = toP.length()
+                val dir = if (dist > 1.0) toP / dist else Vec3d.FORWARD
+                c.orientation = c.orientation.slerp(Quat.lookRotation(dir.toVec3(), Vec3.UP), (dt * 1.8f).coerceIn(0f, 1f))
+                c.vel = dir * 820.0
+                c.pos = c.pos + c.vel * dt.toDouble()
+                if (dist < 4_200.0 && Random.nextFloat() < dt * 0.45f) {
+                    projectiles.add(
+                        Projectile(
+                            pos = c.pos + dir * 240.0,
+                            vel = dir * 6_200.0,
+                            isPlayer = false,
+                            isMissile = false,
+                            targetEnemyId = null,
+                            damage = 19f,
+                            life = 2.6f,
+                            color = Vec3(0.18f, 0.96f, 0.85f),
+                            isThermalShock = true,
+                            sourceFaction = EnemyFaction.SENTINEL
+                        )
+                    )
+                }
+            } else {
+                val swimDir = Vec3d(cos(c.swimPhase.toDouble() * 0.15), sin(c.swimPhase.toDouble() * 0.4) * 0.12, sin(c.swimPhase.toDouble() * 0.15)).normalized()
+                c.orientation = c.orientation.slerp(Quat.lookRotation(swimDir.toVec3(), Vec3.UP), (dt * 1.2f).coerceIn(0f, 1f))
+                c.vel = swimDir * (if (c.isLeviathan) 240.0 else 170.0)
+                c.pos = c.pos + c.vel * dt.toDouble()
+                if (c.pos.distanceTo(anchor) > 120_000.0) {
+                    c.pos = anchor + (c.pos - anchor).normalized() * 35_000.0
+                }
+            }
+        }
+
+        // 2. Alien Motherships in Deep / Black Hole / Rogue AI Sectors (#361)
+        for (ms in sys.motherships) {
+            if (!ms.alive) continue
+            ms.pulseTimer += dt
+            ms.orientation = Quat.fromAxisAngle(Vec3.UP, ms.pulseTimer * 0.18f)
+            if (ms.isHostile && !player.supercruiseActive && ms.pos.distanceTo(player.pos) < 18_000.0) {
+                if (Random.nextFloat() < dt * 0.35f) {
+                    val aim = (player.pos - ms.pos).normalized()
+                    projectiles.add(
+                        Projectile(
+                            pos = ms.pos + aim * 600.0,
+                            vel = aim * 7_500.0,
+                            isPlayer = false,
+                            isMissile = false,
+                            targetEnemyId = null,
+                            damage = 22f,
+                            life = 3.0f,
+                            color = Vec3(0.95f, 0.25f, 0.72f),
+                            isEmp = true,
+                            sourceFaction = EnemyFaction.SENTINEL
+                        )
+                    )
+                }
+            }
+        }
+
+        // 3. NPC Envoy Ships: Core Pilgrims, Diplomats, Distress Traders & Named Aces (#382, #388, #389, #393)
+        val anchor = sys.stations.firstOrNull()?.pos ?: Vec3d.ZERO
+        for (env in sys.envoyShips) {
+            if (!env.alive) continue
+            env.orbitAngle += dt * 0.08f
+            val rOrb = when (env.kind) {
+                EnvoyKind.PILGRIM -> 9_500.0
+                EnvoyKind.DIPLOMAT -> 6_200.0
+                EnvoyKind.TRADER_DISTRESS -> 15_500.0
+                EnvoyKind.NAMED_ACE -> 12_500.0
+            }
+            val nextPos = anchor + Vec3d(cos(env.orbitAngle.toDouble()) * rOrb, sin(env.orbitAngle.toDouble() * 2.0) * 600.0, sin(env.orbitAngle.toDouble()) * rOrb)
+            val moveDir = (nextPos - env.pos).normalized()
+            env.orientation = env.orientation.slerp(Quat.lookRotation(moveDir.toVec3(), Vec3.UP), (dt * 2f).coerceIn(0f, 1f))
+            env.vel = moveDir * 320.0
+            env.pos = nextPos
+            if (env.kind == EnvoyKind.TRADER_DISTRESS && !env.helped && env.pos.distanceTo(player.pos) < 14_000.0) {
+                player.activeTraderDistressId = env.id
+            }
+        }
+
+        // 4. Hyperdiction Event during Supercruise near Deep/Alien Sectors (#362)
+        if (player.supercruiseActive && player.hyperdictionCooldown <= 0f &&
+            (sys.controllingFaction == MajorFaction.AURELIAN_CONSORTIUM || sys.starKind == StarKind.BLACK_HOLE || (player.cargo[ResourceType.ALIEN_RELICS] ?: 0) > 0)
+        ) {
+            if (Random.nextFloat() < dt * 0.015f) {
+                player.hyperdictionCooldown = 140f
+                player.hyperdictionTimer = 6.5f
+                player.supercruiseActive = false
+                player.vel = Vec3d.ZERO
+                if (sys.motherships.isEmpty()) {
+                    sys.motherships.add(
+                        AlienMothership(
+                            id = "hyper_${totalTime.toInt()}",
+                            nameAr = "كيان أوريليا المعترض (Hyperdiction)",
+                            nameEn = "Unknown Hyperdiction Mothership",
+                            pos = player.pos + player.orientation.forwardDouble() * 2_800.0,
+                            isHostile = false
+                        )
+                    )
+                }
+                soundEngine?.playEmp()
+                showBanner(Localization.text(language, "تحذير Hyperdiction! كيان فضائي سحبك من السوبركروز!", "HYPERDICTION ALERT! Unknown Entity Pulled You Out of Supercruise!"), 3.8f)
+            }
+        }
+
+        // 5. Personalized Station ATC Greeting based on Standing (#391)
+        val mainSt = sys.stations.firstOrNull()
+        if (mainSt != null && stationGreetingSentForSeed != sys.seed && mainSt.pos.distanceTo(player.pos) <= mainSt.dockRangeMeters) {
+            stationGreetingSentForSeed = sys.seed
+            val tier = player.factionTier(sys.controllingFaction)
+            val greetMsg = when {
+                player.notorietyLevel > 0 || tier == FactionStandingTier.HOSTILE ->
+                    Localization.text(language, "برج المراقبة: راقبوا هذا المشتبه به! حظر الأسلحة مُفعّل!", "ATC: Watch this suspect closely — weapons lock active!")
+                tier == FactionStandingTier.ALLIED || tier == FactionStandingTier.FRIENDLY ->
+                    Localization.text(language, "برج المراقبة: أهلاً بالبطل الحليف! خصم ${tier.discountPct}% بانتظارك", "ATC: Welcome Allied Hero! ${tier.discountPct}% Docking Discount Active!")
+                else ->
+                    Localization.text(language, "برج المراقبة: مسموح لك بالاقتراب من ${mainSt.nameAr}", "ATC: Cleared for approach at ${mainSt.nameEn}")
+            }
+            showBanner(greetMsg, 3.2f)
+        }
+
+        // 6. Mining Syndicate Asteroid Security Protection (#364)
+        if (player.miningSyndicateMember && sys.asteroids.any { it.alive && it.pos.distanceTo(player.pos) < 8_000.0 }) {
+            val nearPirate = sys.enemies.firstOrNull { it.alive && it.faction == EnemyFaction.PIRATE && it.pos.distanceTo(player.pos) < 12_000.0 }
+            if (nearPirate != null && Random.nextFloat() < dt * 0.4f) {
+                nearPirate.hp -= 12f
+                if (player.shield < player.maxShield()) player.shield = (player.shield + dt * 5f).coerceAtMost(player.maxShield())
+            }
+        }
+
+        // 7. Festival Race Timer (#397)
+        if (festivalRaceActive) {
+            festivalRaceTimer += dt
+            val gatePos = mainSt?.pos?.plus(Vec3d(cos(festivalCheckpointsHit * 1.4) * 5_500.0, 400.0, sin(festivalCheckpointsHit * 1.4) * 5_500.0))
+            if (gatePos != null && player.pos.distanceTo(gatePos) < 1_400.0) {
+                festivalCheckpointsHit += 1
+                soundEngine?.playPickup()
+                if (festivalCheckpointsHit >= 5) {
+                    festivalRaceActive = false
+                    player.credits += 1200
+                    adjustFactionRep(sys.controllingFaction, 12, "بطل سباق المهرجان المجري", "Galactic Festival Winner")
+                    showBanner(Localization.text(language, "فزت بسباق المهرجان المجري! +1200 CR وسمعة!", "Galactic Festival Race Won! +1200 CR & Rep!"), 3.2f)
+                } else {
+                    showBanner(Localization.text(language, "بوابة المهرجان $festivalCheckpointsHit/5!", "Festival Gate $festivalCheckpointsHit/5!"), 1.5f)
+                }
+            }
+        }
+
+        // 8. Dynamic Border Wars & GalNet News Feed Tick (#357, #359)
+        borderWarTickTimer -= dt
+        if (borderWarTickTimer <= 0f) {
+            borderWarTickTimer = 55f
+            advanceBorderWarTick()
         }
     }
 
@@ -3249,9 +3558,20 @@ class GameEngine(
         if (summary.seed == currentSystem().seed || warpTimer > 0f) {
             return false
         }
+        // Section 8 (#356): System Permits check for Restricted Capital/Imperial Sectors
+        if (!freeJump && summary.requiresPermit && summary.permitFaction != null &&
+            !player.grantedPermits.contains(summary.permitFaction) &&
+            player.factionTier(summary.permitFaction) != FactionStandingTier.FRIENDLY &&
+            player.factionTier(summary.permitFaction) != FactionStandingTier.ALLIED
+        ) {
+            val fName = Localization.text(language, summary.permitFaction.nameAr, summary.permitFaction.nameEn)
+            showBanner(Localization.text(language, "يتطلب تصريح دخول من $fName! ارفع سمعتك إلى FRIENDLY", "System Permit Required ($fName)! Reach FRIENDLY Standing!"), 3.0f)
+            return false
+        }
         val nearGate = nearestWarpGateInRange()
         val isSupercharged = player.fsdSupercharge >= 3.5f
-        val fuelCost = if (freeJump || isSupercharged || (nearGate != null && nearGate.targetSystemSeed == summary.seed)) 0f else 18f
+        val hybridFuelMult = if (player.unlockedHybridModules.contains(AlienHybridModule.SINGULARITY_FSD_CORE)) 0.65f else 1.0f
+        val fuelCost = if (freeJump || isSupercharged || (nearGate != null && nearGate.targetSystemSeed == summary.seed)) 0f else 18f * hybridFuelMult
         if (player.fuel < fuelCost) {
             showBanner(Localization.text(language, "وقود غير كافٍ للقفز الفائق!", "Insufficient fuel for Hyperjump!"), 2.5f)
             return false
@@ -3279,6 +3599,9 @@ class GameEngine(
         player.visitedSeeds.add(nextSys.seed)
         player.supercruiseActive = false
         player.autopilotActive = false
+        stationGreetingSentForSeed = -1L
+        festivalRaceActive = false
+        player.activeTraderDistressId = null
 
         warpTimer = 0f
         pendingWarpSummary = null
@@ -3326,11 +3649,26 @@ class GameEngine(
         val st = sys.stations.firstOrNull()
         val mult = st?.marketMultipliers?.get(res) ?: 1.0f
         val bhResearchBonus = if ((sys.starKind == StarKind.BLACK_HOLE || sys.starKind == StarKind.QUASAR) && !res.isOre) 1.60f else 1.0f
-        return (res.baseValue * mult * bhResearchBonus).toInt().coerceAtLeast(10)
+        // Section 8 (#358, #377, #384): Economic State & Embargo/Outbreak 300% Surge!
+        val econBonus = when {
+            (sys.econState == SystemEconState.OUTBREAK || sys.econState == SystemEconState.QUARANTINE) && res == ResourceType.MED_SUPPLIES -> 3.0f
+            sys.econState == SystemEconState.WAR && (res == ResourceType.TITANIUM || res == ResourceType.FUSION_CELLS) -> 2.4f
+            sys.econState == SystemEconState.FAMINE && res == ResourceType.MED_SUPPLIES -> 2.6f
+            sys.econState == SystemEconState.LOCKDOWN && res == ResourceType.QUANTUM_CHIPS -> 2.1f
+            else -> sys.econState.priceMult
+        }
+        return (res.baseValue * mult * bhResearchBonus * econBonus).toInt().coerceAtLeast(10)
+    }
+
+    fun canDockAtCurrentStation(): Boolean {
+        val sys = currentSystem()
+        if (sys.econState != SystemEconState.QUARANTINE) return true
+        return player.medicalPermit || (player.cargo[ResourceType.MED_SUPPLIES] ?: 0) >= 1
     }
 
     fun buyResource(res: ResourceType, amount: Int): Boolean = synchronized(stateLock) {
-        val unitPrice = priceAtCurrentStation(res)
+        val disc = 1.0f - (player.factionTier(currentSystem().controllingFaction).discountPct / 100f)
+        val unitPrice = (priceAtCurrentStation(res) * disc).toInt().coerceAtLeast(8)
         val totalCost = unitPrice * amount
         if (player.credits < totalCost || player.freeCargo() < amount) return false
         player.credits -= totalCost
@@ -3342,8 +3680,23 @@ class GameEngine(
     fun sellResource(res: ResourceType, amount: Int): Boolean = synchronized(stateLock) {
         val qty = player.removeCargo(res, amount)
         if (qty <= 0) return false
+        val sys = currentSystem()
         val earned = priceAtCurrentStation(res) * qty
         player.credits += earned
+        // Section 8 (#384, #385): Outbreak / Quarantine Medical Aid Relief
+        if (res == ResourceType.MED_SUPPLIES && (sys.econState == SystemEconState.OUTBREAK || sys.econState == SystemEconState.QUARANTINE)) {
+            player.medicalPermit = true
+            adjustFactionRep(sys.controllingFaction, 14 * qty, "توصيل إمدادات طبية عاجلة", "Medical Outbreak Relief")
+            if (qty >= 2) {
+                sys.econState = SystemEconState.BOOM
+                addGalNetNews(
+                    "انحسار الوباء في ${sys.nameAr} بفضل القائد",
+                    "Outbreak Contained in ${sys.nameEn}",
+                    "تمكن طيار شجاع من إيصال شحنة إمدادات طبية عاجلة وإنهاء الحجر الصحي.",
+                    "Emergency medical deliveries halted the crisis and restored trade boom."
+                )
+            }
+        }
         soundEngine?.playPickup()
         return true
     }
@@ -3400,6 +3753,13 @@ class GameEngine(
         return true
     }
 
+    fun shipEffectivePrice(ship: ShipHullType): Int {
+        val sys = currentSystem()
+        val repDisc = player.factionTier(sys.controllingFaction).discountPct / 100f
+        val sponsorDisc = if (player.shipManufacturerSponsor != null && player.shipManufacturerSponsor!!.sponsorHull == ship) 0.15f else 0f
+        return (ship.price * (1.0f - repDisc - sponsorDisc).coerceAtLeast(0.60f)).toInt()
+    }
+
     fun buyOrEquipShip(ship: ShipHullType): Boolean = synchronized(stateLock) {
         if (player.hullType != ship) {
             player.storedShips[player.hullType] = currentSystem().seed
@@ -3412,8 +3772,9 @@ class GameEngine(
             soundEngine?.playClick()
             return true
         }
-        if (player.credits < ship.price) return false
-        player.credits -= ship.price
+        val finalPrice = shipEffectivePrice(ship)
+        if (player.credits < finalPrice) return false
+        player.credits -= finalPrice
         player.unlockedShips.add(ship)
         player.hullType = ship
         player.hull = player.maxHull()
@@ -4114,6 +4475,457 @@ class GameEngine(
         }
     }
 
+    // =========================================================================
+    // Section 8: Diplomacy, Factions, Alien Language, Engineers & GalNet API
+    // =========================================================================
+
+    fun adjustFactionRep(
+        faction: MajorFaction,
+        delta: Int,
+        reasonAr: String = "",
+        reasonEn: String = "",
+        silent: Boolean = false
+    ) = synchronized(stateLock) {
+        val cur = player.factionReputation[faction] ?: 0
+        val next = (cur + delta).coerceIn(-100, 100)
+        player.factionReputation[faction] = next
+        val prevTier = FactionStandingTier.fromReputation(cur)
+        val newTier = FactionStandingTier.fromReputation(next)
+        if ((newTier == FactionStandingTier.FRIENDLY || newTier == FactionStandingTier.ALLIED) &&
+            !player.grantedPermits.contains(faction)
+        ) {
+            player.grantedPermits.add(faction)
+            val fName = Localization.text(language, faction.nameAr, faction.nameEn)
+            showBanner(Localization.text(language, "تم منحك تصريح دخول أنظمة $fName!", "Granted System Entry Permit for $fName!"), 3.2f)
+        }
+        if (delta > 0 && next >= 20) {
+            val newRank = (next / 20).coerceIn(0, 5)
+            val oldRank = player.factionMilitaryRank[faction] ?: 0
+            if (newRank > oldRank) {
+                player.factionMilitaryRank[faction] = newRank
+                if (!silent) {
+                    val fName = Localization.text(language, faction.nameAr, faction.nameEn)
+                    showBanner(Localization.text(language, "ترقية رتبة لدى $fName -> الرتبة $newRank!", "Promoted to Rank $newRank in $fName!"), 2.8f)
+                }
+            }
+        }
+        if (!silent && prevTier != newTier) {
+            val fName = Localization.text(language, faction.nameAr, faction.nameEn)
+            val tName = Localization.text(language, newTier.nameAr, newTier.nameEn)
+            showBanner(Localization.text(language, "علاقتك مع $fName أصبحت: $tName", "Standing with $fName is now: $tName"), 2.6f)
+        }
+    }
+
+    fun addGalNetNews(headAr: String, headEn: String, bodyAr: String, bodyEn: String) {
+        val id = "news_${player.activeGalNetNews.size}_${totalTime.toInt()}"
+        val ts = "Cycle ${3306 + player.visitedSeeds.size}.${(totalTime.toInt() % 99) + 1}"
+        player.activeGalNetNews.add(0, GalNetNewsItem(id, headAr, headEn, bodyAr, bodyEn, ts))
+        if (player.activeGalNetNews.size > 12) {
+            player.activeGalNetNews.removeAt(player.activeGalNetNews.lastIndex)
+        }
+    }
+
+    fun nearestAsteroidBaseInRange(): AsteroidBase? {
+        return currentSystem().asteroidBases.firstOrNull { it.pos.distanceTo(player.pos) <= it.radiusMeters * 3.2 }
+    }
+
+    fun nearestSection8InteractLabel(): String? {
+        val sys = currentSystem()
+        val mon = sys.monuments.firstOrNull { !it.scanned && it.pos.distanceTo(player.pos) <= 4_500.0 }
+        if (mon != null) return Localization.text(language, "مسح: ${mon.nameAr}", "Scan: ${mon.nameEn}")
+        val barn = sys.spaceBarnacles.firstOrNull { !it.harvested && it.pos.distanceTo(player.pos) <= 3_500.0 }
+        if (barn != null) return Localization.text(language, "حصاد أصداف حيوية", "Harvest Space Barnacles")
+        val env = sys.envoyShips.firstOrNull { it.alive && it.pos.distanceTo(player.pos) <= 4_500.0 && (it.kind == EnvoyKind.TRADER_DISTRESS || it.kind == EnvoyKind.NAMED_ACE) }
+        if (env != null) return Localization.text(language, "تواصل: ${env.nameAr}", "Hail: ${env.nameEn}")
+        val abase = nearestAsteroidBaseInRange()
+        if (abase != null) return Localization.text(language, "اكتشاف: ${abase.nameAr}", "Dock/Hail: ${abase.nameEn}")
+        return null
+    }
+
+    fun interactWithNearestSection8Entity(): Boolean = synchronized(stateLock) {
+        val sys = currentSystem()
+        val mon = sys.monuments.firstOrNull { !it.scanned && it.pos.distanceTo(player.pos) <= 4_500.0 }
+        if (mon != null) {
+            mon.scanned = true
+            player.alienLexiconWords += mon.lexiconWordsGain
+            player.credits += 450
+            gainXp(140)
+            if (mon.kind == SpaceEntityKind.GUARDIAN_PILLAR && !mon.artifactCollected) {
+                mon.artifactCollected = true
+                player.guardianArtifactsCollected += 1
+                if (player.guardianArtifactsCollected == 5) {
+                    player.credits += 12_000
+                    player.unlockedHybridModules.add(AlienHybridModule.GUARDIAN_SHIELD_MATRIX)
+                    addGalNetNews(
+                        "فتح الخزينة السرية للحارس القديم!",
+                        "Ancient Guardian Vault Unlocked!",
+                        "جمع أحد القادة القطع الأثرية الخمس وفكّ شيفرة الحضارة المفقودة.",
+                        "A commander recovered all 5 Guardian artifacts and unlocked ancient shield technology."
+                    )
+                    showBanner(Localization.text(language, "تم جمع 5/5 قطع الحارس القديم! فتح الخزينة +12,000 CR وتقنية درع هجينة!", "5/5 Guardian Artifacts! Secret Vault Opened (+12,000 CR & Hybrid Shield)!"), 3.8f)
+                } else {
+                    showBanner(Localization.text(language, "تم مسح مسلة الحارس القديم (${player.guardianArtifactsCollected}/5) و+${mon.lexiconWordsGain} مفردات!", "Guardian Obelisk Decoded (${player.guardianArtifactsCollected}/5) & +${mon.lexiconWordsGain} Lexicon!"), 3.2f)
+                }
+            } else {
+                val st = Localization.text(language, mon.storyAr, mon.storyEn)
+                showBanner("$st (+${mon.lexiconWordsGain} Lexicon)", 3.4f)
+            }
+            soundEngine?.playScanComplete()
+            return true
+        }
+        val barn = sys.spaceBarnacles.firstOrNull { !it.harvested && it.pos.distanceTo(player.pos) <= 3_500.0 }
+        if (barn != null) {
+            barn.harvested = true
+            player.addCargo(barn.bioResource, 2)
+            player.alienLexiconWords += 2
+            player.credits += 380
+            soundEngine?.playScanComplete()
+            showBanner(Localization.text(language, "حصاد Space Barnacle بنجاح! +380 CR و +2 مفردات", "Space Barnacles Harvested! +380 CR & +2 Lexicon!"), 2.8f)
+            return true
+        }
+        val env = sys.envoyShips.firstOrNull { it.alive && it.pos.distanceTo(player.pos) <= 4_500.0 }
+        if (env != null) {
+            when (env.kind) {
+                EnvoyKind.TRADER_DISTRESS -> if (!env.helped) {
+                    env.helped = true
+                    player.activeTraderDistressId = null
+                    player.credits += 650
+                    adjustFactionRep(MajorFaction.INDEPENDENT_TRADERS, 10, "إسعاف قافلة تاجر", "Merchant Rescue")
+                    soundEngine?.playScanComplete()
+                    showBanner(Localization.text(language, "تم إنقاذ التاجر المهدد! مكافأة فورية +650 CR!", "Merchant Distress Assisted! +650 CR Reward!"), 2.8f)
+                    return true
+                }
+                EnvoyKind.NAMED_ACE -> {
+                    player.aceRelationshipScore += 1
+                    player.credits += 300
+                    adjustFactionRep(MajorFaction.EXPLORERS_GUILD, 6, "لقاء القبطان زين", "Ace Encounter")
+                    soundEngine?.playScanComplete()
+                    showBanner(Localization.text(language, "القبطان زين يشاركك إحداثيات كنز فضائي! (+300 CR، علاقة #${player.aceRelationshipScore})", "Capt. Zain shares deep-space charts! (+300 CR, Bond Lv.${player.aceRelationshipScore})"), 3.0f)
+                    return true
+                }
+                else -> {
+                    showBanner(Localization.text(language, "تحية دبلوماسية من ${env.nameAr}!", "Diplomatic Hail from ${env.nameEn}!"), 2.2f)
+                    return true
+                }
+            }
+        }
+        val abase = nearestAsteroidBaseInRange()
+        if (abase != null) {
+            abase.discovered = true
+            player.credits += 450
+            soundEngine?.playScanComplete()
+            showBanner(Localization.text(language, "اكتشفت ${abase.nameAr}! تم تأمين إحداثياتها (+450 CR)", "Discovered ${abase.nameEn}! +450 CR!"), 2.8f)
+            return true
+        }
+        return false
+    }
+
+    fun deliverExplorationDataToFaction(faction: MajorFaction): Int = synchronized(stateLock) {
+        val dataUnits = (player.planetsScannedCount + player.visitedSeeds.size + player.exobiologySamplesCount).coerceAtLeast(1)
+        val bonusMult = when (faction) {
+            MajorFaction.EXPLORERS_GUILD -> 1.45f
+            MajorFaction.AURELIAN_CONSORTIUM -> 1.35f
+            else -> 1.15f
+        }
+        val reward = (dataUnits * 125 * bonusMult).toInt()
+        player.credits += reward
+        player.explorersGuildRank = (player.explorersGuildRank + 1).coerceAtMost(10)
+        adjustFactionRep(faction, 14, "تسليم بيانات استكشاف", "Exploration Cartographics")
+        addGalNetNews(
+            "تسليم خرائط فضائية نادرة لصالح ${faction.nameAr}",
+            "Rare Cartographics Sold to ${faction.nameEn}",
+            "سلمت سفينة استكشاف بيانات سدم وثقوب سوداء بقيمة $reward CR.",
+            "Deep-space telemetry worth $reward CR delivered to ${faction.nameEn}."
+        )
+        soundEngine?.playScanComplete()
+        return reward
+    }
+
+    fun joinMiningSyndicate(): Boolean = synchronized(stateLock) {
+        if (player.miningSyndicateMember) return false
+        if (player.credits < 600) return false
+        player.credits -= 600
+        player.miningSyndicateMember = true
+        adjustFactionRep(MajorFaction.MINING_SYNDICATE, 30, "الانضمام لنقابة التعدين", "Joined Mining Syndicate")
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "انضممت لنقابة التعدين! حماية أمنية مفعلة في أحزمة الكويكبات", "Joined Deep-Core Mining Syndicate! Asteroid Security Active!"), 3.0f)
+        return true
+    }
+
+    fun payBountiesViaInterstellarBroker(): Boolean = synchronized(stateLock) {
+        if (player.playerBountyCredits <= 0 && player.notorietyLevel == 0) return false
+        val fee = (player.playerBountyCredits * 1.15f).toInt().coerceAtLeast(250)
+        if (player.credits < fee) return false
+        player.credits -= fee
+        player.playerBountyCredits = 0
+        player.notorietyLevel = 0
+        soundEngine?.playPickup()
+        showBanner(Localization.text(language, "شبكة الوسطاء الأحرار: تم تسوية جميع الغرامات (-$fee CR)", "Interstellar Brokers: All Bounties & Fines Settled (-$fee CR)!"), 2.8f)
+        return true
+    }
+
+    fun sellContrabandAtBlackMarket(res: ResourceType, amount: Int = 1): Int = synchronized(stateLock) {
+        val st = currentSystem().stations.firstOrNull()
+        val atBase = nearestAsteroidBaseInRange() != null
+        if (!atBase && st?.hasBlackMarket != true) return 0
+        val qty = player.removeCargo(res, amount)
+        if (qty <= 0) return 0
+        val payout = (priceAtCurrentStation(res) * 1.45f * qty).toInt()
+        player.credits += payout
+        adjustFactionRep(MajorFaction.CORSAIR_CLANS, 5, "تجارة السوق السوداء", "Black Market Trade", silent = true)
+        soundEngine?.playPickup()
+        return payout
+    }
+
+    fun engineerOverdriveUpgrade(spec: EngineerSpecialist): Boolean = synchronized(stateLock) {
+        val sysRep = player.factionReputation.values.maxOrNull() ?: 0
+        val discoveries = player.visitedSeeds.size + player.planetsScannedCount
+        if (discoveries < spec.minRepOrDiscoveries && sysRep < 25) {
+            showBanner(Localization.text(language, "يتطلب المهندس ${spec.minRepOrDiscoveries} اكتشافات أو سمعة عالية!", "Requires ${spec.minRepOrDiscoveries} discoveries or higher rep!"), 2.4f)
+            return false
+        }
+        val cost = 1_600 + player.engineerOverdriveCount * 750
+        if (player.credits < cost) return false
+        player.credits -= cost
+        player.engineerOverdriveCount += 1
+        val curLvl = player.upgrades[spec.upgradeTarget] ?: 1
+        player.upgrades[spec.upgradeTarget] = (curLvl + 1).coerceAtMost(6)
+        player.hull = player.maxHull()
+        player.shield = player.maxShield()
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "تعديل هندسي فوق-قياسي لدى ${spec.nameAr}!", "Overcharged Engineering Applied by ${spec.nameEn}!"), 3.0f)
+        return true
+    }
+
+    fun unlockAlienHybridModule(mod: AlienHybridModule): Boolean = synchronized(stateLock) {
+        if (player.unlockedHybridModules.contains(mod)) return true
+        val relicsOwned = player.cargo[ResourceType.ALIEN_RELICS] ?: 0
+        if (relicsOwned < mod.relicCost || player.credits < mod.creditCost) return false
+        player.removeCargo(ResourceType.ALIEN_RELICS, mod.relicCost)
+        player.credits -= mod.creditCost
+        player.unlockedHybridModules.add(mod)
+        player.shield = player.maxShield()
+        soundEngine?.playScanComplete()
+        val mName = Localization.text(language, mod.nameAr, mod.nameEn)
+        showBanner(Localization.text(language, "تم تركيب وحدة هجينة فضائية: $mName!", "Installed Alien-Human Hybrid Module: $mName!"), 3.2f)
+        return true
+    }
+
+    fun startFestivalRace(): Boolean = synchronized(stateLock) {
+        val sys = currentSystem()
+        if (!sys.festivalRaceActive || festivalRaceActive) return false
+        festivalRaceActive = true
+        festivalRaceTimer = 0f
+        festivalCheckpointsHit = 0
+        soundEngine?.playSupercruise()
+        showBanner(Localization.text(language, "انطلق سباق المهرجان المجري! عبر 5 بوابات حول المحطة!", "Galactic Festival Race Started! Pass 5 Orbital Gates!"), 3.0f)
+        return true
+    }
+
+    fun advanceBorderWarTick() = synchronized(stateLock) {
+        val sys = currentSystem()
+        if (sys.atBorderWarWith != null && sys.enemies.count { it.alive && it.faction == EnemyFaction.PIRATE } <= 1) {
+            val prev = sys.controllingFaction
+            val rival = sys.atBorderWarWith!!
+            sys.controllingFaction = rival
+            sys.atBorderWarWith = prev
+            sys.stations.firstOrNull()?.faction = rival
+            sys.econState = SystemEconState.PEACE_TREATY
+            addGalNetNews(
+                "معاهدة سلام وتبدل سيطرة في ${sys.nameAr}",
+                "Border Peace & Control Shift in ${sys.nameEn}",
+                "آلت سيادة المحطة إلى ${rival.nameAr} بعد انتهاء الاشتباكات مع ${prev.nameAr}.",
+                "Station sovereignty transferred to ${rival.nameEn} following border treaty with ${prev.nameEn}."
+            )
+        } else if (storySystems.size > 4) {
+            val warSys = storySystems[4]
+            val prev = warSys.controllingFaction
+            val rival = warSys.atBorderWarWith
+            val newState = if (warSys.econState == SystemEconState.WAR) SystemEconState.BOOM else SystemEconState.WAR
+            warSys.econState = newState
+            if (rival != null && newState == SystemEconState.WAR) {
+                warSys.controllingFaction = rival
+                warSys.atBorderWarWith = prev
+                warSys.stations.firstOrNull()?.faction = rival
+            }
+            addGalNetNews(
+                "تغير وضع الحدود في ${warSys.nameAr}: ${newState.nameAr}",
+                "Border Shift in ${warSys.nameEn}: ${newState.nameEn}",
+                "تشهد الأسواق والأمن والسيادة تحولاً فورياً نتيجة معارك الحدود بين الفصائل الكبرى.",
+                "Frontier skirmishes shifted local economy, station faction ownership, and defense posture to ${newState.nameEn}."
+            )
+        }
+    }
+
+    fun decodeAlienSpeech(clearAr: String, clearEn: String): String {
+        val clear = Localization.text(language, clearAr, clearEn)
+        val pct = (player.alienLexiconWords * 10).coerceIn(0, 100)
+        if (pct >= 100) return clear
+        val words = clear.split(" ")
+        val glyphs = listOf("◈◊∆", "❖⌘⟡", "⌬⟐✶", "⚶☍◬")
+        return words.mapIndexed { idx, w ->
+            val reveal = ((idx * 37) % 100) < pct
+            if (reveal) w else glyphs[idx % glyphs.size]
+        }.joinToString(" ")
+    }
+
+    fun buildNpcDialogOptions(role: NpcRole): List<NpcDialogChoice> {
+        val sys = currentSystem()
+        return when (role) {
+            NpcRole.COMMANDER -> listOf(
+                NpcDialogChoice(
+                    "cmd_permit",
+                    "طلب تصريح طبي / تسهيلات رسو ومكافحة وباء",
+                    "Request Medical Permit & Dock Clearance",
+                    "تم توثيق تصريحك الطبي وتسهيل أولوية الرسو.",
+                    "Medical & quarantine docking clearance granted.",
+                    creditDelta = -120,
+                    repFaction = sys.controllingFaction,
+                    repDelta = 10,
+                    grantMedicalPermit = true
+                ),
+                NpcDialogChoice(
+                    "cmd_sponsor",
+                    "توقيع عقد رعاية شركة صناعة السفن (-15% سعر)",
+                    "Sign Ship Manufacturer Sponsorship (-15% Hull Cost)",
+                    "وقّعت عقد رعاية حصرية مع مصانع الفضاء في النظام!",
+                    "Exclusive ship-builder sponsorship signed (-15% ship price)!",
+                    repFaction = sys.controllingFaction,
+                    repDelta = 8,
+                    triggerSponsor = true
+                )
+            )
+            NpcRole.SPY_BROKER -> listOf(
+                NpcDialogChoice(
+                    "spy_coup",
+                    "دعم الفصيل الإصلاحي وتغيير نظام المحطة لديمقراطي",
+                    "Back Reformist Coup (Switch Station to Democracy)",
+                    "نجحت عملية الاستخبارات وتحولت المحطة لحكم ديمقراطي مفتوح!",
+                    "Covert operation succeeded — station transitioned to Federal Democracy!",
+                    creditDelta = 550,
+                    repFaction = MajorFaction.TERRAN_ALLIANCE,
+                    repDelta = 12,
+                    switchGovToDemocracy = true
+                ),
+                NpcDialogChoice(
+                    "spy_smuggle",
+                    "تسليم وثائق تجسس سرية (+مفردات أجنبية ومكافأة)",
+                    "Hand Over Encrypted Spy Dossier (+Lexicon & Credits)",
+                    "وثائق قيّمة! تم فك تشفير 5 مفردات جديدة ومنحك المكافأة.",
+                    "Valuable intel! Decoded 5 alien glyphs and wired payment.",
+                    creditDelta = 700,
+                    repFaction = MajorFaction.INDEPENDENT_TRADERS,
+                    repDelta = 8,
+                    lexiconGain = 5
+                )
+            )
+            NpcRole.PIRATE_WARLORD -> listOf(
+                NpcDialogChoice(
+                    "pir_hostage",
+                    "دفع فدية دبلوماسية لفك أسرى الرهائن المدنيين (500 CR)",
+                    "Negotiate Hostage Release Ransom (500 CR)",
+                    "أطلق الزعيم سراح الرهائن بسلام وارتفعت سمعتك لدى التحالف والتجار!",
+                    "Civilian hostages freed peacefully — Alliance & Traders commend your diplomacy!",
+                    creditDelta = -500,
+                    repFaction = MajorFaction.TERRAN_ALLIANCE,
+                    repDelta = 16
+                ),
+                NpcDialogChoice(
+                    "pir_truce",
+                    "اتفاق عدم اعتداء مؤقت وتصفية الغرامات لدى العشائر",
+                    "Broker Clan Truce & Clear Corsair Bounty",
+                    "قبلت العشائر هدنة مؤقتة معك في هذا القطاع.",
+                    "Corsair Clans agreed to a sector non-aggression truce.",
+                    creditDelta = -350,
+                    repFaction = MajorFaction.CORSAIR_CLANS,
+                    repDelta = 18,
+                    clearBounties = true
+                )
+            )
+            NpcRole.ALIEN_ENVOY -> listOf(
+                NpcDialogChoice(
+                    "al_lexicon",
+                    "تبادل مخطوطات لغوية لفك تشفير لغة أوريليا",
+                    "Exchange Star Charts for Aurelian Language Lexicon",
+                    "مبعوث أوريليا يمنحك +6 مفردات لغوية ويزيد التوافق السلمي!",
+                    "Aurelian Envoy grants +6 Lexicon words and diplomatic harmony!",
+                    creditDelta = -200,
+                    repFaction = MajorFaction.AURELIAN_CONSORTIUM,
+                    repDelta = 14,
+                    lexiconGain = 6
+                ),
+                NpcDialogChoice(
+                    "al_peace",
+                    "توقيع ميثاق سلام علمي مع حضارة أوريليا",
+                    "Sign Scientific Peace Accord with Aurelians",
+                    "تم توثيق الميثاق ومنحك تصريح دخول أنظمة أوريليا البلورية!",
+                    "Scientific Accord ratified — Aurelian Sector Permit granted!",
+                    repFaction = MajorFaction.AURELIAN_CONSORTIUM,
+                    repDelta = 28
+                )
+            )
+            NpcRole.COLONIZATION_DIRECTOR -> listOf(
+                NpcDialogChoice(
+                    "col_escort",
+                    "تمويل وتأمين قافلة بناء مستعمرة فضائية جديدة",
+                    "Sponsor & Escort New Space Colony Convoy",
+                    "تقدمت قافلة الاستعمار بنسبة +25% نحو بناء المحطة الجديدة!",
+                    "Colonial convoy progressed +25% toward building a new frontier station!",
+                    creditDelta = -400,
+                    repFaction = MajorFaction.EXPLORERS_GUILD,
+                    repDelta = 15,
+                    colonizationStep = true
+                ),
+                NpcDialogChoice(
+                    "col_supplies",
+                    "التبرع بوحدات التعدين لدعم البنية التحتية",
+                    "Donate Ore & Support Colonial Infrastructure",
+                    "ازدادت وتيرة التوسع البشري في القطاع البكر!",
+                    "Frontier infrastructure expanded ahead of schedule!",
+                    repFaction = MajorFaction.INDEPENDENT_TRADERS,
+                    repDelta = 12,
+                    colonizationStep = true
+                )
+            )
+        }
+    }
+
+    fun applyNpcDialogChoice(role: NpcRole, choice: NpcDialogChoice): String = synchronized(stateLock) {
+        if (choice.creditDelta < 0 && player.credits < -choice.creditDelta) {
+            return Localization.text(language, "رصيدك غير كافٍ لهذا الخيار!", "Insufficient credits for this dialog option!")
+        }
+        player.credits = (player.credits + choice.creditDelta).coerceAtLeast(0)
+        choice.repFaction?.let { adjustFactionRep(it, choice.repDelta, choice.labelAr, choice.labelEn) }
+        if (choice.lexiconGain > 0) player.alienLexiconWords += choice.lexiconGain
+        if (choice.grantMedicalPermit) player.medicalPermit = true
+        if (choice.clearBounties) {
+            player.playerBountyCredits = 0
+            player.notorietyLevel = 0
+        }
+        if (choice.colonizationStep) {
+            player.colonizationProgress = (player.colonizationProgress + 25).coerceAtMost(100)
+            if (player.colonizationProgress >= 100) {
+                player.credits += 3500
+                addGalNetNews(
+                    "تدشين محطة استعمارية جديدة في القطاع البكر!",
+                    "New Frontier Colony Station Inaugurated!",
+                    "نجحت القوافل الممولة في بناء محطة فضائية جديدة وفتح طرق تجارية إضافية.",
+                    "Escorted colony convoys completed a brand-new starport on the frontier."
+                )
+            }
+        }
+        if (choice.triggerSponsor) {
+            player.shipManufacturerSponsor = currentSystem().controllingFaction
+        }
+        if (choice.switchGovToDemocracy) {
+            val sys = currentSystem()
+            sys.government = GovernmentType.DEMOCRACY
+            sys.stations.firstOrNull()?.government = GovernmentType.DEMOCRACY
+        }
+        soundEngine?.playScanComplete()
+        return Localization.text(language, choice.resultAr, choice.resultEn)
+    }
+
     fun createHudSnapshot(): HudSnapshot = synchronized(stateLock) {
         val sys = currentSystem()
         val blips = ArrayList<RadarBlip>(64)
@@ -4140,6 +4952,10 @@ class GameEngine(
         }
         if (wingman.owned) addBlip(wingman.pos, 0xFF34D399.toInt(), 4.5f)
         for (wk in highWakes) addBlip(wk.pos, 0xFFA855F7.toInt(), 5.0f)
+        for (creat in sys.spaceCreatures) if (creat.alive) addBlip(creat.pos, 0xFF2DD4BF.toInt(), 6.2f)
+        for (ms in sys.motherships) if (ms.alive) addBlip(ms.pos, if (ms.isHostile) 0xFFEF4444.toInt() else 0xFF2DD4BF.toInt(), 7.5f)
+        for (ab in sys.asteroidBases) addBlip(ab.pos, 0xFFF97316.toInt(), 5.8f)
+        for (env in sys.envoyShips) if (env.alive) addBlip(env.pos, 0xFFFACC15.toInt(), 4.5f)
         // Nebula Sensor Disruption (#331) obscures far enemy radar blips
         val enemyRadarLimit = if (nebulaSensorDisruption) 18_000.0 else 95_000.0
         for (e in sys.enemies) {
@@ -4197,6 +5013,31 @@ class GameEngine(
         for (wk in highWakes) {
             if (wk.pos.distanceTo(player.pos) < 35_000.0) {
                 addMarker(wk.id, Localization.text(language, "أثر قفز: ${wk.fugitiveNameAr}", "High Wake: ${wk.fugitiveNameEn}"), wk.pos, 0xFFA855F7.toInt())
+            }
+        }
+        for (creat in sys.spaceCreatures) {
+            if (creat.alive && creat.pos.distanceTo(player.pos) < 42_000.0) {
+                addMarker(creat.id, Localization.text(language, creat.nameAr, creat.nameEn), creat.pos, 0xFF2DD4BF.toInt())
+            }
+        }
+        for (ms in sys.motherships) {
+            if (ms.alive && ms.pos.distanceTo(player.pos) < 85_000.0) {
+                addMarker(ms.id, Localization.text(language, ms.nameAr, ms.nameEn), ms.pos, if (ms.isHostile) 0xFFEF4444.toInt() else 0xFF2DD4BF.toInt(), (ms.hp + ms.shield) / (ms.maxHp + ms.maxShield))
+            }
+        }
+        for (mon in sys.monuments) {
+            if (!mon.scanned && mon.pos.distanceTo(player.pos) < 35_000.0) {
+                addMarker(mon.id, Localization.text(language, mon.nameAr, mon.nameEn), mon.pos, 0xFFA855F7.toInt())
+            }
+        }
+        for (ab in sys.asteroidBases) {
+            if (ab.pos.distanceTo(player.pos) < 45_000.0) {
+                addMarker(ab.id, Localization.text(language, ab.nameAr, ab.nameEn), ab.pos, 0xFFF97316.toInt())
+            }
+        }
+        for (env in sys.envoyShips) {
+            if (env.alive && env.pos.distanceTo(player.pos) < 30_000.0) {
+                addMarker(env.id, Localization.text(language, env.nameAr, env.nameEn), env.pos, 0xFFFACC15.toInt())
             }
         }
         var leadProj: ScreenProjection? = null
@@ -4494,7 +5335,17 @@ class GameEngine(
             wakeAnomalyNear = highWakes.any { it.pos.distanceTo(player.pos) < 12_000.0 },
             noFireZoneActive = noFireZoneActive,
             stationUnderSiege = player.stationUnderSiege,
-            fleetBattleActive = player.fleetBattleActive
+            fleetBattleActive = player.fleetBattleActive,
+            controllingFaction = sys.controllingFaction,
+            systemEconState = sys.econState,
+            systemLawLevel = sys.lawLevel,
+            alienLexiconWords = player.alienLexiconWords,
+            guardianArtifacts = player.guardianArtifactsCollected,
+            hyperdictionActive = player.hyperdictionTimer > 0f,
+            nearEntityInteractLabel = if (isOnSurface) null else nearestSection8InteractLabel(),
+            nearAsteroidBaseName = if (isOnSurface) null else nearestAsteroidBaseInRange()?.let { Localization.text(language, it.nameAr, it.nameEn) },
+            activeDistressTrader = player.activeTraderDistressId != null,
+            festivalRaceAvailable = !isOnSurface && sys.festivalRaceActive && !festivalRaceActive && nearStation != null
         )
     }
 }

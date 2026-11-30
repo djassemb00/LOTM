@@ -2,16 +2,23 @@ package com.lotm.spaceodyssey
 
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.Vec3d
+import com.lotm.spaceodyssey.game.AlienHybridModule
 import com.lotm.spaceodyssey.game.ArmorComposite
+import com.lotm.spaceodyssey.game.EngineerSpecialist
 import com.lotm.spaceodyssey.game.EnemyFaction
 import com.lotm.spaceodyssey.game.EnemyRank
+import com.lotm.spaceodyssey.game.EnvoyKind
+import com.lotm.spaceodyssey.game.FactionStandingTier
 import com.lotm.spaceodyssey.game.FlightDomain
 import com.lotm.spaceodyssey.game.GalaxyGenerator
 import com.lotm.spaceodyssey.game.GameEngine
+import com.lotm.spaceodyssey.game.GovernmentType
 import com.lotm.spaceodyssey.game.HighWakeAnomaly
 import com.lotm.spaceodyssey.game.Language
 import com.lotm.spaceodyssey.game.LoadedSettings
+import com.lotm.spaceodyssey.game.MajorFaction
 import com.lotm.spaceodyssey.game.MineralCrust
+import com.lotm.spaceodyssey.game.NpcRole
 import com.lotm.spaceodyssey.game.OceanChemistry
 import com.lotm.spaceodyssey.game.OrdnanceType
 import com.lotm.spaceodyssey.game.PlanetSpecialClass
@@ -24,12 +31,15 @@ import com.lotm.spaceodyssey.game.SaveManager
 import com.lotm.spaceodyssey.game.ShieldClass
 import com.lotm.spaceodyssey.game.ShipHullType
 import com.lotm.spaceodyssey.game.ShipPaintJob
+import com.lotm.spaceodyssey.game.SpaceEntityKind
+import com.lotm.spaceodyssey.game.SpaceMonument
 import com.lotm.spaceodyssey.game.StarKind
 import com.lotm.spaceodyssey.game.StarMegastructureType
 import com.lotm.spaceodyssey.game.StarSummary
 import com.lotm.spaceodyssey.game.SubTargetSystem
 import com.lotm.spaceodyssey.game.SupernovaShellType
 import com.lotm.spaceodyssey.game.SurfacePoiType
+import com.lotm.spaceodyssey.game.SystemEconState
 import com.lotm.spaceodyssey.game.ThrusterColor
 import com.lotm.spaceodyssey.game.UpgradeType
 import com.lotm.spaceodyssey.game.WeaponMountMode
@@ -815,5 +825,149 @@ class GalaxyAndGameTest {
         assertEquals(3, restored.wingman.squadCount)
         assertEquals(WingmanCommand.HOLD_FORMATION, restored.wingman.command)
         assertEquals(OrdnanceType.GRAVITY_BOMB, restored.player.equippedOrdnance)
+    }
+
+    @Test
+    fun testSection8FactionsLivingCivilizationsDiplomacyAndAliens() {
+        val engine = GameEngine(soundEngine = null)
+        engine.player.credits = 80_000
+
+        // 1. Permit-Locked Frontier Empire Core (#373) & Faction Rep / Rank / Discounts (#351-#354, #369)
+        val aether = engine.storySystems[4]
+        assertTrue("Aether Core should require Frontier Empire permit", aether.requiresPermit)
+        assertEquals(MajorFaction.FRONTIER_EMPIRE, aether.permitFaction)
+        assertFalse("Warp to Aether Core must be blocked without permit", engine.triggerWarpToStorySystem(4))
+
+        engine.adjustFactionRep(MajorFaction.FRONTIER_EMPIRE, 40)
+        assertTrue("Friendly standing must grant Frontier Empire permit", engine.player.grantedPermits.contains(MajorFaction.FRONTIER_EMPIRE))
+        assertTrue("Military rank should promote with rep >= 20", (engine.player.factionMilitaryRank[MajorFaction.FRONTIER_EMPIRE] ?: 0) >= 2)
+        assertEquals(FactionStandingTier.FRIENDLY, engine.player.factionTier(MajorFaction.FRONTIER_EMPIRE))
+
+        // Standing + Manufacturer Sponsor ship price discounts (#353, #382)
+        engine.currentSystem().controllingFaction = MajorFaction.FRONTIER_EMPIRE
+        val discounted = engine.shipEffectivePrice(ShipHullType.RAIDER)
+        assertTrue("Friendly standing must discount ship hulls", discounted < ShipHullType.RAIDER.price)
+        engine.player.shipManufacturerSponsor = MajorFaction.FRONTIER_EMPIRE
+        assertTrue("Sponsor stacks extra 15% discount", engine.shipEffectivePrice(ShipHullType.RAIDER) < discounted)
+
+        // 2. Quarantine Docking Restriction & NPC Medical Permit (#358, #361, #374)
+        engine.currentSystem().econState = SystemEconState.QUARANTINE
+        assertFalse("Quarantine without medical permit or med supplies blocks docking", engine.canDockAtCurrentStation())
+        val cmdOpts = engine.buildNpcDialogOptions(NpcRole.COMMANDER)
+        val permitChoice = cmdOpts.first { it.grantMedicalPermit }
+        engine.applyNpcDialogChoice(NpcRole.COMMANDER, permitChoice)
+        assertTrue("Medical permit unlocks quarantine docking", engine.canDockAtCurrentStation())
+
+        // 3. Spy Coup Government Shift, Colonization & GalNet News (#365, #374, #390, #399)
+        engine.currentSystem().government = GovernmentType.MILITARY
+        val spyOpts = engine.buildNpcDialogOptions(NpcRole.SPY_BROKER)
+        engine.applyNpcDialogChoice(NpcRole.SPY_BROKER, spyOpts.first { it.switchGovToDemocracy })
+        assertEquals(GovernmentType.DEMOCRACY, engine.currentSystem().government)
+        val colOpts = engine.buildNpcDialogOptions(NpcRole.COLONIZATION_DIRECTOR)
+        repeat(4) { engine.applyNpcDialogChoice(NpcRole.COLONIZATION_DIRECTOR, colOpts[0]) }
+        assertEquals(100, engine.player.colonizationProgress)
+        assertTrue("GalNet live news feed must record galactic events", engine.player.activeGalNetNews.isNotEmpty())
+
+        // 4. Living Galaxy Entities: Space Creatures, Barnacles, Mothership, Asteroid Bases, Monuments (#376-#389)
+        val alienSys = engine.storySystems[6]
+        engine.setActiveSystemDirect(alienSys)
+        assertTrue("System must spawn Space Creatures", alienSys.spaceCreatures.isNotEmpty())
+        assertTrue("Alien system must spawn Capital Mothership", alienSys.motherships.isNotEmpty())
+        assertTrue("System must spawn Hidden Asteroid Base", alienSys.asteroidBases.isNotEmpty())
+
+        // Test 5/5 Guardian Pillars -> Secret Vault + Hybrid Shield Matrix (#380)
+        alienSys.monuments.clear()
+        for (i in 1..5) {
+            val mon = SpaceMonument(
+                id = "test_pillar_$i",
+                kind = SpaceEntityKind.GUARDIAN_PILLAR,
+                nameAr = "مسلة $i",
+                nameEn = "Pillar $i",
+                storyAr = "قصة",
+                storyEn = "Lore",
+                pos = engine.player.pos + Vec3d(0.0, 0.0, -400.0),
+                lexiconWordsGain = 3
+            )
+            alienSys.monuments.add(mon)
+            assertTrue(engine.interactWithNearestSection8Entity())
+        }
+        assertEquals(5, engine.player.guardianArtifactsCollected)
+        assertTrue(engine.player.unlockedHybridModules.contains(AlienHybridModule.GUARDIAN_SHIELD_MATRIX))
+
+        // Alien Language Lexicon progressive translation (#379)
+        assertTrue("Decoded speech at 15 words should be clear text", engine.decodeAlienSpeech("سلام مجري", "Galactic Peace") == "Galactic Peace" || engine.decodeAlienSpeech("سلام مجري", "Galactic Peace") == "سلام مجري")
+        val savedWords = engine.player.alienLexiconWords
+        engine.player.alienLexiconWords = 0
+        val garbled = engine.decodeAlienSpeech("مرحبا أيها القائد البشري", "Greetings worthy human commander")
+        assertTrue("Zero lexicon words must display alien glyphs", garbled.contains("◈") || garbled.contains("❖") || garbled.contains("⌬"))
+        engine.player.alienLexiconWords = savedWords
+
+        // Space Barnacle harvest + Asteroid Base Black Market (#377, #384)
+        val barn = alienSys.spaceBarnacles.first()
+        engine.player.pos = barn.pos + Vec3d(0.0, 0.0, 400.0)
+        assertTrue(engine.interactWithNearestSection8Entity())
+        assertTrue(barn.harvested)
+        val ab = alienSys.asteroidBases.first()
+        engine.player.pos = ab.pos + Vec3d(0.0, 0.0, 500.0)
+        engine.player.addCargo(ResourceType.ALIEN_RELICS, 2)
+        assertTrue("Asteroid base permits Black Market contraband sale", engine.sellContrabandAtBlackMarket(ResourceType.ALIEN_RELICS, 1) > 0)
+
+        // 5. Secret Grade-6 Engineer Overdrive & Bio-Hull Hybrid Tech (#375, #381)
+        engine.player.upgrades[UpgradeType.ENGINE] = 5
+        assertTrue(engine.engineerOverdriveUpgrade(EngineerSpecialist.FELICITY_KAI))
+        assertEquals(6, engine.player.upgrades[UpgradeType.ENGINE])
+        engine.player.addCargo(ResourceType.ALIEN_RELICS, 3)
+        assertTrue(engine.unlockAlienHybridModule(AlienHybridModule.BIO_HULL_REGEN))
+        engine.player.hull = 50f
+        repeat(20) { engine.update(0.05f) }
+        assertTrue("Bio-Hull Regen must slowly heal hull", engine.player.hull > 50f)
+
+        // 6. Mining Syndicate, Interstellar Broker, Festival Race & Save/Load (#366, #368, #392)
+        assertTrue(engine.joinMiningSyndicate())
+        engine.player.notorietyLevel = 2
+        engine.player.playerBountyCredits = 1000
+        assertTrue(engine.payBountiesViaInterstellarBroker())
+        assertEquals(0, engine.player.notorietyLevel)
+        assertEquals(0, engine.player.playerBountyCredits)
+        val festSys = engine.storySystems.first { it.festivalRaceActive }
+        engine.setActiveSystemDirect(festSys)
+        assertTrue(engine.startFestivalRace())
+
+        // 7. Distress Trader, Named Ace Bond & Dynamic Border War Sovereignty Flip (#357, #388, #393)
+        val distressEnv = festSys.envoyShips.first { it.kind == EnvoyKind.TRADER_DISTRESS }
+        engine.player.pos = distressEnv.pos + Vec3d(0.0, 0.0, 300.0)
+        assertTrue(engine.interactWithNearestSection8Entity())
+        assertTrue(distressEnv.helped)
+
+        val aceEnv = festSys.envoyShips.first { it.kind == EnvoyKind.NAMED_ACE }
+        engine.player.pos = aceEnv.pos + Vec3d(0.0, 0.0, 300.0)
+        assertTrue(engine.interactWithNearestSection8Entity())
+        assertTrue(engine.player.aceRelationshipScore >= 1)
+
+        val borderSys = engine.storySystems[1]
+        val prevOwner = borderSys.controllingFaction
+        borderSys.enemies.forEach { if (it.faction == EnemyFaction.PIRATE) it.hp = 0f }
+        engine.setActiveSystemDirect(borderSys)
+        engine.advanceBorderWarTick()
+        assertFalse("Border war victory/treaty must flip station & system faction", borderSys.controllingFaction == prevOwner)
+
+        val json = SaveManager.serializeState(
+            engine.player,
+            engine.missions,
+            engine.storySystems,
+            engine.currentSystem(),
+            engine.wingman,
+            LoadedSettings()
+        )
+        val restored = GameEngine(soundEngine = null)
+        SaveManager.deserializeState(json, restored)
+        assertEquals(5, restored.player.guardianArtifactsCollected)
+        assertTrue(restored.player.miningSyndicateMember)
+        assertTrue(restored.player.medicalPermit)
+        assertEquals(100, restored.player.colonizationProgress)
+        assertEquals(6, restored.player.upgrades[UpgradeType.ENGINE])
+        assertTrue(restored.player.unlockedHybridModules.contains(AlienHybridModule.BIO_HULL_REGEN))
+        assertTrue(restored.player.grantedPermits.contains(MajorFaction.FRONTIER_EMPIRE))
+        assertTrue(restored.player.aceRelationshipScore >= 1)
     }
 }

@@ -18,19 +18,28 @@ import android.widget.TextView
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.OrbitalMechanics
 import com.lotm.spaceodyssey.engine.Vec3d
+import com.lotm.spaceodyssey.game.AlienHybridModule
 import com.lotm.spaceodyssey.game.ArmorComposite
+import com.lotm.spaceodyssey.game.EngineerSpecialist
+import com.lotm.spaceodyssey.game.FactionStandingTier
 import com.lotm.spaceodyssey.game.GameEngine
+import com.lotm.spaceodyssey.game.GovernmentType
 import com.lotm.spaceodyssey.game.Language
 import com.lotm.spaceodyssey.game.Localization
+import com.lotm.spaceodyssey.game.MajorFaction
+import com.lotm.spaceodyssey.game.NpcRole
 import com.lotm.spaceodyssey.game.ProceduralGalaxy
 import com.lotm.spaceodyssey.game.ResourceType
 import com.lotm.spaceodyssey.game.ShieldClass
 import com.lotm.spaceodyssey.game.ShipHullType
 import com.lotm.spaceodyssey.game.ShipPaintJob
+import com.lotm.spaceodyssey.game.SpaceEntityKind
 import com.lotm.spaceodyssey.game.StarKind
 import com.lotm.spaceodyssey.game.StarMegastructureType
 import com.lotm.spaceodyssey.game.StarSummary
 import com.lotm.spaceodyssey.game.SupernovaShellType
+import com.lotm.spaceodyssey.game.SystemEconState
+import com.lotm.spaceodyssey.game.SystemLawLevel
 import com.lotm.spaceodyssey.game.ThrusterColor
 import com.lotm.spaceodyssey.game.UpgradeType
 import com.lotm.spaceodyssey.game.WeaponMountMode
@@ -152,7 +161,13 @@ object OverlayDialogs {
             for (s in engine.storySystems) {
                 val sx = cx + (s.galPosLy.x.toFloat() / rMax) * radiusPx
                 val sy = cy + (s.galPosLy.z.toFloat() / rMax) * radiusPx
-                dotPaint.color = if (s.starKind == StarKind.BLACK_HOLE) Color.rgb(249, 115, 22) else Color.rgb(250, 204, 21)
+                // Faction sphere of influence aura (#351, #396)
+                val fc = s.controllingFaction.bannerColorInt
+                dotPaint.color = Color.argb(42, Color.red(fc), Color.green(fc), Color.blue(fc))
+                canvas.drawCircle(sx, sy, 22f, dotPaint)
+                strokePaint.color = Color.argb(120, Color.red(fc), Color.green(fc), Color.blue(fc))
+                canvas.drawCircle(sx, sy, 22f, strokePaint)
+                dotPaint.color = if (s.starKind == StarKind.BLACK_HOLE) Color.rgb(249, 115, 22) else fc
                 canvas.drawCircle(sx, sy, 5.5f, dotPaint)
             }
 
@@ -214,11 +229,19 @@ object OverlayDialogs {
                 append(if (sys.companionStar!!.isContactBinary) " | ⇄ Contact Binary" else " | ★ Binary")
             }
         }
+        val facName = Localization.text(lang, sys.controllingFaction.nameAr, sys.controllingFaction.nameEn)
+        val govName = Localization.text(lang, sys.government.nameAr, sys.government.nameEn)
+        val econName = Localization.text(lang, sys.econState.nameAr, sys.econState.nameEn)
+        val lawName = Localization.text(lang, sys.lawLevel.nameAr, sys.lawLevel.nameEn)
+        val forbStr = if (sys.forbiddenResources.isNotEmpty()) {
+            val names = sys.forbiddenResources.joinToString(", ") { Localization.text(lang, it.nameAr, it.nameEn) }
+            "\n🚫 ${Localization.text(lang, "بضائع ممنوعة (Contraband)", "Contraband")}: $names"
+        } else ""
         root.addView(
             makeText(
                 ctx,
-                "${Localization.text(lang, sys.nameAr, sys.nameEn)} [$kindTag] | R=${String.format("%,.0f", sys.sunRadiusMeters / 1000.0)} km$extraTags\n${sys.scientificStarReport(lang)}",
-                11.0f,
+                "${Localization.text(lang, sys.nameAr, sys.nameEn)} [$kindTag] | R=${String.format("%,.0f", sys.sunRadiusMeters / 1000.0)} km$extraTags\n🏛 $facName ($govName) | 📊 $econName | ⚖ $lawName$forbStr\n${sys.scientificStarReport(lang)}",
+                10.8f,
                 0xFFFACC15.toInt()
             ).apply { setPadding(0, 4, 0, 8) }
         )
@@ -370,6 +393,47 @@ object OverlayDialogs {
                 0xFF2DD4BF.toInt()
             )
         }
+        for (ms in sys.motherships) {
+            if (ms.alive) {
+                addNavRow(
+                    ms.id,
+                    "🛸 ${Localization.text(lang, ms.nameAr, ms.nameEn)}",
+                    Localization.text(lang, "سفينة أم فضائية عملاقة", "Alien Capital Mothership"),
+                    ms.pos.distanceTo(engine.player.pos),
+                    if (ms.isHostile) 0xFFEF4444.toInt() else 0xFF2DD4BF.toInt()
+                )
+            }
+        }
+        for (ab in sys.asteroidBases) {
+            addNavRow(
+                ab.id,
+                "🪨 ${Localization.text(lang, ab.nameAr, ab.nameEn)}",
+                Localization.text(lang, "قاعدة كويكب مخفية + سوق سوداء", "Hidden Asteroid Base & Black Market"),
+                ab.pos.distanceTo(engine.player.pos),
+                0xFFF97316.toInt()
+            )
+        }
+        for (mon in sys.monuments) {
+            val done = if (mon.scanned) "✓" else ""
+            addNavRow(
+                mon.id,
+                "⛩ ${Localization.text(lang, mon.nameAr, mon.nameEn)} $done",
+                Localization.text(lang, mon.storyAr, mon.storyEn),
+                mon.pos.distanceTo(engine.player.pos),
+                0xFFA855F7.toInt()
+            )
+        }
+        for (env in sys.envoyShips) {
+            if (env.alive) {
+                addNavRow(
+                    env.id,
+                    "🛰 ${Localization.text(lang, env.nameAr, env.nameEn)}",
+                    Localization.text(lang, env.faction.nameAr, env.faction.nameEn),
+                    env.pos.distanceTo(engine.player.pos),
+                    0xFFFACC15.toInt()
+                )
+            }
+        }
 
         val closeBtn = makeButton(ctx, Localization.close(lang), 0xFF334155.toInt()) { dialog.dismiss() }
         root.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10 })
@@ -387,7 +451,7 @@ object OverlayDialogs {
     fun showStationDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
         engine.clearHeldInputs()
         engine.paused = true
-        var activeTab = 0
+        var activeTab = if (engine.canDockAtCurrentStation()) 0 else 5
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -435,7 +499,8 @@ object OverlayDialogs {
                 Localization.tabUpgrades(lang),
                 Localization.tabShipyard(lang),
                 Localization.tabService(lang),
-                Localization.tabShipyardEngineering(lang)
+                Localization.tabShipyardEngineering(lang),
+                Localization.tabGalNetDiplomacy(lang)
             )
             tabs.forEachIndexed { idx, label ->
                 val b = makeButton(
@@ -446,7 +511,7 @@ object OverlayDialogs {
                     refresh()
                 }
                 val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    setMargins(4, 0, 4, 0)
+                    setMargins(3, 0, 3, 0)
                 }
                 tabRow.addView(b, lp)
             }
@@ -458,6 +523,7 @@ object OverlayDialogs {
                 2 -> buildShipyardTab(ctx, engine, contentBox) { refresh(); onSaved() }
                 3 -> buildServiceTab(ctx, engine, contentBox) { refresh(); onSaved() }
                 4 -> buildEngineeringTab(ctx, engine, contentBox, inStation = true) { refresh(); onSaved() }
+                5 -> buildGalNetDiplomacyTab(ctx, engine, contentBox) { refresh(); onSaved() }
             }
         }
 
@@ -485,7 +551,28 @@ object OverlayDialogs {
 
     private fun buildMarketTab(ctx: Context, engine: GameEngine, box: LinearLayout, onChanged: () -> Unit) {
         val lang = engine.language
-        if (engine.player.usedCargo() > 0) {
+        val sys = engine.currentSystem()
+        val st = sys.stations.firstOrNull()
+        val canDock = engine.canDockAtCurrentStation()
+        val blackMarketAvail = st?.hasBlackMarket == true || engine.nearestAsteroidBaseInRange() != null
+
+        if (!canDock) {
+            box.addView(
+                makeText(
+                    ctx,
+                    Localization.text(
+                        lang,
+                        "⚠ السوق الرسمي مقيد حالياً (${sys.econState.nameAr} / ${engine.player.factionTier(sys.controllingFaction).nameAr})! يمكنك تسوية الوضع من تبويب الفصائل والدبلوماسية.",
+                        "⚠ Official Market Restricted (${sys.econState.nameEn} / ${engine.player.factionTier(sys.controllingFaction).nameEn})! Settle fines or medical clearance in Factions & GalNet."
+                    ),
+                    11.5f,
+                    0xFFF87171.toInt(),
+                    true
+                ).apply { setPadding(0, 4, 0, 10) }
+            )
+        }
+
+        if (canDock && engine.player.usedCargo() > 0) {
             val sellAllBtn = makeButton(ctx, Localization.sellAll(lang), 0xFF15803D.toInt()) {
                 val earned = engine.sellAllCargo()
                 if (earned > 0) {
@@ -501,27 +588,41 @@ object OverlayDialogs {
         for (res in ResourceType.entries) {
             val price = engine.priceAtCurrentStation(res)
             val owned = engine.player.cargo[res] ?: 0
+            val isContraband = sys.forbiddenResources.contains(res)
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = sciFiCardBg(0xFF0F172A.toInt(), 0xFF1E293B.toInt())
+                background = sciFiCardBg(0xFF0F172A.toInt(), if (isContraband) 0xFFEF4444.toInt() else 0xFF1E293B.toInt())
                 setPadding(16, 10, 16, 10)
             }
             val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-            info.addView(makeText(ctx, Localization.text(lang, res.nameAr, res.nameEn), 13f, Color.WHITE, true))
+            val cTag = if (isContraband) " 🚫" else ""
+            info.addView(makeText(ctx, "${Localization.text(lang, res.nameAr, res.nameEn)}$cTag", 13f, if (isContraband) 0xFFFCA5A5.toInt() else Color.WHITE, true))
             info.addView(makeText(ctx, "$price CR  |  ${Localization.text(lang, "لديك", "Owned")}: $owned", 11f, 0xFF94A3B8.toInt()))
             row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-            val buyBtn = makeButton(ctx, "${Localization.buy(lang)} +1", 0xFF0369A1.toInt(), enabled = engine.player.credits >= price && engine.player.freeCargo() >= 1) {
+            val buyBtn = makeButton(ctx, "${Localization.buy(lang)} +1", 0xFF0369A1.toInt(), enabled = canDock && engine.player.credits >= price && engine.player.freeCargo() >= 1) {
                 if (engine.buyResource(res, 1)) onChanged()
             }
-            val sellBtn = makeButton(ctx, "${Localization.sell(lang)} -1", 0xFFB45309.toInt(), enabled = owned > 0) {
+            val sellBtn = makeButton(ctx, "${Localization.sell(lang)} -1", 0xFFB45309.toInt(), enabled = canDock && owned > 0) {
                 if (engine.sellResource(res, 1)) onChanged()
             }
             row.addView(buyBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = 8
+                marginEnd = 6
             })
             row.addView(sellBtn)
+            if (blackMarketAvail && owned > 0) {
+                val bmBtn = makeButton(ctx, Localization.text(lang, "سوق سوداء", "BM +45%"), 0xFF7E22CE.toInt()) {
+                    val payout = engine.sellContrabandAtBlackMarket(res, 1)
+                    if (payout > 0) {
+                        engine.showBanner("+$payout CR (Black Market)")
+                        onChanged()
+                    }
+                }
+                row.addView(bmBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = 6
+                })
+            }
             box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = 8
             })
@@ -542,9 +643,10 @@ object OverlayDialogs {
                 setPadding(16, 10, 16, 10)
             }
             val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-            info.addView(makeText(ctx, "${Localization.text(lang, upg.nameAr, upg.nameEn)}  [Lv $lvl/5]", 13f, Color.WHITE, true))
-            val bars = "■".repeat(lvl) + "□".repeat(5 - lvl)
-            info.addView(makeText(ctx, bars, 13f, 0xFF22D3EE.toInt()))
+            val maxDisplay = lvl.coerceAtLeast(5)
+            info.addView(makeText(ctx, "${Localization.text(lang, upg.nameAr, upg.nameEn)}  [Lv $lvl/$maxDisplay]", 13f, Color.WHITE, true))
+            val bars = "■".repeat(lvl.coerceAtMost(6)) + "□".repeat((5 - lvl).coerceAtLeast(0))
+            info.addView(makeText(ctx, bars, 13f, if (lvl >= 6) 0xFFC084FC.toInt() else 0xFF22D3EE.toInt()))
             row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
             val btnLabel = if (isMax) Localization.maxLevel(lang) else "${Localization.upgrade(lang)} ($cost CR)"
@@ -585,12 +687,14 @@ object OverlayDialogs {
             )
             card.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
+            val effPrice = engine.shipEffectivePrice(ship)
+            val discountNote = if (effPrice < ship.price) " (${ship.price} CR)" else ""
             val btnText = when {
                 equipped -> Localization.equipped(lang)
                 unlocked -> Localization.equip(lang)
-                else -> "${Localization.buy(lang)} (${ship.price} CR)"
+                else -> "${Localization.buy(lang)} ($effPrice CR$discountNote)"
             }
-            val canAct = !equipped && (unlocked || engine.player.credits >= ship.price)
+            val canAct = !equipped && (unlocked || engine.player.credits >= effPrice)
             val btn = makeButton(ctx, btnText, if (equipped) 0xFF15803D.toInt() else 0xFF0284C7.toInt(), enabled = canAct) {
                 if (engine.buyOrEquipShip(ship)) onChanged()
             }
@@ -903,6 +1007,276 @@ object OverlayDialogs {
         dlg.window?.setLayout(dlgW, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
+    private fun buildGalNetDiplomacyTab(ctx: Context, engine: GameEngine, box: LinearLayout, onChanged: () -> Unit) {
+        val lang = engine.language
+        val sys = engine.currentSystem()
+        val p = engine.player
+
+        // 1. System Power, Economy, Law, Colonization & War Card
+        val sysCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = sciFiCardBg(0xFF0F172A.toInt(), sys.controllingFaction.bannerColorInt)
+            setPadding(14, 10, 14, 10)
+        }
+        val facStr = Localization.text(lang, sys.controllingFaction.nameAr, sys.controllingFaction.nameEn)
+        val govStr = Localization.text(lang, sys.government.nameAr, sys.government.nameEn)
+        val econStr = Localization.text(lang, sys.econState.nameAr, sys.econState.nameEn)
+        val lawStr = Localization.text(lang, sys.lawLevel.nameAr, sys.lawLevel.nameEn)
+        sysCard.addView(makeText(ctx, "🏛 $facStr ($govStr)", 13.5f, sys.controllingFaction.bannerColorInt, true))
+        sysCard.addView(
+            makeText(
+                ctx,
+                "📊 $econStr | ⚖ $lawStr | 🛰 ${Localization.text(lang, "تقدم الاستعمار", "Colonization")}: ${p.colonizationProgress}% | 🏅 ${Localization.text(lang, "رتبة المستكشفين", "Explorers Rank")}: ${p.explorersGuildRank}",
+                10.8f,
+                0xFFCBD5E1.toInt()
+            ).apply { setPadding(0, 4, 0, 6) }
+        )
+
+        val quickRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        if (sys.festivalRaceActive) {
+            val raceBtn = makeButton(ctx, Localization.btnFestivalRace(lang), 0xFFB45309.toInt()) {
+                if (engine.startFestivalRace()) onChanged()
+            }
+            quickRow.addView(raceBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 6 })
+        }
+        if (sys.atBorderWarWith != null) {
+            val warBtn = makeButton(ctx, Localization.text(lang, "⚔ إنهاء معركة الحدود", "⚔ Advance Border War"), 0xFF991B1B.toInt()) {
+                engine.advanceBorderWarTick()
+                onChanged()
+            }
+            quickRow.addView(warBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 6 })
+        }
+        if (!p.miningSyndicateMember) {
+            val mineBtn = makeButton(ctx, Localization.text(lang, "⛏ انضمام لنقابة التعدين (600 CR)", "⛏ Join Mining Syndicate (600 CR)"), 0xFFB45309.toInt(), enabled = p.credits >= 600) {
+                if (engine.joinMiningSyndicate()) onChanged()
+            }
+            quickRow.addView(mineBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 6 })
+        }
+        if (p.playerBountyCredits > 0 || p.notorietyLevel > 0) {
+            val fee = (p.playerBountyCredits * 1.15f).toInt().coerceAtLeast(250)
+            val brkBtn = makeButton(ctx, Localization.text(lang, "⚖ تسوية الوسطاء (-$fee CR)", "⚖ Broker Settle (-$fee CR)"), 0xFF6D28D9.toInt(), enabled = p.credits >= fee) {
+                if (engine.payBountiesViaInterstellarBroker()) onChanged()
+            }
+            quickRow.addView(brkBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        if (quickRow.childCount > 0) sysCard.addView(quickRow)
+        box.addView(sysCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 })
+
+        // 2. GalNet Live News Ticker (#399)
+        box.addView(makeText(ctx, Localization.text(lang, "📡 نشرة أخبار المجرة الحية (GalNet)", "📡 GalNet Live Galactic News"), 13f, 0xFFFACC15.toInt(), true))
+        val newsItems = p.activeGalNetNews.take(4)
+        if (newsItems.isEmpty()) {
+            box.addView(makeText(ctx, Localization.text(lang, "لا توجد نشرات عاجلة حالياً — استكشف المجرة!", "No breaking GalNet dispatches yet."), 10.5f, 0xFF94A3B8.toInt()))
+        } else {
+            for (n in newsItems) {
+                val nCard = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = sciFiCardBg(0xFF0F172A.toInt(), 0xFF334155.toInt())
+                    setPadding(12, 8, 12, 8)
+                }
+                nCard.addView(makeText(ctx, "[${n.timestampLabel}] ${Localization.text(lang, n.headlineAr, n.headlineEn)}", 11.5f, 0xFF38BDF8.toInt(), true))
+                nCard.addView(makeText(ctx, Localization.text(lang, n.bodyAr, n.bodyEn), 10.2f, 0xFFCBD5E1.toInt()))
+                box.addView(nCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 4; bottomMargin = 4 })
+            }
+        }
+
+        // 3. NPC Branched Diplomacy & Conversations (#371, #374, #383, #398)
+        box.addView(makeText(ctx, Localization.text(lang, "💬 المحادثات الدبلوماسية والعملاء", "💬 Diplomatic Envoys & Faction Leaders"), 13f, 0xFF34D399.toInt(), true).apply { setPadding(0, 8, 0, 4) })
+        val npcRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        for (role in NpcRole.entries) {
+            val btn = makeButton(ctx, "${role.portraitEmoji} ${Localization.text(lang, role.titleAr.split(" ").first(), role.titleEn.split(" ").first())}", 0xFF1E293B.toInt()) {
+                showNpcRoleDialog(ctx, engine, role, onChanged)
+            }
+            npcRow.addView(btn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) })
+        }
+        box.addView(npcRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 })
+
+        // 4. Alien Language Lexicon & Ancient Guardian Artifacts (#379, #380)
+        val lexPct = (p.alienLexiconWords * 10).coerceIn(0, 100)
+        val sampleTrans = engine.decodeAlienSpeech("السلام عبر النجوم لقادة التحالف", "Peace across stars for worthy commanders")
+        val alienCard = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = sciFiCardBg(0xFF0F172A.toInt(), 0xFF2DD4BF.toInt())
+            setPadding(12, 10, 12, 10)
+        }
+        alienCard.addView(
+            makeText(
+                ctx,
+                Localization.text(
+                    lang,
+                    "📖 قاموس أوريليا: ${p.alienLexiconWords} مفردة ($lexPct%) | ⛩ آثار الحارس القديم: ${p.guardianArtifactsCollected}/5",
+                    "📖 Aurelian Lexicon: ${p.alienLexiconWords} words ($lexPct%) | ⛩ Guardian Artifacts: ${p.guardianArtifactsCollected}/5"
+                ),
+                12f,
+                0xFF2DD4BF.toInt(),
+                true
+            )
+        )
+        alienCard.addView(makeText(ctx, "💬 $sampleTrans", 10.8f, 0xFFA7F3D0.toInt()).apply { setPadding(0, 4, 0, 6) })
+        for (hm in AlienHybridModule.entries) {
+            val unlocked = p.unlockedHybridModules.contains(hm)
+            val relics = p.cargo[ResourceType.ALIEN_RELICS] ?: 0
+            val hmRow = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 4, 0, 4)
+            }
+            val hmInf = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            hmInf.addView(makeText(ctx, Localization.text(lang, hm.nameAr, hm.nameEn), 11.5f, Color.WHITE, true))
+            hmInf.addView(makeText(ctx, "${Localization.text(lang, hm.descAr, hm.descEn)} (${hm.relicCost} Relics + ${hm.creditCost} CR)", 10f, 0xFF94A3B8.toInt()))
+            hmRow.addView(hmInf, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val hmBtn = makeButton(
+                ctx,
+                if (unlocked) "✓ ${Localization.equipped(lang)}" else Localization.buy(lang),
+                if (unlocked) 0xFF15803D.toInt() else 0xFF0F766E.toInt(),
+                enabled = !unlocked && relics >= hm.relicCost && p.credits >= hm.creditCost
+            ) {
+                if (engine.unlockAlienHybridModule(hm)) onChanged()
+            }
+            hmRow.addView(hmBtn)
+            alienCard.addView(hmRow)
+        }
+        box.addView(alienCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 })
+
+        // 5. Secret Grade-6 Engineers (#375)
+        box.addView(makeText(ctx, Localization.text(lang, "🔧 المهندسون السريون (ترقية فوق-قياسية Lv 6)", "🔧 Secret Galactic Engineers (Grade-6 Overdrive)"), 13f, 0xFFC084FC.toInt(), true))
+        val engCost = 1_600 + p.engineerOverdriveCount * 750
+        for (spec in EngineerSpecialist.entries) {
+            val curLvl = p.upgrades[spec.upgradeTarget] ?: 1
+            val sRow = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = sciFiCardBg(0xFF0F172A.toInt(), 0xFF1E293B.toInt())
+                setPadding(12, 8, 12, 8)
+            }
+            val sInf = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            sInf.addView(makeText(ctx, "${Localization.text(lang, spec.nameAr, spec.nameEn)} [Lv $curLvl/6]", 11.8f, Color.WHITE, true))
+            sInf.addView(makeText(ctx, Localization.text(lang, spec.specialtyAr, spec.specialtyEn), 10f, 0xFFCBD5E1.toInt()))
+            sRow.addView(sInf, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val sBtn = makeButton(ctx, if (curLvl >= 6) "MAX G6" else "$engCost CR", 0xFF6D28D9.toInt(), enabled = curLvl < 6 && p.credits >= engCost) {
+                if (engine.engineerOverdriveUpgrade(spec)) onChanged()
+            }
+            sRow.addView(sBtn)
+            box.addView(sRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 4 })
+        }
+
+        // 6. All 9 Major Factions Standings, Ranks, Permits & Exploration Data Delivery (#351-#370)
+        box.addView(makeText(ctx, Localization.text(lang, "⭐ سمعة الفصائل التسعة والتصاريح", "⭐ 9 Major Faction Standings & Permits"), 13f, 0xFF38BDF8.toInt(), true).apply { setPadding(0, 10, 0, 4) })
+        for (fac in MajorFaction.entries) {
+            val rep = p.factionReputation[fac] ?: 0
+            val rank = p.factionMilitaryRank[fac] ?: 0
+            val tier = p.factionTier(fac)
+            val hasPerm = p.grantedPermits.contains(fac)
+            val fRow = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = sciFiCardBg(0xFF0F172A.toInt(), fac.bannerColorInt)
+                setPadding(12, 8, 12, 8)
+            }
+            val fInf = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            val permIcon = if (hasPerm) "🔓" else "🔒"
+            fInf.addView(makeText(ctx, "$permIcon ${Localization.text(lang, fac.nameAr, fac.nameEn)}", 12f, fac.bannerColorInt, true))
+            fInf.addView(
+                makeText(
+                    ctx,
+                    "${Localization.text(lang, tier.nameAr, tier.nameEn)} ($rep) | ${Localization.text(lang, "الرتبة", "Rank")} $rank | -${tier.discountPct}%",
+                    10.2f,
+                    tier.badgeColor
+                )
+            )
+            fRow.addView(fInf, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val dataBtn = makeButton(ctx, Localization.text(lang, "تسليم بيانات", "Sell Data"), 0xFF0284C7.toInt()) {
+                val earned = engine.deliverExplorationDataToFaction(fac)
+                engine.showBanner("+$earned CR (${Localization.text(lang, fac.nameAr, fac.nameEn)})")
+                onChanged()
+            }
+            fRow.addView(dataBtn)
+            box.addView(fRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 4 })
+        }
+    }
+
+    private fun showNpcRoleDialog(ctx: Context, engine: GameEngine, role: NpcRole, onChanged: () -> Unit) {
+        val lang = engine.language
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF050B18.toInt())
+            setPadding(24, 18, 24, 18)
+            layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        root.addView(makeText(ctx, "${role.portraitEmoji} ${Localization.text(lang, role.titleAr, role.titleEn)}", 16f, role.moodColor, true))
+        val introText = if (role == NpcRole.ALIEN_ENVOY) {
+            engine.decodeAlienSpeech(
+                "مرحباً بك أيها القائد البشري نحن نبحث عن حلفاء للعلم والسلام في المجرة",
+                "Greetings human commander we seek worthy allies for cosmic harmony and star wisdom"
+            )
+        } else {
+            Localization.text(
+                lang,
+                "قناة تواصل مشفرة مفتوحة. اختر مسارك الدبلوماسي بحذر:",
+                "Encrypted diplomatic hail open. Choose your response carefully:"
+            )
+        }
+        val msgTv = makeText(ctx, introText, 12f, 0xFFCBD5E1.toInt()).apply { setPadding(0, 8, 0, 12) }
+        root.addView(msgTv)
+
+        lateinit var npcDlg: AlertDialog
+        val options = engine.buildNpcDialogOptions(role)
+        for (opt in options) {
+            val btn = makeButton(ctx, Localization.text(lang, opt.labelAr, opt.labelEn), 0xFF0E7490.toInt()) {
+                val result = engine.applyNpcDialogChoice(role, opt)
+                msgTv.text = result
+                msgTv.setTextColor(0xFF34D399.toInt())
+                engine.showBanner(result, 3.0f)
+                onChanged()
+            }
+            root.addView(btn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8 })
+        }
+        val closeBtn = makeButton(ctx, Localization.close(lang), 0xFF334155.toInt()) { npcDlg.dismiss() }
+        root.addView(closeBtn)
+
+        npcDlg = AlertDialog.Builder(ctx).setView(root).create()
+        npcDlg.show()
+        val dlgW = (ctx.resources.displayMetrics.widthPixels * 0.80f).toInt()
+        npcDlg.window?.setLayout(dlgW, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    fun showFactionsGalNetDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
+        engine.clearHeldInputs()
+        engine.paused = true
+        val lang = engine.language
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF050B18.toInt())
+            setPadding(24, 18, 24, 18)
+            layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        root.addView(makeText(ctx, Localization.tabGalNetDiplomacy(lang), 16f, 0xFFC084FC.toInt(), true))
+        val scroll = ScrollView(ctx).apply {
+            val h = (ctx.resources.displayMetrics.heightPixels * 0.58f).toInt().coerceAtLeast(240)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h)
+        }
+        val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(box)
+        root.addView(scroll)
+
+        lateinit var dlg: AlertDialog
+        fun refresh() {
+            box.removeAllViews()
+            buildGalNetDiplomacyTab(ctx, engine, box) {
+                refresh()
+                onSaved()
+            }
+        }
+        val closeBtn = makeButton(ctx, Localization.close(lang), 0xFF334155.toInt()) { dlg.dismiss() }
+        root.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10 })
+        dlg = AlertDialog.Builder(ctx).setView(root).create()
+        dlg.setOnDismissListener { engine.paused = false; onSaved() }
+        refresh()
+        dlg.show()
+        val dlgW = (ctx.resources.displayMetrics.widthPixels * 0.88f).toInt()
+        dlg.window?.setLayout(dlgW, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
     fun showGalaxyMapDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
         engine.clearHeldInputs()
         engine.paused = true
@@ -983,16 +1357,29 @@ object OverlayDialogs {
                     StarKind.NORMAL -> ""
                 }
                 info.addView(makeText(ctx, "$icon${Localization.text(lang, st.nameAr, st.nameEn)} $starsStr", 12.2f, Color.WHITE, true))
+                val facShort = Localization.text(lang, st.controllingFaction.nameAr, st.controllingFaction.nameEn)
+                val econShort = Localization.text(lang, st.econState.nameAr, st.econState.nameEn)
+                val permitNeed = st.requiresPermit && st.permitFaction != null && !engine.player.grantedPermits.contains(st.permitFaction)
+                val permTag = if (permitNeed) " | 🔒 ${Localization.text(lang, "يتطلب تصريح", "PERMIT")}" else ""
                 info.addView(makeText(ctx, "${String.format("%,.1f ly", distLy)} | ${st.spectralClass} | ${st.tempKelvin}K | ${String.format("%.1f M☉", st.massSolar)}", 10.2f, 0xFF38BDF8.toInt()))
+                info.addView(makeText(ctx, "$facShort · $econShort$permTag", 9.8f, if (permitNeed) 0xFFF87171.toInt() else st.controllingFaction.bannerColorInt))
                 card.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-                val canJump = !isCurrent && (engine.player.fuel >= 18f || engine.player.fsdSupercharge >= 3.5f)
+                val canJump = !isCurrent && !permitNeed && (engine.player.fuel >= 18f || engine.player.fsdSupercharge >= 3.5f)
                 val btn = makeButton(
                     ctx,
-                    if (isCurrent) Localization.currentHere(lang)
-                    else if (engine.player.fsdSupercharge >= 3.5f) "⚡ 400% ${Localization.jumpToSystem(lang)}"
-                    else Localization.jumpToSystem(lang),
-                    bgColor = if (isCurrent) 0xFF334155.toInt() else if (engine.player.fsdSupercharge >= 3.5f) 0xFF0284C7.toInt() else 0xFF7E22CE.toInt(),
+                    when {
+                        isCurrent -> Localization.currentHere(lang)
+                        permitNeed -> "🔒 ${Localization.text(lang, "مغلق بتصريح", "PERMIT REQ")}"
+                        engine.player.fsdSupercharge >= 3.5f -> "⚡ 400% ${Localization.jumpToSystem(lang)}"
+                        else -> Localization.jumpToSystem(lang)
+                    },
+                    bgColor = when {
+                        isCurrent -> 0xFF334155.toInt()
+                        permitNeed -> 0xFF991B1B.toInt()
+                        engine.player.fsdSupercharge >= 3.5f -> 0xFF0284C7.toInt()
+                        else -> 0xFF7E22CE.toInt()
+                    },
                     enabled = canJump
                 ) {
                     if (engine.triggerWarpToSummary(st)) {
@@ -1017,7 +1404,9 @@ object OverlayDialogs {
                 starCoreColor = s.starCoreColor, starEdgeColor = s.starEdgeColor,
                 sunLightColor = s.sunLightColor, nebulaA = s.nebulaA, nebulaB = s.nebulaB,
                 tempKelvin = s.tempKelvin, massSolar = s.massSolar,
-                luminositySolar = s.luminositySolar, ageBillionYears = s.ageBillionYears
+                luminositySolar = s.luminositySolar, ageBillionYears = s.ageBillionYears,
+                controllingFaction = s.controllingFaction, econState = s.econState,
+                lawLevel = s.lawLevel, requiresPermit = s.requiresPermit, permitFaction = s.permitFaction
             )
         }
 
@@ -1178,6 +1567,10 @@ object OverlayDialogs {
             }
 
             addMenuBtn(Localization.resume(lang), 0xFF0284C7.toInt()) { dialog.dismiss() }
+            addMenuBtn(Localization.tabGalNetDiplomacy(lang), 0xFF6D28D9.toInt()) {
+                dialog.dismiss()
+                showFactionsGalNetDialog(ctx, engine, onSaved)
+            }
             addMenuBtn(Localization.tabShipyardEngineering(lang), 0xFF0E7490.toInt()) {
                 dialog.dismiss()
                 showEngineeringDialog(ctx, engine, onSaved)

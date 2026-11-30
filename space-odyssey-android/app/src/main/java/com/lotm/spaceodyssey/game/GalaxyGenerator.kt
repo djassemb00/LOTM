@@ -336,6 +336,25 @@ object ProceduralGalaxy {
             val nebA = Vec3(0.05f + sr.nextFloat() * 0.28f, 0.05f + sr.nextFloat() * 0.22f, 0.18f + sr.nextFloat() * 0.40f)
             val nebB = Vec3(0.10f + sr.nextFloat() * 0.55f, 0.20f + sr.nextFloat() * 0.50f, 0.30f + sr.nextFloat() * 0.60f)
 
+            val sectorFaction = when {
+                rGal < 7_500.0 -> MajorFaction.VOID_CULT
+                rGal > 41_000.0 -> MajorFaction.ROGUE_AI_COLLECTIVE
+                starKind == StarKind.PULSAR || starKind == StarKind.WOLF_RAYET -> MajorFaction.AURELIAN_CONSORTIUM
+                px > 8_000.0 && pz > 8_000.0 -> MajorFaction.FRONTIER_EMPIRE
+                danger >= 4 && sr.nextDouble() < 0.5 -> MajorFaction.CORSAIR_CLANS
+                sr.nextDouble() < 0.24 -> MajorFaction.EXPLORERS_GUILD
+                sr.nextDouble() < 0.36 -> MajorFaction.MINING_SYNDICATE
+                sr.nextDouble() < 0.58 -> MajorFaction.INDEPENDENT_TRADERS
+                else -> MajorFaction.TERRAN_ALLIANCE
+            }
+            val econState = SystemEconState.entries[sr.nextInt(SystemEconState.entries.size)]
+            val lawLevel = when {
+                sectorFaction.isOutlaw || danger >= 5 -> SystemLawLevel.ANARCHY
+                sectorFaction == MajorFaction.FRONTIER_EMPIRE || sectorFaction == MajorFaction.TERRAN_ALLIANCE -> SystemLawLevel.HIGH_SECURITY
+                else -> SystemLawLevel.STANDARD
+            }
+            val needsPermit = (sectorFaction == MajorFaction.FRONTIER_EMPIRE || sectorFaction == MajorFaction.AURELIAN_CONSORTIUM) && danger >= 4 && sr.nextDouble() < 0.22
+
             out.add(
                 StarSummary(
                     seed = starSeed,
@@ -357,7 +376,12 @@ object ProceduralGalaxy {
                     tempKelvin = tempK,
                     massSolar = massSol,
                     luminositySolar = lumSol,
-                    ageBillionYears = ageGyr
+                    ageBillionYears = ageGyr,
+                    controllingFaction = sectorFaction,
+                    econState = econState,
+                    lawLevel = lawLevel,
+                    requiresPermit = needsPermit,
+                    permitFaction = if (needsPermit) sectorFaction else null
                 )
             )
         }
@@ -563,12 +587,21 @@ object ProceduralGalaxy {
         for (r in ResourceType.entries) {
             market[r] = (0.75f + rng.nextFloat() * 0.75f).coerceIn(0.65f, 1.85f)
         }
+        val govType = when {
+            summary.controllingFaction.isOutlaw -> GovernmentType.ANARCHY
+            summary.controllingFaction == MajorFaction.FRONTIER_EMPIRE -> GovernmentType.MILITARY
+            summary.controllingFaction == MajorFaction.INDEPENDENT_TRADERS || summary.controllingFaction == MajorFaction.MINING_SYNDICATE -> GovernmentType.CORPORATE
+            else -> GovernmentType.DEMOCRACY
+        }
         val station = SpaceStation(
             id = "st_${summary.seed}",
             nameAr = "محطة ${summary.nameEn}",
             nameEn = "${summary.nameEn} Outpost",
             pos = stationPos,
-            marketMultipliers = market
+            marketMultipliers = market,
+            faction = summary.controllingFaction,
+            hasBlackMarket = summary.lawLevel == SystemLawLevel.ANARCHY || summary.dangerLevel >= 3,
+            government = govType
         )
 
         val returnSeed = storySystems.firstOrNull()?.seed ?: 1001L
@@ -769,7 +802,7 @@ object ProceduralGalaxy {
             else -> 160f + rng.nextFloat() * 110f
         }
 
-        return StarSystem(
+        val sys = StarSystem(
             index = -1,
             seed = summary.seed,
             id = "sys_${summary.seed}",
@@ -812,8 +845,16 @@ object ProceduralGalaxy {
             novaThreatActive = summary.starKind == StarKind.NOVA_REMNANT || (summary.starKind == StarKind.RED_SUPERGIANT && rng.nextDouble() < 0.35),
             binaryPulsarPartner = summary.starKind == StarKind.PULSAR && companion != null,
             hasZodiacalDust = true,
-            starRadioFreqHz = radioFreq
+            starRadioFreqHz = radioFreq,
+            controllingFaction = summary.controllingFaction,
+            econState = summary.econState,
+            lawLevel = summary.lawLevel,
+            government = govType,
+            requiresPermit = summary.requiresPermit,
+            permitFaction = summary.permitFaction
         )
+        GalaxyGenerator.populateSection8Ecosystem(sys, rng)
+        return sys
     }
 
     private fun roman(n: Int): String = when (n) {
@@ -1646,12 +1687,47 @@ object GalaxyGenerator {
             market[res] = (baseMult * dangerBonus * specialized).coerceIn(0.60f, 1.95f)
         }
 
+        val storyFaction = when (index) {
+            0 -> MajorFaction.TERRAN_ALLIANCE
+            1 -> MajorFaction.INDEPENDENT_TRADERS
+            2 -> MajorFaction.AURELIAN_CONSORTIUM
+            3 -> MajorFaction.CORSAIR_CLANS
+            4 -> MajorFaction.FRONTIER_EMPIRE
+            5 -> MajorFaction.VOID_CULT
+            6 -> MajorFaction.ROGUE_AI_COLLECTIVE
+            else -> MajorFaction.EXPLORERS_GUILD
+        }
+        val storyEcon = when (index) {
+            0 -> SystemEconState.BOOM
+            1 -> SystemEconState.OUTBREAK
+            2 -> SystemEconState.PEACE_TREATY
+            3 -> SystemEconState.PIRATE_ATTACK
+            4 -> SystemEconState.WAR
+            5 -> SystemEconState.LOCKDOWN
+            6 -> SystemEconState.WAR
+            else -> SystemEconState.QUARANTINE
+        }
+        val storyLaw = when {
+            storyFaction.isOutlaw -> SystemLawLevel.ANARCHY
+            index == 0 || index == 4 || index == 7 -> SystemLawLevel.HIGH_SECURITY
+            else -> SystemLawLevel.STANDARD
+        }
+        val storyGov = when {
+            storyFaction.isOutlaw -> GovernmentType.ANARCHY
+            index == 4 || index == 6 -> GovernmentType.MILITARY
+            index == 1 -> GovernmentType.CORPORATE
+            else -> GovernmentType.DEMOCRACY
+        }
+
         val station = SpaceStation(
             id = "st_$id",
             nameAr = stationNameAr,
             nameEn = stationNameEn,
             pos = stationPos,
-            marketMultipliers = market
+            marketMultipliers = market,
+            faction = storyFaction,
+            hasBlackMarket = index >= 1,
+            government = storyGov
         )
 
         val gates = gateSpecs.mapIndexed { idx, g ->
@@ -1732,7 +1808,7 @@ object GalaxyGenerator {
             else -> 240f
         }
 
-        return StarSystem(
+        val sys = StarSystem(
             index = index,
             seed = sysSeed,
             id = id,
@@ -1762,7 +1838,7 @@ object GalaxyGenerator {
             nebulaClouds = nebulaClouds,
             supernovaShell = supernovaShell,
             supernovaRadiusMeters = if (supernovaShell != SupernovaShellType.NONE) 18.0 * AstronomicalUnits.AU_METERS else 0.0,
-            cepheidPeriodSec = cepheidPeriodSec,
+            cepheidPeriodSec = cepheidPeriod,
             cepheidAmplitude = cepheidAmplitude,
             hasDysonStructure = hasDysonStructure || megaType != StarMegastructureType.NONE,
             lagrangePoints = lagranges,
@@ -1775,8 +1851,207 @@ object GalaxyGenerator {
             novaThreatActive = starKind == StarKind.RED_SUPERGIANT || starKind == StarKind.NOVA_REMNANT,
             binaryPulsarPartner = starKind == StarKind.PULSAR,
             hasZodiacalDust = true,
-            starRadioFreqHz = radioHz
+            starRadioFreqHz = radioHz,
+            controllingFaction = storyFaction,
+            econState = storyEcon,
+            lawLevel = storyLaw,
+            government = storyGov,
+            requiresPermit = index == 4,
+            permitFaction = if (index == 4) MajorFaction.FRONTIER_EMPIRE else null,
+            atBorderWarWith = when (index) {
+                1 -> MajorFaction.CORSAIR_CLANS
+                4 -> MajorFaction.TERRAN_ALLIANCE
+                6 -> MajorFaction.AURELIAN_CONSORTIUM
+                else -> null
+            },
+            festivalRaceActive = index == 0 || index == 2
         )
+        populateSection8Ecosystem(sys, rng)
+        return sys
+    }
+
+    fun populateSection8Ecosystem(sys: StarSystem, rng: Random) {
+        val anchor = sys.stations.firstOrNull()?.pos ?: Vec3d(1.0 * AstronomicalUnits.AU_METERS, 0.0, 0.0)
+        // Forbidden goods by jurisdiction (#390)
+        val forbidden = when (sys.lawLevel) {
+            SystemLawLevel.HIGH_SECURITY -> listOf(ResourceType.ALIEN_RELICS, ResourceType.DARK_MATTER)
+            SystemLawLevel.STANDARD -> listOf(ResourceType.ALIEN_RELICS)
+            SystemLawLevel.ANARCHY -> emptyList()
+        }
+        // 1. Living Space Creatures: Void Whales & Deep-Void Leviathans (#372)
+        if (sys.nebulaClouds.isNotEmpty() || sys.index % 2 == 0) {
+            val wPos = anchor + Vec3d(14_500.0, 2_200.0, 18_500.0)
+            sys.spaceCreatures.add(
+                SpaceCreature(
+                    id = "whale_${sys.id}",
+                    nameAr = "حوت الفراغ السديمي (مسالم)",
+                    nameEn = "Nebula Void Whale (Peaceful)",
+                    pos = wPos,
+                    vel = Vec3d(180.0, 0.0, 120.0),
+                    isLeviathan = false,
+                    hp = 600f,
+                    maxHp = 600f,
+                    scaleMeters = 64f
+                )
+            )
+            if (sys.dangerLevel >= 2 || sys.starKind == StarKind.BLACK_HOLE || sys.starKind == StarKind.QUASAR) {
+                sys.spaceCreatures.add(
+                    SpaceCreature(
+                        id = "lev_${sys.id}",
+                        nameAr = "لوياثان الأعماق الفضائي (دفاعي)",
+                        nameEn = "Deep-Void Leviathan (Defensive)",
+                        pos = anchor + Vec3d(-24_000.0, -3_200.0, 26_000.0),
+                        vel = Vec3d(-220.0, 40.0, -180.0),
+                        isLeviathan = true,
+                        hp = 1_400f,
+                        maxHp = 1_400f,
+                        scaleMeters = 96f
+                    )
+                )
+            }
+        }
+
+        // 2. Space Barnacles on Asteroids (#373)
+        for (bi in 0 until 2) {
+            val hostAst = sys.asteroids.getOrNull(bi * 4)
+            val bPos = hostAst?.pos?.plus(Vec3d(0.0, hostAst.radiusMeters + 60.0, 0.0))
+                ?: (anchor + Vec3d(20_000.0 + bi * 2500.0, 500.0, -15_000.0))
+            sys.spaceBarnacles.add(
+                SpaceBarnacle(
+                    id = "barnacle_${sys.id}_$bi",
+                    pos = bPos,
+                    radiusMeters = 120.0,
+                    bioResource = if (bi == 0) ResourceType.ALIEN_RELICS else ResourceType.PLASMA_CRYSTAL
+                )
+            )
+        }
+
+        // 3. Alien Motherships in Deep Sectors / Black Holes / Aurelian & Rogue AI Systems (#361, #353, #380)
+        if (sys.starKind == StarKind.BLACK_HOLE || sys.starKind == StarKind.QUASAR || sys.dangerLevel >= 4 ||
+            sys.controllingFaction == MajorFaction.AURELIAN_CONSORTIUM || sys.controllingFaction == MajorFaction.ROGUE_AI_COLLECTIVE
+        ) {
+            val hostile = sys.controllingFaction == MajorFaction.ROGUE_AI_COLLECTIVE || sys.controllingFaction == MajorFaction.VOID_CULT
+            sys.motherships.add(
+                AlienMothership(
+                    id = "mother_${sys.id}",
+                    nameAr = if (hostile) "السفينة الأم للذكاء المتمرد" else "السفينة الأم البلورية لأوريليا",
+                    nameEn = if (hostile) "Rogue AI Dread-Nexus Mothership" else "Aurelian Crystal Mothership",
+                    pos = anchor + Vec3d(-46_000.0, 6_000.0, -48_000.0),
+                    hp = 1_800f,
+                    maxHp = 1_800f,
+                    shield = 1_100f,
+                    maxShield = 1_100f,
+                    isHostile = hostile
+                )
+            )
+        }
+
+        // 4. Hidden Hollowed Asteroid Pirate Base (#392)
+        val baseAst = sys.asteroids.firstOrNull()
+        val aBasePos = baseAst?.pos?.plus(Vec3d(1_500.0, -350.0, 1_500.0)) ?: (anchor + Vec3d(28_000.0, -800.0, -21_000.0))
+        sys.asteroidBases.add(
+            AsteroidBase(
+                id = "abase_${sys.id}",
+                nameAr = "قاعدة الكويكب السرية (${sys.pirateClanNameAr})",
+                nameEn = "Hollow Asteroid Base (${sys.pirateClanNameEn})",
+                pos = aBasePos,
+                faction = MajorFaction.CORSAIR_CLANS
+            )
+        )
+
+        // 5. Pioneer Shrines, Ancient Battlefields, Story Data Transmitters & Old Guardian Pillars (#371, #379, #387, #396)
+        sys.monuments.add(
+            SpaceMonument(
+                id = "mon_shrine_${sys.id}",
+                kind = SpaceEntityKind.PIONEER_SHRINE,
+                nameAr = "ضريح رواد الفضاء الأوائل",
+                nameEn = "First Pioneers Memorial Shrine",
+                storyAr = "تكريم لرواد البعثة السابحة الأولى التي رسمت خرائط هذا القطاع قبل قرن.",
+                storyEn = "Monument honoring the 2180 Pioneer Expedition that charted this sector.",
+                pos = anchor + Vec3d(9_200.0, 1_400.0, -11_800.0),
+                lexiconWordsGain = 2
+            )
+        )
+        sys.monuments.add(
+            SpaceMonument(
+                id = "mon_tx_${sys.id}",
+                kind = SpaceEntityKind.DATA_TRANSMITTER,
+                nameAr = "مرسل بيانات قصصي فضائي",
+                nameEn = "Deep-Space Story Data Beacon",
+                storyAr = "بث مشفّر يروي تفاصيل صراع الحدود واختفاء القافلة السابعة في سديم X-9.",
+                storyEn = "Encrypted audio log detailing border skirmishes and lost Colony Convoy 7.",
+                pos = anchor + Vec3d(-13_500.0, -1_200.0, 14_200.0),
+                lexiconWordsGain = 4
+            )
+        )
+        if (sys.dangerLevel >= 3 || sys.planets.any { it.type == PlanetType.RUINS }) {
+            sys.monuments.add(
+                SpaceMonument(
+                    id = "mon_battle_${sys.id}",
+                    kind = SpaceEntityKind.ANCIENT_BATTLEFIELD,
+                    nameAr = "حطام معركة حضارتين منقرضتين",
+                    nameEn = "Ancient Twin-Civilization Battlefield",
+                    storyAr = "أشلاء بوارج بلورية وسبائك فائقة من حرب دامت ألف عام.",
+                    storyEn = "Shattered crystalline hulls from a forgotten galactic war.",
+                    pos = anchor + Vec3d(31_000.0, 3_500.0, 29_000.0),
+                    lexiconWordsGain = 6
+                )
+            )
+        }
+        val ruinsPlanet = sys.planets.firstOrNull { it.type == PlanetType.RUINS }
+        val gPos = ruinsPlanet?.let { it.pos + Vec3d(it.radiusMeters + 4_500_000.0, 0.0, 0.0) }
+            ?: (anchor + Vec3d(-18_000.0, 2_800.0, -24_000.0))
+        sys.monuments.add(
+            SpaceMonument(
+                id = "mon_guard_${sys.id}",
+                kind = SpaceEntityKind.GUARDIAN_PILLAR,
+                nameAr = "مسلّة الحارس القديم (قطعة أثرية)",
+                nameEn = "Ancient Guardian Obelisk (Artifact)",
+                storyAr = "مخطوطة ضوئية للحارس القديم — اجمع 5 قطع لفتح الخزينة المجرية!",
+                storyEn = "Guardian Obelisk containing ciphered glyphs — collect 5 artifacts to unlock the Vault!",
+                pos = gPos,
+                lexiconWordsGain = 8
+            )
+        )
+
+        // 6. Envoys: Core Pilgrims, Diplomatic Vessels, Distress Traders & Named NPC Aces (#382, #388, #389, #393)
+        sys.envoyShips.addAll(
+            listOf(
+                NpcEnvoyShip(
+                    id = "env_pil_${sys.id}",
+                    kind = EnvoyKind.PILGRIM,
+                    nameAr = "قافلة حجاج المركز (احتفالية)",
+                    nameEn = "Galactic Core Pilgrim Liner",
+                    pos = anchor + Vec3d(7_800.0, 900.0, 9_500.0),
+                    faction = MajorFaction.EXPLORERS_GUILD
+                ),
+                NpcEnvoyShip(
+                    id = "env_dip_${sys.id}",
+                    kind = EnvoyKind.DIPLOMAT,
+                    nameAr = "سفينة السفير الدبلوماسي",
+                    nameEn = "Imperial Diplomatic Envoy",
+                    pos = anchor + Vec3d(-8_500.0, 400.0, -7_200.0),
+                    faction = sys.controllingFaction
+                ),
+                NpcEnvoyShip(
+                    id = "env_trd_${sys.id}",
+                    kind = EnvoyKind.TRADER_DISTRESS,
+                    nameAr = "ناقلة التاجر (نداء استغاثة!)",
+                    nameEn = "Merchant Hauler (SOS Distress!)",
+                    pos = anchor + Vec3d(16_000.0, -900.0, -14_000.0),
+                    faction = MajorFaction.INDEPENDENT_TRADERS
+                ),
+                NpcEnvoyShip(
+                    id = "env_ace_${sys.id}",
+                    kind = EnvoyKind.NAMED_ACE,
+                    nameAr = "القبطان زين (رحّالة أسطوري)",
+                    nameEn = "Capt. Zain (Galactic Nomad Ace)",
+                    pos = anchor + Vec3d(-14_000.0, 1_800.0, 12_000.0),
+                    faction = MajorFaction.EXPLORERS_GUILD
+                )
+            )
+        )
+        sys.forbiddenResources = forbidden
     }
 
     fun generateLocalAsteroidCluster(

@@ -536,6 +536,246 @@ class MeteorStreak(
     val color: Vec3
 )
 
+// =========================================================================
+// Section 8: Alien Civilizations, Factions, Economy States, Living Space & Diplomacy (351-400)
+// =========================================================================
+
+enum class MajorFaction(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val bannerColorInt: Int,
+    val r: Float,
+    val g: Float,
+    val b: Float,
+    val isAlien: Boolean,
+    val isOutlaw: Boolean,
+    val sponsorHull: ShipHullType? = null
+) {
+    TERRAN_ALLIANCE("terran", "تحالف الأرض المتحد", "Terran Alliance", 0xFF38BDF8.toInt(), 0.22f, 0.74f, 0.97f, false, false, ShipHullType.VANGUARD),
+    INDEPENDENT_TRADERS("traders", "نقابة التجار المستقلين", "Independent Traders Guild", 0xFFFACC15.toInt(), 0.98f, 0.80f, 0.08f, false, false, ShipHullType.CARGO_TUG),
+    FRONTIER_EMPIRE("empire", "إمبراطورية الحدود", "Frontier Empire", 0xFFA855F7.toInt(), 0.66f, 0.33f, 0.97f, false, false, ShipHullType.VALKYRIE),
+    CORSAIR_CLANS("corsair", "عشائر القراصنة الحرة", "Corsair Raider Clans", 0xFFEF4444.toInt(), 0.94f, 0.27f, 0.27f, false, true, ShipHullType.RAIDER),
+    AURELIAN_CONSORTIUM("aurelian", "اتحاد أوريليا البلوري (فضائي)", "Aurelian Crystalline Syndicate", 0xFF2DD4BF.toInt(), 0.18f, 0.83f, 0.75f, true, false, ShipHullType.SAUCER),
+    ROGUE_AI_COLLECTIVE("rogue_ai", "تجمع الذكاء الاصطناعي المتمرد", "Rogue AI Collective", 0xFFF97316.toInt(), 0.98f, 0.45f, 0.09f, true, true, ShipHullType.OMEN),
+    VOID_CULT("void_cult", "طائفة أفق الحدث (Sagittarius A*)", "Event Horizon Void Cult", 0xFFEC4899.toInt(), 0.93f, 0.28f, 0.60f, false, true, null),
+    EXPLORERS_GUILD("explorers", "جمعية المستكشفين والعلم", "Galactic Explorers Society", 0xFF34D399.toInt(), 0.20f, 0.83f, 0.60f, false, false, ShipHullType.RANGER),
+    MINING_SYNDICATE("mining", "نقابة التعدين الفضائية", "Deep-Core Mining Syndicate", 0xFFF59E0B.toInt(), 0.96f, 0.62f, 0.04f, false, false, ShipHullType.CARGO_TUG)
+}
+
+enum class FactionStandingTier(
+    val nameAr: String,
+    val nameEn: String,
+    val discountPct: Int,
+    val badgeColor: Int
+) {
+    HOSTILE("عدائي", "HOSTILE", 0, 0xFFEF4444.toInt()),
+    NEUTRAL("محايد", "NEUTRAL", 0, 0xFF94A3B8.toInt()),
+    FRIENDLY("ودود", "FRIENDLY", 10, 0xFF34D399.toInt()),
+    ALLIED("حليف مقرّب", "ALLIED", 22, 0xFF38BDF8.toInt());
+
+    companion object {
+        fun fromReputation(rep: Int): FactionStandingTier = when {
+            rep >= 60 -> ALLIED
+            rep >= 25 -> FRIENDLY
+            rep <= -25 -> HOSTILE
+            else -> NEUTRAL
+        }
+    }
+}
+
+enum class SystemEconState(
+    val nameAr: String,
+    val nameEn: String,
+    val badgeColor: Int,
+    val priceMult: Float
+) {
+    BOOM("ازدهار اقتصادي", "Boom", 0xFF22C55E.toInt(), 0.92f),
+    FAMINE("مجاعة ونقص غذاء", "Famine", 0xFFF59E0B.toInt(), 1.85f),
+    WAR("حرب حدودية", "Border War", 0xFFEF4444.toInt(), 1.45f),
+    OUTBREAK("وباء طبي عاجل", "Medical Outbreak", 0xFFEC4899.toInt(), 1.60f),
+    LOCKDOWN("إغلاق أمني مشدد", "Security Lockdown", 0xFFA855F7.toInt(), 1.25f),
+    PIRATE_ATTACK("هجوم قراصنة", "Pirate Attack", 0xFFF97316.toInt(), 1.38f),
+    PEACE_TREATY("معاهدة سلام وازدهار", "Peace Treaty", 0xFF38BDF8.toInt(), 0.85f),
+    QUARANTINE("حجر صحي (يتطلب تصريحاً)", "Quarantine (Permit Req.)", 0xFFF43F5E.toInt(), 2.40f)
+}
+
+enum class SystemLawLevel(val nameAr: String, val nameEn: String, val policeSpawnRate: Float) {
+    ANARCHY("فوضوي (بلا شرطة)", "Anarchy (No Law)", 0f),
+    STANDARD("رقابة قياسية", "Standard Jurisdiction", 1.0f),
+    HIGH_SECURITY("محصن برقابة صارمة", "High Security", 1.8f)
+}
+
+enum class GovernmentType(val nameAr: String, val nameEn: String) {
+    DEMOCRACY("ديمقراطية اتحادية", "Federal Democracy"),
+    MILITARY("قيادة عسكرية", "Military Junta"),
+    CORPORATE("اتحاد شركات", "Corporate Syndicate"),
+    ANARCHY("حكم عشائر فوضوي", "Anarchy Clans")
+}
+
+enum class AlienHybridModule(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val descAr: String,
+    val descEn: String,
+    val relicCost: Int,
+    val creditCost: Int
+) {
+    GUARDIAN_SHIELD_MATRIX("g_shield", "مصفوفة درع الحارس الهجينة", "Guardian Hybrid Shield Matrix", "+35% متانة الدرع القصوى ضد الأسلحة", "+35% max shield strength", 1, 2400),
+    CRYSTAL_PLASMA_CONDUIT("c_plasma", "موصل بلازما أوريليا البلوري", "Aurelian Crystal Weapon Conduit", "+28% ضرر جميع الأسلحة وتبريد أسرع", "+28% weapon damage & cooling", 1, 2800),
+    SINGULARITY_FSD_CORE("s_fsd", "نواة FSD بالثقب الدودي الهجين", "Singularity Hybrid FSD Booster", "قفزات بتكلفة وقود -35% و+20% سرعة فائقة", "-35% jump fuel & +20% supercruise", 2, 3200),
+    BIO_HULL_REGEN("b_hull", "هيكل حيوي ذاتي الترميم", "Leviathan Bio-Hull Plating", "ترميم ذاتي بطيء للهيكل أثناء الطيران", "Passive biological hull regeneration", 2, 3000)
+}
+
+enum class EngineerSpecialist(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val specialtyAr: String,
+    val specialtyEn: String,
+    val minRepOrDiscoveries: Int,
+    val upgradeTarget: UpgradeType
+) {
+    FELICITY_KAI("kai", "المهندسة فيليسيتي كاي", "Felicity Kai (FSD Master)", "تعديل فائق لمحركات FSD خارج الحد القياسي", "Grade-6 Overcharged Thrusters & FSD", 3, UpgradeType.ENGINE),
+    TOD_BLASTER("tod", "الخبير تود بلاستر", "Tod 'Blaster' McQuinn", "تعديل مدافع ودروع حربية فائقة الحرارة", "Overcharged Heavy Weaponry", 2, UpgradeType.WEAPON),
+    LEI_CHEUNG("lei", "البروفيسور لي تشيونغ", "Prof. Lei Cheung", "تعزيز مصفوفات الدروع والهيكل الفولاذي", "Reinforced Prismatic Shield Matrix", 2, UpgradeType.SHIELD)
+}
+
+class SpaceCreature(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    var vel: Vec3d,
+    var orientation: Quat = Quat.IDENTITY,
+    val isLeviathan: Boolean,
+    var hp: Float,
+    val maxHp: Float,
+    val scaleMeters: Float,
+    var swimPhase: Float = 0f,
+    var provoked: Boolean = false,
+    var scanned: Boolean = false
+) {
+    val alive: Boolean get() = hp > 0f
+}
+
+class SpaceBarnacle(
+    val id: String,
+    var pos: Vec3d,
+    val radiusMeters: Double = 95.0,
+    val bioResource: ResourceType = ResourceType.ALIEN_RELICS,
+    var harvested: Boolean = false
+)
+
+class AlienMothership(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    var vel: Vec3d = Vec3d.ZERO,
+    var orientation: Quat = Quat.IDENTITY,
+    var hp: Float = 1600f,
+    val maxHp: Float = 1600f,
+    var shield: Float = 950f,
+    val maxShield: Float = 950f,
+    val isHostile: Boolean = false,
+    var scanned: Boolean = false,
+    var pulseTimer: Float = 0f
+) {
+    val alive: Boolean get() = hp > 0f
+}
+
+class AsteroidBase(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    val faction: MajorFaction = MajorFaction.CORSAIR_CLANS,
+    val radiusMeters: Double = 1400.0,
+    var discovered: Boolean = false
+)
+
+enum class SpaceEntityKind {
+    PIONEER_SHRINE,
+    ANCIENT_BATTLEFIELD,
+    DATA_TRANSMITTER,
+    GUARDIAN_PILLAR
+}
+
+class SpaceMonument(
+    val id: String,
+    val kind: SpaceEntityKind,
+    val nameAr: String,
+    val nameEn: String,
+    val storyAr: String,
+    val storyEn: String,
+    var pos: Vec3d,
+    val lexiconWordsGain: Int = 4,
+    var scanned: Boolean = false,
+    var artifactCollected: Boolean = false
+)
+
+enum class EnvoyKind {
+    PILGRIM,
+    DIPLOMAT,
+    TRADER_DISTRESS,
+    NAMED_ACE
+}
+
+class NpcEnvoyShip(
+    val id: String,
+    val kind: EnvoyKind,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    var vel: Vec3d = Vec3d.ZERO,
+    var orientation: Quat = Quat.IDENTITY,
+    val faction: MajorFaction = MajorFaction.INDEPENDENT_TRADERS,
+    var orbitAngle: Float = 0f,
+    var helped: Boolean = false,
+    var alive: Boolean = true
+)
+
+data class GalNetNewsItem(
+    val id: String,
+    val headlineAr: String,
+    val headlineEn: String,
+    val bodyAr: String,
+    val bodyEn: String,
+    val timestampLabel: String
+)
+
+enum class NpcRole(
+    val titleAr: String,
+    val titleEn: String,
+    val portraitEmoji: String,
+    val moodColor: Int
+) {
+    COMMANDER("قائد المحطة", "Station Commander", "👩‍🚀", 0xFF38BDF8.toInt()),
+    SPY_BROKER("العميل المزدوج", "Double-Agent Spy", "🕵️", 0xFFA855F7.toInt()),
+    PIRATE_WARLORD("زعيم القراصنة", "Corsair Warlord", "🏴‍☠️", 0xFFEF4444.toInt()),
+    ALIEN_ENVOY("مبعوث أوريليا الفضائي", "Aurelian Alien Envoy", "👽", 0xFF2DD4BF.toInt()),
+    COLONIZATION_DIRECTOR("مدير البعثة الاستعمارية", "Colonization Director", "🛰️", 0xFF34D399.toInt())
+}
+
+data class NpcDialogChoice(
+    val id: String,
+    val labelAr: String,
+    val labelEn: String,
+    val resultAr: String,
+    val resultEn: String,
+    val creditDelta: Int = 0,
+    val repFaction: MajorFaction? = null,
+    val repDelta: Int = 0,
+    val lexiconGain: Int = 0,
+    val grantMedicalPermit: Boolean = false,
+    val clearBounties: Boolean = false,
+    val colonizationStep: Boolean = false,
+    val triggerSponsor: Boolean = false,
+    val switchGovToDemocracy: Boolean = false
+)
+
 class SpaceStation(
     val id: String,
     val nameAr: String,
@@ -543,7 +783,10 @@ class SpaceStation(
     var pos: Vec3d,
     val radiusMeters: Double = 1_800.0,
     val dockRangeMeters: Double = 6_500.0,
-    val marketMultipliers: MutableMap<ResourceType, Float> = HashMap()
+    val marketMultipliers: MutableMap<ResourceType, Float> = HashMap(),
+    var faction: MajorFaction = MajorFaction.TERRAN_ALLIANCE,
+    val hasBlackMarket: Boolean = false,
+    var government: GovernmentType = GovernmentType.DEMOCRACY
 ) {
     var spinAngle: Float = 0f
 }
@@ -912,7 +1155,12 @@ data class StarSummary(
     val tempKelvin: Int = 5778,
     val massSolar: Double = 1.0,
     val luminositySolar: Double = 1.0,
-    val ageBillionYears: Double = 4.6
+    val ageBillionYears: Double = 4.6,
+    val controllingFaction: MajorFaction = MajorFaction.TERRAN_ALLIANCE,
+    val econState: SystemEconState = SystemEconState.BOOM,
+    val lawLevel: SystemLawLevel = SystemLawLevel.STANDARD,
+    val requiresPermit: Boolean = false,
+    val permitFaction: MajorFaction? = null
 )
 
 class StarSystem(
@@ -962,7 +1210,25 @@ class StarSystem(
     val starRadioFreqHz: Float = 220f,
     var novaBurstTimer: Float = 18f,
     var gammaBurstTimer: Float = 26f,
-    var pulsarBeamAngle: Float = 0f
+    var pulsarBeamAngle: Float = 0f,
+    // Section 8: Factions, Economy, Laws & Intelligent Life
+    var controllingFaction: MajorFaction = MajorFaction.TERRAN_ALLIANCE,
+    var econState: SystemEconState = SystemEconState.BOOM,
+    val lawLevel: SystemLawLevel = SystemLawLevel.STANDARD,
+    var government: GovernmentType = GovernmentType.DEMOCRACY,
+    val pirateClanNameAr: String = "عشيرة الذئب القرمزي",
+    val pirateClanNameEn: String = "Crimson Wolf Clan",
+    val requiresPermit: Boolean = false,
+    val permitFaction: MajorFaction? = null,
+    var forbiddenResources: List<ResourceType> = emptyList(),
+    var atBorderWarWith: MajorFaction? = null,
+    val festivalRaceActive: Boolean = false,
+    val spaceCreatures: MutableList<SpaceCreature> = mutableListOf(),
+    val spaceBarnacles: MutableList<SpaceBarnacle> = mutableListOf(),
+    val motherships: MutableList<AlienMothership> = mutableListOf(),
+    val asteroidBases: MutableList<AsteroidBase> = mutableListOf(),
+    val monuments: MutableList<SpaceMonument> = mutableListOf(),
+    val envoyShips: MutableList<NpcEnvoyShip> = mutableListOf()
 ) {
     val sunPos: Vec3d = Vec3d.ZERO
 
@@ -1153,6 +1419,39 @@ class PlayerState {
     var allySupportCooldown: Float = 0f
     val combatLogEntries: MutableList<String> = mutableListOf()
 
+    // Section 8: Faction Reputation, Ranks, Permits, Alien Lexicon & Hybrid Tech
+    val factionReputation: MutableMap<MajorFaction, Int> = HashMap<MajorFaction, Int>().apply {
+        MajorFaction.entries.forEach { f ->
+            put(f, when (f) {
+                MajorFaction.TERRAN_ALLIANCE, MajorFaction.EXPLORERS_GUILD -> 20
+                MajorFaction.CORSAIR_CLANS, MajorFaction.ROGUE_AI_COLLECTIVE -> -35
+                MajorFaction.VOID_CULT -> -25
+                else -> 0
+            })
+        }
+    }
+    val factionMilitaryRank: MutableMap<MajorFaction, Int> = HashMap<MajorFaction, Int>().apply {
+        MajorFaction.entries.forEach { put(it, 0) }
+    }
+    val grantedPermits: MutableSet<MajorFaction> = hashSetOf(MajorFaction.TERRAN_ALLIANCE)
+    var miningSyndicateMember: Boolean = false
+    var explorersGuildRank: Int = 1
+    var alienLexiconWords: Int = 0
+    var guardianArtifactsCollected: Int = 0
+    val unlockedHybridModules: MutableSet<AlienHybridModule> = HashSet()
+    var engineerOverdriveCount: Int = 0
+    var shipManufacturerSponsor: MajorFaction? = null
+    val activeGalNetNews: MutableList<GalNetNewsItem> = mutableListOf()
+    var aceRelationshipScore: Int = 0
+    var medicalPermit: Boolean = false
+    var colonizationProgress: Int = 0
+    var activeTraderDistressId: String? = null
+    var hyperdictionCooldown: Float = 25f
+    var hyperdictionTimer: Float = 0f
+
+    fun factionTier(faction: MajorFaction): FactionStandingTier =
+        FactionStandingTier.fromReputation(factionReputation[faction] ?: 0)
+
     fun maxFuelCapacity(): Float = maxFuel + extraFuelTanksCount * 40f
 
     fun powerCapacityWatts(): Int {
@@ -1224,7 +1523,8 @@ class PlayerState {
     fun maxHull(): Float = (hullType.baseHull + (upgrades[UpgradeType.HULL]!! - 1) * 45f) * armorComposite.hullMult
     fun maxShield(): Float {
         val base = hullType.baseShield + (upgrades[UpgradeType.SHIELD]!! - 1) * 35f
-        return base * shieldClass.capMult + shieldBoostersCount * 28f
+        val hybridMult = if (unlockedHybridModules.contains(AlienHybridModule.GUARDIAN_SHIELD_MATRIX)) 1.35f else 1.0f
+        return (base * shieldClass.capMult + shieldBoostersCount * 28f) * hybridMult
     }
 
     fun maxSublightSpeed(): Double {
@@ -1236,19 +1536,22 @@ class PlayerState {
         val coldMult = if (coldBatteryPenalty) 0.86 else 1.0
         val powerMult = if (powerOverloadPenalty()) 0.70 else 1.0
         val emergMult = if (emergencyBatteryActive && fuel <= 0.1f) 0.35 else 1.0
-        return (hullType.baseMaxSpeed + (upgrades[UpgradeType.ENGINE]!! - 1) * 320.0) * focusMult * massAccelFactor() * coldMult * powerMult * emergMult
+        val engOverMult = 1.0 + engineerOverdriveCount * 0.08
+        return (hullType.baseMaxSpeed + (upgrades[UpgradeType.ENGINE]!! - 1) * 320.0) * focusMult * massAccelFactor() * coldMult * powerMult * emergMult * engOverMult
     }
 
     fun maxSupercruiseC(): Double {
         val focusMult = if (powerFocus == PowerFocus.ENG) 1.25 else 1.0
-        return (60.0 + (upgrades[UpgradeType.ENGINE]!! - 1) * 55.0 + fsdEngLevel * 25.0) * focusMult
+        val hybridMult = if (unlockedHybridModules.contains(AlienHybridModule.SINGULARITY_FSD_CORE)) 1.20 else 1.0
+        return (60.0 + (upgrades[UpgradeType.ENGINE]!! - 1) * 55.0 + fsdEngLevel * 25.0) * focusMult * hybridMult
     }
 
     fun maxCargo(): Int = hullType.baseCargo + (upgrades[UpgradeType.CARGO]!! - 1) * 14
     fun laserDamage(): Float {
         val focusMult = if (powerFocus == PowerFocus.WEP) 1.25f else 1.0f
         val ocMult = if (reactorOverclock) 1.35f else 1.0f
-        return (16f + (upgrades[UpgradeType.WEAPON]!! - 1) * 7f) * focusMult * weaponMountMode.dmgMult * ocMult
+        val hybridMult = if (unlockedHybridModules.contains(AlienHybridModule.CRYSTAL_PLASMA_CONDUIT)) 1.28f else 1.0f
+        return (16f + (upgrades[UpgradeType.WEAPON]!! - 1) * 7f) * focusMult * weaponMountMode.dmgMult * ocMult * hybridMult
     }
     fun fireRate(): Float = if (powerFocus == PowerFocus.WEP) hullType.baseFireRate * 0.72f else hullType.baseFireRate
     fun miningPower(): Float = 26f + (upgrades[UpgradeType.SCANNER]!! - 1) * 12f
@@ -1422,5 +1725,16 @@ data class HudSnapshot(
     val wakeAnomalyNear: Boolean = false,
     val noFireZoneActive: Boolean = false,
     val stationUnderSiege: Boolean = false,
-    val fleetBattleActive: Boolean = false
+    val fleetBattleActive: Boolean = false,
+    // Section 8 HUD Snapshot Fields
+    val controllingFaction: MajorFaction = MajorFaction.TERRAN_ALLIANCE,
+    val systemEconState: SystemEconState = SystemEconState.BOOM,
+    val systemLawLevel: SystemLawLevel = SystemLawLevel.STANDARD,
+    val alienLexiconWords: Int = 0,
+    val guardianArtifacts: Int = 0,
+    val hyperdictionActive: Boolean = false,
+    val nearEntityInteractLabel: String? = null,
+    val nearAsteroidBaseName: String? = null,
+    val activeDistressTrader: Boolean = false,
+    val festivalRaceAvailable: Boolean = false
 )

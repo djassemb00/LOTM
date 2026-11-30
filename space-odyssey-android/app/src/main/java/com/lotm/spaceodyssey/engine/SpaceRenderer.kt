@@ -7,10 +7,12 @@ import com.lotm.spaceodyssey.game.ActiveComet
 import com.lotm.spaceodyssey.game.CameraMode
 import com.lotm.spaceodyssey.game.CompanionStar
 import com.lotm.spaceodyssey.game.EnemyFaction
+import com.lotm.spaceodyssey.game.EnvoyKind
 import com.lotm.spaceodyssey.game.FireGroup
 import com.lotm.spaceodyssey.game.FlightDomain
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.LocalNebulaCloud
+import com.lotm.spaceodyssey.game.MajorFaction
 import com.lotm.spaceodyssey.game.Moon
 import com.lotm.spaceodyssey.game.NaturalWormhole
 import com.lotm.spaceodyssey.game.NebulaCloudKind
@@ -20,6 +22,7 @@ import com.lotm.spaceodyssey.game.PlanetType
 import com.lotm.spaceodyssey.game.PlanetaryTerrain
 import com.lotm.spaceodyssey.game.ResourceType
 import com.lotm.spaceodyssey.game.ShipHullType
+import com.lotm.spaceodyssey.game.SpaceEntityKind
 import com.lotm.spaceodyssey.game.StarKind
 import com.lotm.spaceodyssey.game.StarMegastructureType
 import com.lotm.spaceodyssey.game.SupernovaShellType
@@ -1175,8 +1178,9 @@ class SpaceRenderer(
                     modelMat
                 )
                 s.setMat4("uModel", modelMat)
-                s.setVec3("uTintColor", 1f, 1f, 1f)
-                s.setFloat("uEmissive", 0.18f)
+                // Section 8 (#386): Station color & faction architectural distinction
+                s.setVec3("uTintColor", 0.72f + st.faction.r * 0.42f, 0.72f + st.faction.g * 0.42f, 0.72f + st.faction.b * 0.42f)
+                s.setFloat("uEmissive", 0.22f)
                 val stIdx = if (sys.index == 0 && stOrder == 0) 0 else abs(st.id.hashCode() + sys.seed.toInt()) % 7
                 drawLitObject(s, stationModels[stIdx], stationMesh, 0.60f)
             }
@@ -1307,9 +1311,14 @@ class SpaceRenderer(
                         s.setVec3("uTintColor", 0.45f, 0.96f, 1.25f)
                         valkyrieModel ?: wingmanModel ?: pirateScoutModel
                     }
-                    e.faction == EnemyFaction.SENTINEL -> {
-                        s.setVec3("uTintColor", 0.85f, 0.45f, 1.35f)
-                        saucerModel ?: pirateRaiderModel
+                    e.faction == EnemyFaction.SENTINEL || sys.controllingFaction.isAlien -> {
+                        if (sys.controllingFaction == MajorFaction.AURELIAN_CONSORTIUM) {
+                            s.setVec3("uTintColor", 0.28f, 1.30f, 1.18f)
+                            saucerModel ?: pirateRaiderModel
+                        } else {
+                            s.setVec3("uTintColor", 0.95f, 0.40f, 1.35f)
+                            omenModel ?: saucerModel ?: pirateRaiderModel
+                        }
                     }
                     e.isBoss -> {
                         s.setVec3("uTintColor", if (e.isCapitalShip) 1.32f else 1.24f, 0.68f, 0.52f)
@@ -1380,6 +1389,106 @@ class SpaceRenderer(
                     s.setFloat("uEmissive", 0.24f)
                     drawLitObject(s, wingmanModel, wingmanMesh, 0.62f)
                 }
+            }
+
+            // Section 8 (#372): Living Space Creatures (Void Whales & Bio-Leviathans)
+            for (c in sys.spaceCreatures) {
+                if (!c.alive || c.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val cRel = (c.pos - smoothCamPos).toVec3()
+                val bioGlow = 0.65f + 0.35f * sin(c.swimPhase * 2f)
+                val segCol = if (c.isLeviathan) Vec3(1.15f, 0.35f, 0.85f) else Vec3(0.25f, 0.95f, 1.15f)
+                val fwd = c.orientation.forward()
+                val right = c.orientation.right()
+                s.setFloat("uFlash", if (c.provoked) 0.45f else 0f)
+                s.setFloat("uEmissive", 0.55f)
+                // Articulated undulating spine + sweeping wing-fins
+                for (seg in 0..4) {
+                    val wave = sin(c.swimPhase - seg * 0.85f) * (c.scaleMeters * 0.45f)
+                    val segPos = cRel - fwd * (seg * c.scaleMeters * 1.4f) + right * wave
+                    val sRad = c.scaleMeters * (1.15f - seg * 0.18f)
+                    Mat4.composeTRS(segPos, c.orientation, Vec3(sRad * 1.35f, sRad * 0.72f, sRad * 1.5f), modelMat)
+                    s.setMat4("uModel", modelMat)
+                    s.setVec3("uTintColor", segCol * bioGlow)
+                    drawLitObject(s, null, octaMesh, 0.6f)
+                }
+                for (side in listOf(-1f, 1f)) {
+                    val flap = sin(c.swimPhase * 1.5f) * 0.35f * side
+                    val finOrient = c.orientation * Quat.fromAxisAngle(Vec3.FORWARD, flap)
+                    val finPos = cRel + right * (side * c.scaleMeters * 2.1f) - fwd * (c.scaleMeters * 0.5f)
+                    Mat4.composeTRS(finPos, finOrient, Vec3(c.scaleMeters * 2.2f, c.scaleMeters * 0.16f, c.scaleMeters * 1.1f), modelMat)
+                    s.setMat4("uModel", modelMat)
+                    s.setVec3("uTintColor", segCol * (bioGlow * 0.9f))
+                    drawLitObject(s, null, unitBoxMesh, 0.5f)
+                }
+            }
+
+            // Section 8 (#361, #353): Alien Crystalline Motherships
+            for (ms in sys.motherships) {
+                if (!ms.alive || ms.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val mRel = (ms.pos - smoothCamPos).toVec3()
+                s.setFloat("uFlash", 0f)
+                s.setFloat("uEmissive", 0.48f)
+                s.setVec3("uTintColor", if (ms.isHostile) 1.35f else 0.30f, if (ms.isHostile) 0.32f else 1.25f, 1.15f)
+                Mat4.composeTRS(mRel, ms.orientation, Vec3(145f, 55f, 145f), modelMat)
+                s.setMat4("uModel", modelMat)
+                drawLitObject(s, saucerModel ?: pirateBossModel, octaMesh, 0.85f)
+                // Rotating crystalline spires around core
+                Mat4.composeTRS(mRel, ms.orientation * Quat.fromAxisAngle(Vec3(0.4f, 1f, 0.3f), engine.totalTime * 1.2f), Vec3(85f, 195f, 85f), modelMat)
+                s.setMat4("uModel", modelMat)
+                drawLitObject(s, null, octaMesh, 0.9f)
+            }
+
+            // Section 8 (#392): Hidden Hollowed Asteroid Pirate Bases
+            for (ab in sys.asteroidBases) {
+                if (ab.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val abRel = (ab.pos - smoothCamPos).toVec3()
+                s.setFloat("uFlash", 0f)
+                s.setFloat("uEmissive", 0.25f)
+                s.setVec3("uTintColor", 1.15f, 0.65f, 0.35f)
+                Mat4.composeTRS(abRel, Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 0.15f), Vec3(460f, 380f, 460f), modelMat)
+                s.setMat4("uModel", modelMat)
+                drawLitObject(s, asteroidModels[0], asteroidMesh, 0.45f)
+            }
+
+            // Section 8 (#373, #371, #379, #387, #396): Space Barnacles & Monuments / Guardian Pillars
+            for (barn in sys.spaceBarnacles) {
+                if (barn.harvested || barn.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                Mat4.composeTRS((barn.pos - smoothCamPos).toVec3(), Quat.IDENTITY, Vec3(42f, 65f, 42f), modelMat)
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", 0.25f, 1.35f, 0.85f)
+                s.setFloat("uEmissive", 0.72f)
+                drawLitObject(s, null, octaMesh, 0.65f)
+            }
+            for (mon in sys.monuments) {
+                if (mon.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val mCol = when (mon.kind) {
+                    SpaceEntityKind.GUARDIAN_PILLAR -> Vec3(0.35f, 1.30f, 1.25f)
+                    SpaceEntityKind.ANCIENT_BATTLEFIELD -> Vec3(1.15f, 0.65f, 0.25f)
+                    SpaceEntityKind.DATA_TRANSMITTER -> Vec3(0.85f, 0.45f, 1.35f)
+                    SpaceEntityKind.PIONEER_SHRINE -> Vec3(1.25f, 1.05f, 0.45f)
+                }
+                Mat4.composeTRS((mon.pos - smoothCamPos).toVec3(), Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 0.6f), Vec3(48f, 180f, 48f), modelMat)
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", mCol)
+                s.setFloat("uEmissive", 0.85f)
+                drawLitObject(s, null, octaMesh, 0.8f)
+            }
+
+            // Section 8 (#382, #388, #389, #393): Core Pilgrims, Diplomats, Distress Traders & Named Aces
+            for (env in sys.envoyShips) {
+                if (!env.alive || env.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val eCol = when (env.kind) {
+                    EnvoyKind.PILGRIM -> Vec3(1.25f, 0.92f, 0.25f)
+                    EnvoyKind.DIPLOMAT -> Vec3(0.55f, 0.85f, 1.35f)
+                    EnvoyKind.TRADER_DISTRESS -> Vec3(1.20f, 0.45f, 0.25f)
+                    EnvoyKind.NAMED_ACE -> Vec3(0.35f, 1.25f, 0.75f)
+                }
+                Mat4.composeTRS((env.pos - smoothCamPos).toVec3(), env.orientation, Vec3(14f, 14f, 14f), modelMat)
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", eCol)
+                s.setFloat("uEmissive", 0.42f)
+                val eModel = if (env.kind == EnvoyKind.TRADER_DISTRESS) cargoTugModel ?: vanguardModel else valkyrieModel ?: vanguardModel
+                drawLitObject(s, eModel, vanguardMesh, 0.68f)
             }
 
             // Homing 3D Torpedo Missiles (Kenney Rocket-A for agile fighters, Heavy Rocket-B for heavy ships & enemies)

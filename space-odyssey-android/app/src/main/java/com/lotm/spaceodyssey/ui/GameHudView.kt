@@ -148,7 +148,7 @@ class GameHudView(
     private var lastSnapshot: HudSnapshot? = null
 
     private enum class ContextMode {
-        NONE, DOCK, WARP, WORMHOLE, ORBITAL, SIGNAL, LAND_PLANET, SURFACE_POI, WELD_SHIP, STARPORT, RANSOM
+        NONE, DOCK, WARP, WORMHOLE, ORBITAL, SIGNAL, LAND_PLANET, SURFACE_POI, WELD_SHIP, STARPORT, RANSOM, SECTION8, FESTIVAL_RACE
     }
 
     private val frameInvalidateRunnable = object : Runnable {
@@ -617,7 +617,7 @@ class GameHudView(
         val boxRight = w - 12f * d
         val boxLeft = boxRight - 252f * d
         val boxTop = 49f * d
-        val boxBottom = 186f * d
+        val boxBottom = 200f * d
         val box = RectF(boxLeft, boxTop, boxRight, boxBottom)
         canvas.drawRoundRect(box, 10f * d, 10f * d, bgPanelPaint)
         canvas.drawRoundRect(box, 10f * d, 10f * d, borderPaint)
@@ -739,6 +739,22 @@ class GameHudView(
                 boxTop + 135f * d,
                 subTextPaint
             )
+
+            val fTag = Localization.text(snap.language, snap.controllingFaction.nameAr, snap.controllingFaction.nameEn).take(16)
+            val eTag = Localization.text(snap.language, snap.systemEconState.nameAr, snap.systemEconState.nameEn).take(14)
+            val sec8Status = buildString {
+                append("$fTag · $eTag")
+                if (snap.alienLexiconWords > 0) append(" | 📖${snap.alienLexiconWords}")
+                if (snap.guardianArtifacts > 0) append(" | ⛩${snap.guardianArtifacts}/5")
+                if (snap.hyperdictionActive) append(" | 👽HYPERDICT!")
+            }
+            subTextPaint.color = if (snap.hyperdictionActive) Color.rgb(248, 113, 113) else snap.controllingFaction.bannerColorInt
+            canvas.drawText(
+                sec8Status,
+                boxLeft + 10f * d,
+                boxTop + 148f * d,
+                subTextPaint
+            )
         }
     }
 
@@ -797,7 +813,9 @@ class GameHudView(
 
     private fun drawStatusBanner(canvas: Canvas, snap: HudSnapshot) {
         val d = density
-        val msg = snap.statusBanner ?: return
+        val msg = snap.statusBanner ?: if (snap.hyperdictionActive) {
+            Localization.text(snap.language, "⚠ اعتراض قفز فضائي مجهول! قف في وضع الاستعداد", "⚠ ALIEN HYPERDICTION IN PROGRESS!")
+        } else return
 
         textPaint.textSize = 12.2f * d
         val tw = textPaint.measureText(msg) + 34f * d
@@ -839,8 +857,18 @@ class GameHudView(
             }
             snap.nearStationName != null -> {
                 contextMode = ContextMode.DOCK
-                label = "${Localization.btnDock(snap.language)}: ${snap.nearStationName}"
-                color = Color.rgb(34, 197, 94)
+                if (engine.canDockAtCurrentStation()) {
+                    label = "${Localization.btnDock(snap.language)}: ${snap.nearStationName}"
+                    color = Color.rgb(34, 197, 94)
+                } else {
+                    label = Localization.btnQuarantineLocked(snap.language)
+                    color = Color.rgb(239, 68, 68)
+                }
+            }
+            snap.nearEntityInteractLabel != null -> {
+                contextMode = ContextMode.SECTION8
+                label = snap.nearEntityInteractLabel
+                color = Color.rgb(45, 212, 191)
             }
             snap.nearWarpGateName != null -> {
                 contextMode = ContextMode.WARP
@@ -866,6 +894,11 @@ class GameHudView(
                 contextMode = ContextMode.LAND_PLANET
                 label = "${Localization.btnLandPlanet(snap.language)}: ${snap.nearOrbitalPlanetName}"
                 color = Color.rgb(52, 211, 153)
+            }
+            snap.festivalRaceAvailable -> {
+                contextMode = ContextMode.FESTIVAL_RACE
+                label = Localization.btnFestivalRace(snap.language)
+                color = Color.rgb(250, 204, 21)
             }
             else -> {
                 contextMode = ContextMode.NONE
@@ -1080,6 +1113,8 @@ class GameHudView(
                     ContextMode.WELD_SHIP -> engine.weldShipHullOnSurface()
                     ContextMode.STARPORT -> callbacks.onDockClicked()
                     ContextMode.RANSOM -> { engine.acceptPirateSurrender() }
+                    ContextMode.SECTION8 -> { engine.interactWithNearestSection8Entity() }
+                    ContextMode.FESTIVAL_RACE -> { engine.startFestivalRace() }
                     ContextMode.NONE -> Unit
                 }
                 return
