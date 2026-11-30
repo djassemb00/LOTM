@@ -738,21 +738,21 @@ class GalaxyAndGameTest {
         while (engine.player.equippedOrdnance != OrdnanceType.SWARM_MISSILE) {
             engine.cycleOrdnanceType()
         }
-        repeat(4) { engine.update(0.5f) }
+        repeat(40) { engine.update(0.05f) }
         engine.fireMissile()
         assertEquals("Swarm Cluster should launch 6 micro-missiles", 6, engine.projectiles.count { it.isSwarmParent && it.isPlayer })
 
         while (engine.player.equippedOrdnance != OrdnanceType.SPACE_MINE) {
             engine.cycleOrdnanceType()
         }
-        repeat(4) { engine.update(0.5f) }
+        repeat(40) { engine.update(0.05f) }
         engine.fireMissile()
         assertTrue("Space mine should be deployed in world", engine.deployedHazards.any { !it.isGravityBomb })
 
         while (engine.player.equippedOrdnance != OrdnanceType.GRAVITY_BOMB) {
             engine.cycleOrdnanceType()
         }
-        repeat(4) { engine.update(0.5f) }
+        repeat(40) { engine.update(0.05f) }
         engine.fireMissile()
         assertTrue("Gravity bomb should be deployed in world", engine.deployedHazards.any { it.isGravityBomb })
 
