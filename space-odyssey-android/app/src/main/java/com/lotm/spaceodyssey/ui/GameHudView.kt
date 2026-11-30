@@ -452,6 +452,14 @@ class GameHudView(
             canvas.drawRoundRect(btnProbe, 7f * d, 7f * d, strokePaint)
             textPaint.color = if (probeReady) Color.WHITE else Color.rgb(148, 163, 184)
             canvas.drawText(Localization.btnProbe(snap.language), btnProbe.centerX(), btnProbe.centerY() + 3.5f * d, textPaint)
+
+            // Thermal Infrared Scanner Pill (#184)
+            fillPaint.color = if (snap.thermalScannerActive) Color.argb(210, 185, 28, 28) else Color.argb(170, 15, 23, 42)
+            canvas.drawRoundRect(btnSurfBeacon, 7f * d, 7f * d, fillPaint)
+            strokePaint.color = if (snap.thermalScannerActive) Color.rgb(250, 204, 21) else Color.rgb(148, 163, 184)
+            canvas.drawRoundRect(btnSurfBeacon, 7f * d, 7f * d, strokePaint)
+            textPaint.color = if (snap.thermalScannerActive) Color.rgb(254, 240, 138) else Color.WHITE
+            canvas.drawText(Localization.btnThermalIr(snap.language, snap.thermalScannerActive), btnSurfBeacon.centerX(), btnSurfBeacon.centerY() + 3.5f * d, textPaint)
         } else if (snap.flightDomain == FlightDomain.ATMOSPHERIC_FLIGHT) {
             // Landing Gear + Escape Orbit buttons (#101, #108)
             fillPaint.color = if (snap.landingGearDown) Color.argb(210, 21, 128, 61) else Color.argb(180, 15, 23, 42)
@@ -863,9 +871,14 @@ class GameHudView(
                 }
                 return
             }
-            btnSurfBeacon.contains(x, y) && (lastSnapshot?.flightDomain != FlightDomain.SPACE && lastSnapshot?.flightDomain != FlightDomain.ATMOSPHERIC_FLIGHT) -> {
-                engine.placeSurfaceBeacon()
-                return
+            btnSurfBeacon.contains(x, y) -> {
+                if (lastSnapshot?.flightDomain == FlightDomain.SPACE || lastSnapshot?.flightDomain == null) {
+                    engine.toggleThermalScanner()
+                    return
+                } else if (lastSnapshot?.flightDomain != FlightDomain.ATMOSPHERIC_FLIGHT) {
+                    engine.placeSurfaceBeacon()
+                    return
+                }
             }
             btnSurfExtra.contains(x, y) && (lastSnapshot?.flightDomain != FlightDomain.SPACE && lastSnapshot?.flightDomain != FlightDomain.ATMOSPHERIC_FLIGHT) -> {
                 if (lastSnapshot?.canRecallShip == true) {

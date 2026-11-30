@@ -647,6 +647,26 @@ class SpaceRenderer(
                 val vPos = dir * scaledD
                 val vRad = (p.radiusMeters * scaleFactor).toFloat().coerceAtLeast(10f)
                 val sunDirFromPlanet = (sys.sunPos - p.pos).normalized().toVec3()
+                val tiltRad = Math.toRadians(p.axialTiltDeg.toDouble()).toFloat()
+                val planetTiltQ = Quat.fromAxisAngle(Vec3.FORWARD, tiltRad)
+                val planetRotQ = planetTiltQ * Quat.fromAxisAngle(Vec3.UP, p.axialSpin)
+
+                // Compute Solar Eclipse Moon Shadow alignment (#190)
+                var eclipseStrength = 0f
+                var eclipseLocalDir = Vec3(0f, 1f, 0f)
+                for (m in p.moons) {
+                    val mToPlanet = (m.pos - p.pos)
+                    val mDist = mToPlanet.length()
+                    if (mDist > 100.0) {
+                        val mDir = (mToPlanet / mDist).toVec3()
+                        val align = mDir.dot(sunDirFromPlanet)
+                        if (align > 0.90f) {
+                            eclipseStrength = ((align - 0.90f) / 0.10f).coerceIn(0f, 1f)
+                            eclipseLocalDir = planetRotQ.conjugate().rotate(mDir)
+                            break
+                        }
+                    }
+                }
 
                 planetShader?.let { s ->
                     s.use()
@@ -655,7 +675,7 @@ class SpaceRenderer(
                     s.setVec3("uSunColor", sys.sunLightColor)
                     Mat4.composeTRS(
                         vPos,
-                        Quat.fromAxisAngle(Vec3.UP, p.axialSpin),
+                        planetRotQ,
                         Vec3(vRad, vRad, vRad),
                         modelMat
                     )
@@ -669,6 +689,15 @@ class SpaceRenderer(
                     s.setInt("uTidallyLocked", if (p.isTidallyLocked) 1 else 0)
                     val hasAurora = p.type == PlanetType.TERRAN || p.type == PlanetType.GAS_GIANT || p.type == PlanetType.OCEAN
                     s.setInt("uPolarAurora", if (hasAurora) 1 else 0)
+                    s.setInt("uSpecialClass", p.specialClass.shaderId)
+                    s.setInt("uOceanChem", p.oceanChemistry.shaderId)
+                    s.setInt("uMineralCrust", p.mineralCrust.shaderId)
+                    s.setFloat("uAxialTiltRad", tiltRad)
+                    s.setInt("uHasRingsShadow", if (p.hasRings && !p.verticalRings) 1 else 0)
+                    s.setInt("uCraterArc", if (p.hasCraterArc) 1 else 0)
+                    s.setInt("uThermalIR", if (engine.player.thermalScannerActive) 1 else 0)
+                    s.setFloat("uEclipseStrength", eclipseStrength)
+                    s.setVec3("uEclipseDir", eclipseLocalDir)
                     sphereMesh?.draw()
                 }
 
@@ -676,20 +705,24 @@ class SpaceRenderer(
                     fx.use()
                     fx.setMat4("uViewProj", viewProjFarMat)
                     fx.setFloat("uTime", engine.totalTime)
+                    fx.setVec3("uRingSunDir", Vec3.ZERO)
                     GLES30.glDepthMask(false)
                     GLES30.glEnable(GLES30.GL_BLEND)
                     GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
                     GLES30.glDisable(GLES30.GL_CULL_FACE)
 
                     if (p.hasRings) {
-                        val ringQ = Quat.fromAxisAngle(Vec3(0.25f, 0f, 1f), 0.34f)
+                        val ringTilt = if (p.verticalRings) 1.57f else tiltRad
+                        val ringQ = Quat.fromAxisAngle(Vec3(0.25f, 0f, 1f).normalized(), ringTilt)
                         val ringScale = vRad * 2.25f
                         Mat4.composeTRS(vPos, ringQ, Vec3(ringScale, 1f, ringScale), modelMat)
                         fx.setMat4("uModel", modelMat)
                         fx.setInt("uFxMode", 2)
                         fx.setInt("uRingGap", if (p.hasRingGap) 1 else 0)
-                        fx.setVec4("uFxColor", p.ringColor.x, p.ringColor.y, p.ringColor.z, 0.74f)
+                        fx.setVec3("uRingSunDir", ringQ.conjugate().rotate(sunDirFromPlanet))
+                        fx.setVec4("uFxColor", p.ringColor.x, p.ringColor.y, p.ringColor.z, 0.78f)
                         ringMesh?.draw()
+                        fx.setVec3("uRingSunDir", Vec3.ZERO)
                     }
                     if (p.hasRadiationBelt) {
                         val beltQ = Quat.fromAxisAngle(Vec3(0.18f, 0f, 1f), -0.22f)
@@ -700,6 +733,20 @@ class SpaceRenderer(
                         fx.setInt("uRingGap", 0)
                         fx.setVec4("uFxColor", 0.52f, 0.35f, 1.0f, 0.34f)
                         ringMesh?.draw()
+                    }
+                    // Orbital Volcanic Plumes extending into low orbit (#192)
+                    if (p.type == PlanetType.VOLCANIC || p.type == PlanetType.SHATTERED) {
+                        val plumeDir = planetRotQ.rotate(Vec3(0.45f, 0.78f, 0.42f).normalized())
+                        Mat4.composeTRS(
+                            vPos + plumeDir * (vRad * 1.12f),
+                            Quat.IDENTITY,
+                            Vec3(vRad * 0.25f, vRad * 0.45f, vRad * 0.25f),
+                            modelMat
+                        )
+                        fx.setMat4("uModel", modelMat)
+                        fx.setInt("uFxMode", 1)
+                        fx.setVec4("uFxColor", 0.95f, 0.48f, 0.20f, 0.56f)
+                        sphereMesh?.draw()
                     }
                     val haloScale = vRad * 1.045f
                     Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(haloScale, haloScale, haloScale), modelMat)
@@ -735,6 +782,15 @@ class SpaceRenderer(
                     s.setVec3("uSunDir", sunDirFromMoon)
                     s.setInt("uTidallyLocked", 0)
                     s.setInt("uPolarAurora", 0)
+                    s.setInt("uSpecialClass", if (m.hasCryoGeysers) 3 else 0)
+                    s.setInt("uOceanChem", if (m.hasCryoGeysers) 1 else 4)
+                    s.setInt("uMineralCrust", 0)
+                    s.setFloat("uAxialTiltRad", 0.08f)
+                    s.setInt("uHasRingsShadow", 0)
+                    s.setInt("uCraterArc", if (m.isShepherdMoon) 1 else 0)
+                    s.setInt("uThermalIR", if (engine.player.thermalScannerActive) 1 else 0)
+                    s.setFloat("uEclipseStrength", 0f)
+                    s.setVec3("uEclipseDir", Vec3.UP)
                     sphereMesh?.draw()
                 }
 
@@ -1587,6 +1643,15 @@ class SpaceRenderer(
                 ps.setFloat("uTime", engine.totalTime)
                 ps.setInt("uTidallyLocked", 0)
                 ps.setInt("uPolarAurora", 1)
+                ps.setInt("uSpecialClass", 0)
+                ps.setInt("uOceanChem", 1)
+                ps.setInt("uMineralCrust", 0)
+                ps.setFloat("uAxialTiltRad", 0.45f)
+                ps.setInt("uHasRingsShadow", if (surface.parentHasRings) 1 else 0)
+                ps.setInt("uCraterArc", 0)
+                ps.setInt("uThermalIR", if (engine.player.thermalScannerActive) 1 else 0)
+                ps.setFloat("uEclipseStrength", 0f)
+                ps.setVec3("uEclipseDir", Vec3.UP)
                 sphereMesh?.draw()
             }
             if (surface.parentHasRings) {
@@ -1598,10 +1663,13 @@ class SpaceRenderer(
                     fx.setFloat("uTime", engine.totalTime)
                     fx.setInt("uFxMode", 2)
                     fx.setInt("uRingGap", 1)
-                    Mat4.composeTRS(Vec3(-6500f, 5200f, -9500f), Quat.fromAxisAngle(Vec3(0.4f, 0f, 0.8f).normalized(), 0.55f), Vec3(4800f, 1f, 4800f), modelMat)
+                    val pRingQ = Quat.fromAxisAngle(Vec3(0.4f, 0f, 0.8f).normalized(), 0.55f)
+                    fx.setVec3("uRingSunDir", pRingQ.conjugate().rotate(sunDirSurf))
+                    Mat4.composeTRS(Vec3(-6500f, 5200f, -9500f), pRingQ, Vec3(4800f, 1f, 4800f), modelMat)
                     fx.setMat4("uModel", modelMat)
                     fx.setVec4("uFxColor", 0.88f, 0.82f, 0.70f, 0.55f)
                     ringMesh?.draw()
+                    fx.setVec3("uRingSunDir", Vec3.ZERO)
                     GLES30.glDisable(GLES30.GL_BLEND)
                 }
             }
@@ -1782,6 +1850,7 @@ class SpaceRenderer(
             fx.setMat4("uViewProj", viewProjNearMat)
             fx.setFloat("uTime", engine.totalTime)
             fx.setInt("uRingGap", 0)
+            fx.setVec3("uRingSunDir", Vec3.ZERO)
             fx.setInt("uFxMode", 2)
 
             for (poi in surface.pois) {

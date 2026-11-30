@@ -227,6 +227,28 @@ class CompanionStar(
     var pos: Vec3d = Vec3d.ZERO
 }
 
+enum class PlanetSpecialClass(val shaderId: Int, val nameAr: String, val nameEn: String) {
+    STANDARD(0, "كوكب طبيعي", "Natural World"),
+    TERRAFORMED(1, "مهندس حيوياً (قنوات وزراعة)", "Terraformed World"),
+    ECUMENOPOLIS(2, "عالم مدينة شاملة (معدني)", "Ecumenopolis City-World"),
+    CRACKED_ICE_OCEAN(3, "قشرة جليدية فوق محيط متوهج", "Cracked Subsurface Ocean")
+}
+
+enum class OceanChemistry(val shaderId: Int, val nameAr: String, val nameEn: String) {
+    WATER(0, "ماء سائل (H₂O)", "Liquid Water (H₂O)"),
+    AMMONIA(1, "أمونيا وميثان (NH₃/CH₄)", "Ammonia-Methane (NH₃)"),
+    SULFUR(2, "كبريت ساخن (H₂SO₄)", "Liquid Sulfur (H₂SO₄)"),
+    SILICATE_LAVA(3, "سيليكات منصهرة (SiO₂)", "Molten Silicates"),
+    NONE(4, "جاف / بلا محيط سطحي", "Arid / No Surface Ocean")
+}
+
+enum class MineralCrust(val shaderId: Int, val nameAr: String, val nameEn: String) {
+    SILICATE(0, "سيليكاتية مختلطة", "Mixed Silicate Crust"),
+    IRON_RED(1, "أكاسيد الحديد الحمراء (Fe₂O₃)", "Iron-Oxide Red Crust"),
+    COPPER_GREEN(2, "أملاح النحاس الخضراء (CuCO₃)", "Copper-Rich Verdant Crust"),
+    CARBON_BLACK(3, "كربون وغرافيت داكن (C)", "Carbon-Graphite Crust")
+}
+
 class Planet(
     val id: String,
     val nameAr: String,
@@ -253,9 +275,77 @@ class Planet(
     val hasRingGap: Boolean = false,
     val eccentricity: Double = 0.02,
     val orbitalInclination: Double = 0.0,
-    val moons: MutableList<Moon> = mutableListOf()
+    val moons: MutableList<Moon> = mutableListOf(),
+    val axialTiltDeg: Float = 23.4f,
+    val spinRateRadPerSec: Float = 0.025f,
+    val retrogradeSpin: Boolean = false,
+    val verticalRings: Boolean = false,
+    val specialClass: PlanetSpecialClass = PlanetSpecialClass.STANDARD,
+    val oceanChemistry: OceanChemistry = when (type) {
+        PlanetType.TERRAN, PlanetType.OCEAN -> OceanChemistry.WATER
+        PlanetType.ICE, PlanetType.ROGUE -> OceanChemistry.AMMONIA
+        PlanetType.VOLCANIC, PlanetType.SHATTERED -> OceanChemistry.SILICATE_LAVA
+        PlanetType.DESERT -> OceanChemistry.SULFUR
+        else -> OceanChemistry.NONE
+    },
+    val mineralCrust: MineralCrust = when (type) {
+        PlanetType.DESERT -> MineralCrust.IRON_RED
+        PlanetType.CARBON_DIAMOND, PlanetType.ROGUE -> MineralCrust.CARBON_BLACK
+        PlanetType.RUINS -> MineralCrust.COPPER_GREEN
+        else -> MineralCrust.SILICATE
+    },
+    val massEarths: Double = (radiusMeters / AstronomicalUnits.EARTH_RADIUS_METERS).let { r -> r * r * r * if (type == PlanetType.GAS_GIANT) 0.32 else 1.05 },
+    val pressureAtm: Float = when (type) {
+        PlanetType.GAS_GIANT -> 240.0f
+        PlanetType.VOLCANIC -> 8.4f
+        PlanetType.TERRAN -> 1.02f
+        PlanetType.OCEAN -> 2.15f
+        PlanetType.DESERT -> 0.45f
+        PlanetType.ICE -> 0.22f
+        PlanetType.MOON -> 0.0001f
+        else -> 0.75f
+    },
+    val atmosphereCompAr: String = when (type) {
+        PlanetType.TERRAN -> "78% نيتروجين · 21% أكسجين · 1% أرغون"
+        PlanetType.GAS_GIANT -> "89% هيدروجين · 10% هيليوم · 1% ميثان"
+        PlanetType.VOLCANIC -> "74% ثاني أكسيد الكبريت · 24% CO₂"
+        PlanetType.OCEAN -> "68% نيتروجين · 27% بخار ماء · 5% O₂"
+        PlanetType.DESERT -> "93% ثاني أكسيد الكربون · 7% نيون"
+        PlanetType.ICE -> "85% نيتروجين · 15% ميثان متجمد"
+        else -> "أثر غازي خفيف"
+    },
+    val atmosphereCompEn: String = when (type) {
+        PlanetType.TERRAN -> "78% N₂ · 21% O₂ · 1% Ar"
+        PlanetType.GAS_GIANT -> "89% H₂ · 10% He · 1% CH₄"
+        PlanetType.VOLCANIC -> "74% SO₂ · 24% CO₂"
+        PlanetType.OCEAN -> "68% N₂ · 27% H₂O · 5% O₂"
+        PlanetType.DESERT -> "93% CO₂ · 7% Ne"
+        PlanetType.ICE -> "85% N₂ · 15% CH₄"
+        else -> "Trace Exosphere"
+    },
+    val hasCraterArc: Boolean = false,
+    val hasNuclearFallout: Boolean = type == PlanetType.RUINS
 ) {
     var pos: Vec3d = Vec3d.ZERO
+
+    fun effectiveSpinSpeed(): Float = if (retrogradeSpin) -kotlin.math.abs(spinRateRadPerSec) else spinRateRadPerSec
+
+    fun scientificReport(lang: Language): String {
+        val mStr = if (massEarths >= 10.0) String.format("%.1f M⊕", massEarths) else String.format("%.2f M⊕", massEarths)
+        val pStr = if (pressureAtm < 0.01f) "~0 atm" else String.format("%.2f atm", pressureAtm)
+        val gStr = String.format("%.2fg", surfaceGravityG())
+        val tiltStr = String.format("%.1f°", axialTiltDeg)
+        val spinDir = if (retrogradeSpin) Localization.text(lang, "معاكس ↺", "Retrograde ↺") else Localization.text(lang, "اعتيادي ↻", "Prograde ↻")
+        val chem = Localization.text(lang, oceanChemistry.nameAr, oceanChemistry.nameEn)
+        val crust = Localization.text(lang, mineralCrust.nameAr, mineralCrust.nameEn)
+        val atmo = Localization.text(lang, atmosphereCompAr, atmosphereCompEn)
+        val spec = Localization.text(lang, specialClass.nameAr, specialClass.nameEn)
+        return Localization.text(
+            lang,
+            "الكتلة: $mStr | الجاذبية: $gStr | الضغط: $pStr\nالميل المحوري: $tiltStr | الدوران: $spinDir\nالقشرة: $crust | المحيط: $chem\nالغلاف: $atmo\nالتصنيف: $spec",
+            "Mass: $mStr | Gravity: $gStr | Pressure: $pStr\nAxial Tilt: $tiltStr | Spin: $spinDir\nCrust: $crust | Ocean: $chem\nAtmo: $atmo\nClass: $spec"
+        )
+    }
 
     fun minSafeDistanceMeters(): Double = radiusMeters + (radiusMeters * 0.004).coerceAtLeast(15_000.0)
     fun orbitalScanRangeMeters(): Double = radiusMeters * 1.18 + 30_000.0
@@ -719,6 +809,7 @@ class PlayerState {
     var fuelPurgeCooldown: Float = 0f
     var probeCooldown: Float = 0f
     var solarPanelsBroken: Boolean = false
+    var thermalScannerActive: Boolean = false
     var orbitPrediction: OrbitPrediction? = null
 
     // Section 3: Planetary Entry, Landing, Rover & EVA Surface Exploration
@@ -911,5 +1002,6 @@ data class HudSnapshot(
     val canRecallShip: Boolean = false,
     val canWeldShip: Boolean = false,
     val canyonRaceText: String? = null,
-    val nearStarportService: Boolean = false
+    val nearStarportService: Boolean = false,
+    val thermalScannerActive: Boolean = false
 )

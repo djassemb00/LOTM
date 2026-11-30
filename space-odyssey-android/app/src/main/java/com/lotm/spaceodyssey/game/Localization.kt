@@ -200,4 +200,5 @@ object Localization {
     fun btnStarportService(lang: Language) = text(lang, "🛠 صيانة وتزويد بالميناء", "🛠 STARPORT REFUEL & REPAIR")
     fun altLabel(lang: Language) = text(lang, "ارتفاع", "ALT")
     fun o2Label(lang: Language) = text(lang, "أكسجين", "O2")
+    fun btnThermalIr(lang: Language, on: Boolean) = if (on) text(lang, "حراري:✓", "IR:ON") else text(lang, "حراري", "IR")
 }

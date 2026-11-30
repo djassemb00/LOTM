@@ -7,6 +7,9 @@ import com.lotm.spaceodyssey.game.GalaxyGenerator
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.Language
 import com.lotm.spaceodyssey.game.LoadedSettings
+import com.lotm.spaceodyssey.game.MineralCrust
+import com.lotm.spaceodyssey.game.OceanChemistry
+import com.lotm.spaceodyssey.game.PlanetSpecialClass
 import com.lotm.spaceodyssey.game.PlanetType
 import com.lotm.spaceodyssey.game.PlanetaryTerrain
 import com.lotm.spaceodyssey.game.PowerFocus
@@ -452,5 +455,46 @@ class GalaxyAndGameTest {
         // 7. Return to Space (#101)
         assertTrue(engine.returnToSpaceFromAtmosphere())
         assertEquals(FlightDomain.SPACE, engine.player.flightDomain)
+    }
+
+    @Test
+    fun testSection4PlanetaryGeologyClimateTiltsAndScienceData() {
+        val engine = GameEngine(soundEngine = null)
+        val sys = engine.currentSystem()
+
+        val cinder = sys.planets.first { it.id == "solis_cinder" }
+        val terra = sys.planets.first { it.id == "solis_terra" }
+        val aquaris = sys.planets.first { it.id == "solis_aquaris" }
+        val aurelia = sys.planets.first { it.id == "solis_aurelia" }
+        val nero = sys.planets.first { it.id == "solis_rogue" }
+
+        // 1. Axial Tilts, Retrograde Rotation & Vertical Rings (#157, #181, #182, #183)
+        assertTrue("Pyra I should spin retrograde", cinder.retrogradeSpin)
+        assertTrue("Nero should have ~96 deg tilt and vertical rings", nero.axialTiltDeg > 85f && nero.verticalRings)
+        val cinderSpinBefore = cinder.axialSpin
+        val terraSpinBefore = terra.axialSpin
+        repeat(10) { engine.update(0.1f) }
+        assertTrue("Retrograde planet spin must decrease", cinder.axialSpin < cinderSpinBefore)
+        assertTrue("Prograde planet spin must increase", terra.axialSpin > terraSpinBefore)
+
+        // 2. Chemical Oceans, Mineral Crusts & Special Planet Classes (#162, #174, #176, #178)
+        assertEquals(PlanetSpecialClass.TERRAFORMED, terra.specialClass)
+        assertEquals(OceanChemistry.WATER, aquaris.oceanChemistry)
+        assertEquals(OceanChemistry.SILICATE_LAVA, cinder.oceanChemistry)
+        assertEquals(OceanChemistry.AMMONIA, aurelia.oceanChemistry)
+        assertEquals(PlanetSpecialClass.CRACKED_ICE_OCEAN, nero.specialClass)
+        assertEquals(MineralCrust.IRON_RED, cinder.mineralCrust)
+
+        // 3. Detailed Scientific Report (#200)
+        val repEn = terra.scientificReport(Language.EN)
+        val repAr = terra.scientificReport(Language.AR)
+        assertTrue(repEn.contains("Mass:") && repEn.contains("Pressure:") && repEn.contains("Axial Tilt:"))
+        assertTrue(repAr.contains("الكتلة:") && repAr.contains("الضغط:") && repAr.contains("الميل المحوري:"))
+
+        // 4. Thermal Infrared Scanner Toggle (#184)
+        assertFalse(engine.createHudSnapshot().thermalScannerActive)
+        assertTrue(engine.toggleThermalScanner())
+        assertTrue(engine.createHudSnapshot().thermalScannerActive)
+        assertFalse(engine.toggleThermalScanner())
     }
 }

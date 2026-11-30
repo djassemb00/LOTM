@@ -382,6 +382,15 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
             uniform vec3 uSunColor;
             uniform int uTidallyLocked;
             uniform int uPolarAurora;
+            uniform int uSpecialClass;
+            uniform int uOceanChem;
+            uniform int uMineralCrust;
+            uniform float uAxialTiltRad;
+            uniform int uHasRingsShadow;
+            uniform int uCraterArc;
+            uniform int uThermalIR;
+            uniform float uEclipseStrength;
+            uniform vec3 uEclipseDir;
 
             float hash31(vec3 p) {
                 p = fract(p * vec3(443.897, 441.423, 437.195));
@@ -423,74 +432,178 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                 vec3 N = normalize(vNormal);
                 vec3 L = normalize(uSunDir);
                 vec3 V = normalize(-vRelPos);
-                vec3 p = normalize(vLocalPos) + vec3(uSeed * 0.13);
+                vec3 rawP = normalize(vLocalPos);
+                vec3 p = rawP + vec3(uSeed * 0.13);
 
                 vec3 surface = uColorA;
                 vec3 emissive = vec3(0.0);
                 float specPower = 0.12;
+                float thermalHeat = 0.15;
+                float riverMask = 0.0;
+                float cloudCoverage = 0.0;
+                float cloudShadow = 1.0;
+
+                // Mineral crust color bias (#174)
+                vec3 crustTint = vec3(1.0);
+                if (uMineralCrust == 1) crustTint = vec3(1.22, 0.72, 0.54);
+                else if (uMineralCrust == 2) crustTint = vec3(0.68, 1.15, 0.85);
+                else if (uMineralCrust == 3) crustTint = vec3(0.48, 0.50, 0.56);
+
+                // Ocean chemical palette (#162, #197)
+                vec3 oceanDeep = uColorA * 0.55;
+                vec3 oceanShallow = mix(uColorA, vec3(0.16, 0.78, 0.82), 0.55);
+                if (uOceanChem == 1) { // Ammonia-Methane
+                    oceanDeep = vec3(0.62, 0.44, 0.14);
+                    oceanShallow = vec3(0.86, 0.68, 0.28);
+                } else if (uOceanChem == 2) { // Hot Sulfur
+                    oceanDeep = vec3(0.28, 0.48, 0.12);
+                    oceanShallow = vec3(0.56, 0.78, 0.18);
+                } else if (uOceanChem == 3) { // Silicate Lava Sea
+                    oceanDeep = vec3(0.55, 0.10, 0.04);
+                    oceanShallow = vec3(1.0, 0.42, 0.10);
+                }
+
+                // Seasonal polar ice shift driven by axial tilt & orbital season (#156, #157)
+                float seasonShift = sin(uTime * 0.08 + uSeed) * sin(uAxialTiltRad) * 0.16;
 
                 if (uPlanetType == 0) {
-                    // Terran: Oceans + Continents + Snow + Clouds
-                    float h = fbm(p * 3.4);
-                    float detail = fbm(p * 8.5);
-                    if (h < 0.48) {
-                        surface = mix(uColorA * 0.65, uColorA, smoothstep(0.25, 0.48, h));
-                        specPower = 0.55;
+                    // Terran: Tectonic Continents, Archipelagos, River Networks, Salt Flats & 3D Clouds (#154-#163, #171-#172, #185)
+                    float cont = fbm(p * 3.2);
+                    float ridge = 1.0 - abs(fbm(p * 7.8) - 0.5) * 2.0;
+                    float rift = 1.0 - smoothstep(0.012, 0.055, abs(fbm(p * 4.1 + vec3(4.2)) - 0.5));
+                    float elev = cont + pow(clamp(ridge, 0.0, 1.0), 2.5) * 0.22 - rift * 0.14;
+                    if (elev < 0.48) {
+                        float shelf = smoothstep(0.32, 0.48, elev);
+                        surface = mix(oceanDeep, oceanShallow, shelf);
+                        specPower = 0.82;
+                        if (uOceanChem == 3) emissive += oceanShallow * 0.9;
                     } else {
-                        surface = mix(uColorB * 0.75, uColorB, smoothstep(0.48, 0.72, h));
-                        surface = mix(surface, vec3(0.55, 0.52, 0.46), smoothstep(0.68, 0.85, detail));
+                        float latZone = abs(rawP.y);
+                        vec3 biomeLow = mix(uColorB, vec3(0.76, 0.66, 0.42), smoothstep(0.05, 0.35, 1.0 - latZone) * smoothstep(0.50, 0.65, fbm(p * 5.0)));
+                        surface = biomeLow * crustTint;
+                        // River & Delta networks flowing into sea (#171, #172)
+                        float riverNoise = abs(fbm(p * 11.5) - 0.5);
+                        riverMask = (1.0 - smoothstep(0.008, 0.032, riverNoise)) * (1.0 - smoothstep(0.48, 0.64, elev));
+                        surface = mix(surface, oceanShallow, riverMask * 0.85);
+                        specPower = mix(0.14, 0.78, riverMask);
+                        // Salt flats glistening under Sun (#163)
+                        float saltFlat = smoothstep(0.76, 0.88, fbm(p * 9.5)) * (1.0 - smoothstep(0.49, 0.56, elev));
+                        surface = mix(surface, vec3(0.95, 0.94, 0.90), saltFlat * 0.7);
+                        specPower = max(specPower, saltFlat * 0.68);
+                        // High tectonic snow peaks (#159, #161)
+                        float snowPeak = smoothstep(0.68, 0.84, elev + latZone * 0.18);
+                        surface = mix(surface, vec3(0.94, 0.97, 1.0), snowPeak);
                     }
-                    float pole = smoothstep(0.72, 0.92, abs(vLocalPos.y) + h * 0.12);
+                    // Seasonal Polar Ice Caps (#156)
+                    float pole = smoothstep(0.72 + seasonShift, 0.90 + seasonShift, abs(rawP.y) + cont * 0.10);
                     surface = mix(surface, vec3(0.92, 0.96, 1.0), pole);
-                    float clouds = smoothstep(0.52, 0.78, fbm(p * 4.2 + vec3(uTime * 0.02, 0.0, uTime * 0.015)));
-                    surface = mix(surface, vec3(0.95, 0.97, 1.0), clouds * 0.62);
+
+                    // Terraformed geometric canals & circular agro-zones (#176, #180)
+                    if (uSpecialClass == 1 && elev >= 0.48) {
+                        float canal = (1.0 - smoothstep(0.02, 0.05, abs(sin(rawP.x * 26.0) * sin(rawP.z * 26.0)))) * 0.65;
+                        float agroCircle = smoothstep(0.88, 0.96, sin(rawP.x * 65.0) * cos(rawP.z * 65.0));
+                        surface = mix(surface, vec3(0.14, 0.68, 0.45), agroCircle * 0.72);
+                        surface = mix(surface, vec3(0.15, 0.75, 0.92), canal * 0.55);
+                    }
+
+                    // Independent drifting Cloud Layer + Cloud Shadows (#154, #155)
+                    vec3 cloudPos = p * 4.2 + vec3(uTime * 0.032, 0.0, -uTime * 0.022);
+                    cloudCoverage = smoothstep(0.50, 0.78, fbm(cloudPos));
+                    cloudShadow = 1.0 - smoothstep(0.52, 0.78, fbm(cloudPos - L * 0.035)) * 0.42;
+                    surface *= cloudShadow;
+                    surface = mix(surface, vec3(0.95, 0.97, 1.0), cloudCoverage * 0.66);
                 } else if (uPlanetType == 1) {
-                    // Gas Giant: Turbulent Bands + Great Storm Vortex
-                    float warp = fbm(p * 3.5) * 0.45;
-                    float band = sin((vLocalPos.y * 12.0 + warp * 8.0) + uSeed) * 0.5 + 0.5;
-                    float swirl = fbm(vec3(p.x * 6.0, p.y * 14.0, p.z * 6.0));
+                    // Gas Giant: Fast Equatorial Storm Belt, Drifting Great Red Cyclone & Lightning (#152, #153, #195)
+                    float warp = fbm(p * 3.5 + vec3(uTime * 0.015, 0.0, 0.0)) * 0.45;
+                    float band = sin((rawP.y * 12.5 + warp * 8.5) + uSeed) * 0.5 + 0.5;
+                    float swirl = fbm(vec3(p.x * 6.0 - uTime * 0.02, p.y * 14.0, p.z * 6.0));
                     surface = mix(uColorA, uColorB, clamp(band * 0.75 + swirl * 0.35, 0.0, 1.0));
-                    float spotD = length(vLocalPos - normalize(vec3(0.75, -0.25, 0.6)));
-                    float greatStorm = 1.0 - smoothstep(0.08, 0.24, spotD);
-                    surface = mix(surface, vec3(0.96, 0.42, 0.22), greatStorm * 0.68);
+                    // Equatorial storm glow band (#195)
+                    float eqBelt = exp(-rawP.y * rawP.y * 28.0);
+                    emissive += vec3(0.95, 0.58, 0.26) * eqBelt * swirl * 0.22;
+                    // Moving Great Cyclone Eye (#153)
+                    float cycAng = uSeed + uTime * 0.04;
+                    vec3 stormCenter = normalize(vec3(cos(cycAng) * 0.9, -0.25, sin(cycAng) * 0.9));
+                    float spotD = length(rawP - stormCenter);
+                    float greatStorm = 1.0 - smoothstep(0.06, 0.22, spotD);
+                    float eyeCore = 1.0 - smoothstep(0.01, 0.06, spotD);
+                    surface = mix(surface, vec3(0.96, 0.40, 0.20), greatStorm * 0.75);
+                    surface = mix(surface, vec3(1.0, 0.78, 0.55), eyeCore * 0.65);
+                    // Violent Storm Cloud Lightning Flashes (#152)
+                    float boltCell = hash31(floor(rawP * 18.0 + floor(uTime * 6.0) * 0.37));
+                    float lightning = step(0.985, boltCell) * eqBelt;
+                    emissive += vec3(0.65, 0.88, 1.0) * lightning * 2.8;
+                    thermalHeat = 0.55 + greatStorm * 0.4;
                     specPower = 0.18;
                 } else if (uPlanetType == 2) {
-                    // Volcanic: Dark Crust + Glowing Lava Veins
+                    // Volcanic: Clustered Volcanoes, Ash Deltas, Sulfur Vapors & Lava Seas (#160, #169, #197, #199)
                     float crust = fbm(p * 4.5);
-                    float crack = abs(fbm(p * 7.0) - 0.5);
-                    surface = mix(uColorA, vec3(0.14, 0.11, 0.12), smoothstep(0.25, 0.75, crust));
-                    float lava = 1.0 - smoothstep(0.01, 0.09, crack);
-                    emissive = uColorB * (lava * 2.2);
-                    specPower = 0.15;
+                    float crack = abs(fbm(p * 7.2) - 0.5);
+                    float ashDelta = smoothstep(0.55, 0.82, fbm(p * 6.2 + vec3(1.5)));
+                    surface = mix(uColorA * crustTint, vec3(0.14, 0.11, 0.12), smoothstep(0.25, 0.75, crust));
+                    surface = mix(surface, vec3(0.28, 0.24, 0.22), ashDelta * 0.6);
+                    float lava = 1.0 - smoothstep(0.01, 0.095, crack);
+                    float caldera = smoothstep(0.80, 0.94, fbm(p * 13.0));
+                    emissive = uColorB * (lava * 2.3 + caldera * 1.9);
+                    // Hot sulfur vapor shimmer (#169)
+                    emissive += vec3(0.75, 0.85, 0.18) * smoothstep(0.65, 0.90, fbm(p * 5.0 + vec3(uTime * 0.08))) * 0.25;
+                    thermalHeat = 0.45 + lava * 0.55 + caldera * 0.5;
+                    specPower = 0.28;
                 } else if (uPlanetType == 3) {
-                    // Ice World: Glaciers & Crystalline Fissures
+                    // Ice / Europa-style Cracked Crust revealing Glowing Subsurface Ocean (#170, #178)
                     float ice = fbm(p * 5.0);
                     float ridge = 1.0 - abs(fbm(p * 9.0) - 0.5) * 2.0;
                     surface = mix(uColorA, uColorB, smoothstep(0.3, 0.75, ice));
+                    float crackLine = 1.0 - smoothstep(0.01, 0.048, abs(fbm(p * 8.5 + vec3(0.7)) - 0.5));
+                    if (uSpecialClass == 3) {
+                        emissive += vec3(0.16, 0.88, 1.0) * crackLine * 1.6;
+                        surface = mix(surface, vec3(0.06, 0.18, 0.34), crackLine * 0.7);
+                    } else {
+                        surface = mix(surface, vec3(0.12, 0.22, 0.35), crackLine * 0.55);
+                    }
                     surface += vec3(0.35, 0.75, 0.95) * pow(clamp(ridge, 0.0, 1.0), 4.0) * 0.45;
-                    specPower = 0.65;
+                    specPower = 0.72;
                 } else if (uPlanetType == 4) {
-                    // Ancient Desert / Dyson Ruin Planet
-                    float dunes = fbm(p * 5.5);
-                    surface = mix(uColorA, uColorB, smoothstep(0.28, 0.78, dunes));
-                    float grid = step(0.94, abs(sin(vLocalPos.x * 32.0))) + step(0.94, abs(sin(vLocalPos.z * 32.0)));
-                    emissive = uAtmoColor * clamp(grid, 0.0, 1.0) * 0.65;
-                    specPower = 0.25;
+                    // Ancient Ruins / Ecumenopolis City-World (#177, #187)
+                    if (uSpecialClass == 2) {
+                        float block = hash31(floor(rawP * 48.0));
+                        surface = mix(vec3(0.24, 0.28, 0.34), vec3(0.52, 0.58, 0.66), block);
+                        float avenue = step(0.88, abs(sin(rawP.x * 42.0))) + step(0.88, abs(sin(rawP.z * 42.0)));
+                        float cityLamp = step(0.72, block);
+                        emissive += vec3(1.0, 0.82, 0.44) * clamp(avenue + cityLamp * 0.4, 0.0, 1.0) * 0.85;
+                        specPower = 0.62;
+                    } else {
+                        float dunes = fbm(p * 5.5);
+                        surface = mix(uColorA, uColorB, smoothstep(0.28, 0.78, dunes)) * crustTint;
+                        float fallout = smoothstep(0.74, 0.92, fbm(p * 6.5));
+                        emissive += vec3(0.22, 0.96, 0.34) * fallout * 0.48; // Nuclear radiation scars (#187)
+                        specPower = 0.25;
+                    }
+                    thermalHeat = 0.62;
                 } else if (uPlanetType == 6) {
-                    // Ocean World: Deep Pelagic Seas + Bioluminescent Reefs + Cyclones
+                    // Ocean World: Deep Pelagic Seas, Islands, Specular Glint & Clouds (#158, #162, #189, #191)
+                    float seaBed = fbm(p * 4.4);
                     float wave = fbm(p * 7.2 + vec3(uTime * 0.03, 0.0, -uTime * 0.02));
-                    surface = mix(uColorA, uColorB, smoothstep(0.32, 0.76, wave));
+                    if (seaBed > 0.70) {
+                        surface = vec3(0.22, 0.58, 0.34) * crustTint; // Archipelago islands
+                        specPower = 0.16;
+                    } else {
+                        surface = mix(oceanDeep, oceanShallow, smoothstep(0.28, 0.70, seaBed + wave * 0.18));
+                        specPower = 0.90;
+                    }
                     float reef = smoothstep(0.68, 0.84, fbm(p * 11.0));
                     emissive += vec3(0.08, 0.85, 0.92) * reef * 0.42;
-                    float clouds = smoothstep(0.56, 0.80, fbm(p * 4.8 + vec3(uTime * 0.025)));
-                    surface = mix(surface, vec3(0.94, 0.97, 1.0), clouds * 0.55);
-                    specPower = 0.82;
+                    vec3 cloudPos = p * 4.8 + vec3(uTime * 0.025);
+                    cloudCoverage = smoothstep(0.56, 0.80, fbm(cloudPos));
+                    surface = mix(surface, vec3(0.94, 0.97, 1.0), cloudCoverage * 0.55);
                 } else if (uPlanetType == 7) {
-                    // Desert World: Wind-Carved Sand Dunes & Arid Canyons
-                    float duneRipples = sin(p.x * 26.0 + fbm(p * 5.0) * 8.0) * 0.5 + 0.5;
+                    // Desert World: Moving Dunes, Salt Lakes & Midday Dust Storms (#163, #186, #188)
+                    float duneRipples = sin(p.x * 26.0 + fbm(p * 5.0) * 8.0 + uTime * 0.04) * 0.5 + 0.5;
                     float basin = fbm(p * 3.8);
-                    surface = mix(uColorA, uColorB, clamp(basin * 0.7 + duneRipples * 0.3, 0.0, 1.0));
-                    specPower = 0.10;
+                    surface = mix(uColorA, uColorB, clamp(basin * 0.7 + duneRipples * 0.3, 0.0, 1.0)) * crustTint;
+                    float middayDust = smoothstep(0.35, 0.85, dot(N, L)) * smoothstep(0.56, 0.82, fbm(p * 4.5 + vec3(uTime * 0.05)));
+                    surface = mix(surface, vec3(0.92, 0.68, 0.40), middayDust * 0.62);
+                    specPower = 0.14;
                 } else if (uPlanetType == 8) {
                     // Carbon / Diamond Planet: Obsidian Plates + Sparkling Crystal Facets
                     float crust = fbm(p * 6.0);
@@ -501,12 +614,17 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                     emissive += vec3(0.45, 0.88, 1.0) * sparkle * (0.45 + 0.35 * sin(uTime * 3.5 + facet * 40.0));
                     specPower = 0.95;
                 } else if (uPlanetType == 9) {
-                    // Rogue Planet: Dark Frozen Methane Crust + Subtle Geothermal Vents
+                    // Rogue Planet: Frozen Methane Crust, Cracked Subsurface Ocean & Vents (#178)
                     float crust = fbm(p * 5.2);
                     float vent = smoothstep(0.76, 0.88, fbm(p * 12.0));
                     surface = mix(uColorA, uColorB, crust);
-                    emissive += vec3(0.95, 0.35, 0.14) * vent * 0.35;
-                    specPower = 0.30;
+                    if (uSpecialClass == 3) {
+                        float crackLine = 1.0 - smoothstep(0.012, 0.052, abs(fbm(p * 7.8) - 0.5));
+                        emissive += vec3(0.22, 0.76, 1.0) * crackLine * 1.5;
+                    }
+                    emissive += vec3(0.95, 0.35, 0.14) * vent * 0.45;
+                    thermalHeat = 0.35 + vent * 0.6;
+                    specPower = 0.34;
                 } else if (uPlanetType == 10) {
                     // Shattered Planet: Fractured Tectonic Shell + Blazing Magma Chasms
                     float crack1 = abs(fbm(p * 4.2) - 0.5);
@@ -514,55 +632,110 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                     float rift = 1.0 - smoothstep(0.015, 0.11, min(crack1, crack2));
                     surface = mix(uColorA, vec3(0.18, 0.14, 0.18), fbm(p * 6.0));
                     emissive += uColorB * (rift * 2.6);
+                    thermalHeat = 0.35 + rift * 0.65;
                     specPower = 0.22;
                 } else {
-                    // Cratered Lunar / Rocky Moon Surface
+                    // Cratered Lunar / Rocky Moon Surface + Dark Basalt Maria (#173, #199)
+                    float maria = smoothstep(0.54, 0.72, fbm(p * 2.8));
                     float regolith = fbm(p * 5.5);
                     float c1 = smoothstep(0.58, 0.72, noise3(p * 9.0));
                     float c2 = smoothstep(0.65, 0.78, noise3(p * 18.0));
-                    surface = mix(uColorA, uColorB, regolith);
+                    surface = mix(uColorA, uColorB, regolith) * crustTint;
+                    surface = mix(surface, surface * 0.42, maria * 0.80);
                     surface *= (1.0 - c1 * 0.28 - c2 * 0.18);
+                    float activePit = smoothstep(0.88, 0.98, fbm(p * 16.0));
+                    emissive += vec3(1.0, 0.35, 0.08) * activePit * 0.55;
                     specPower = 0.08;
+                }
+
+                // Linear Crater Arc from shattered ancient moon impact (#198)
+                if (uCraterArc != 0) {
+                    float bandY = exp(-pow((rawP.y - 0.22 * rawP.x - 0.1) * 18.0, 2.0));
+                    float pits = smoothstep(0.55, 0.85, sin(rawP.z * 38.0));
+                    surface *= (1.0 - bandY * pits * 0.45);
                 }
 
                 float ndotl = dot(N, L);
                 if (uTidallyLocked != 0) {
-                    // Subsolar blistered magma ocean vs deep glacial nightside!
                     float hotZone = smoothstep(0.15, 0.65, ndotl);
                     float coldZone = smoothstep(0.05, -0.35, ndotl);
                     emissive += vec3(1.0, 0.36, 0.08) * hotZone * 1.15;
                     surface = mix(surface, vec3(0.72, 0.88, 1.0), coldZone * 0.65);
+                    thermalHeat = max(thermalHeat, hotZone);
                 }
 
-                float diff = smoothstep(-0.12, 0.85, ndotl);
+                // Ring Shadow cast onto Planet Surface (#168)
+                float ringShadowMask = 1.0;
+                if (uHasRingsShadow != 0 && abs(L.y) > 0.02) {
+                    float tPlane = -rawP.y / L.y;
+                    if (tPlane > 0.0) {
+                        vec3 hitP = rawP + L * tPlane;
+                        float rad = length(hitP.xz);
+                        if (rad > 1.05 && rad < 2.25) {
+                            float bandGap = 0.5 + 0.5 * sin(rad * 42.0);
+                            ringShadowMask = 1.0 - 0.58 * bandGap;
+                        }
+                    }
+                }
+
+                // Solar Eclipse Moon Shadow moving across clouds and continents (#190)
+                float eclipseMask = 1.0;
+                if (uEclipseStrength > 0.01) {
+                    float align = dot(rawP, normalize(uEclipseDir));
+                    if (align > 0.0) {
+                        float perpD = length(rawP - normalize(uEclipseDir) * align);
+                        float umbra = 1.0 - smoothstep(0.10, 0.26, perpD);
+                        eclipseMask = 1.0 - umbra * uEclipseStrength * 0.88;
+                    }
+                }
+
+                float diff = smoothstep(-0.12, 0.85, ndotl) * ringShadowMask * eclipseMask;
                 vec3 H = normalize(L + V);
-                float spec = pow(max(dot(N, H), 0.0), 28.0) * specPower * max(ndotl, 0.0);
+                float spec = pow(max(dot(N, H), 0.0), 34.0) * specPower * max(ndotl, 0.0) * ringShadowMask * eclipseMask;
 
-                // Night-side city lights for Terran worlds
-                if (uPlanetType == 0 && ndotl < 0.05) {
+                // Night-side city lights for Terran & Ecumenopolis worlds (#147, #177)
+                if ((uPlanetType == 0 || uSpecialClass == 2) && ndotl < 0.05) {
                     float nightMask = smoothstep(0.05, -0.25, ndotl);
-                    float land = smoothstep(0.50, 0.58, fbm(p * 3.4));
+                    float land = smoothstep(0.49, 0.58, fbm(p * 3.2));
                     float city = step(0.84, hash31(floor(p * 42.0)));
-                    emissive += vec3(1.0, 0.78, 0.35) * (nightMask * land * city * 0.9);
+                    emissive += vec3(1.0, 0.78, 0.35) * (nightMask * land * city * 0.95);
                 }
 
-                // Dynamic Polar Auroral Ovals (Terran, Ocean & Gas Giant worlds)
+                // Low Valley Twilight Fog at Terminator Line + Nightside Green Airglow (#175, #193)
+                float terminator = exp(-pow(ndotl * 5.5, 2.0));
+                vec3 twilightMist = mix(uAtmoColor, vec3(1.0, 0.58, 0.32), 0.45) * terminator * 0.24;
+                if (uPlanetType == 0 || uPlanetType == 6) {
+                    float airglowRim = pow(1.0 - max(dot(N, V), 0.0), 4.0) * smoothstep(0.15, -0.45, ndotl);
+                    emissive += vec3(0.18, 0.92, 0.48) * airglowRim * 0.42;
+                }
+
+                // Dynamic Polar Auroral Ovals (#151)
                 if (uPolarAurora != 0) {
-                    float lat = abs(vLocalPos.y);
+                    float lat = abs(rawP.y);
                     float oval = exp(-pow((lat - 0.78) * 9.0, 2.0));
-                    float lonAngle = atan(vLocalPos.z, vLocalPos.x);
+                    float lonAngle = atan(rawP.z, rawP.x);
                     float curtain = 0.5 + 0.5 * sin(lonAngle * 7.0 + uTime * 2.2 + fbm(p * 4.0) * 6.0);
                     vec3 auroraCol = mix(vec3(0.12, 1.0, 0.52), vec3(0.45, 0.65, 1.0), curtain);
-                    emissive += auroraCol * oval * curtain * 0.58;
+                    emissive += auroraCol * oval * curtain * 0.62;
                 }
 
-                // Atmosphere Fresnel rim glow
-                float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
+                // Rayleigh & Mie Atmospheric Limb Glow (#164, #165)
+                float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
                 float atmoSun = smoothstep(-0.35, 0.6, ndotl);
-                vec3 atmosphere = uAtmoColor * fresnel * (0.20 + 0.90 * atmoSun);
+                vec3 scatterTint = mix(uAtmoColor, vec3(1.0, 0.54, 0.24), terminator * 0.65);
+                vec3 atmosphere = scatterTint * fresnel * (0.22 + 0.92 * atmoSun);
 
                 vec3 ambient = surface * vec3(0.07, 0.09, 0.14);
-                vec3 color = ambient + surface * uSunColor * diff + uSunColor * spec + emissive + atmosphere;
+                vec3 color = ambient + surface * uSunColor * diff + uSunColor * spec + emissive + atmosphere + twilightMist;
+
+                // Thermal Infrared Scanner Overlay Mode (#184)
+                if (uThermalIR != 0) {
+                    float ir = clamp(thermalHeat + length(emissive) * 0.45 + max(ndotl, 0.0) * 0.25, 0.0, 1.0);
+                    vec3 coldIR = vec3(0.05, 0.12, 0.48);
+                    vec3 midIR = vec3(0.85, 0.18, 0.62);
+                    vec3 hotIR = vec3(1.0, 0.94, 0.30);
+                    color = (ir < 0.5) ? mix(coldIR, midIR, ir * 2.0) : mix(midIR, hotIR, (ir - 0.5) * 2.0);
+                }
 
                 fragColor = vec4(color, 1.0);
             }
@@ -738,6 +911,7 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
             uniform vec4 uFxColor;
             uniform float uTime;
             uniform int uRingGap;
+            uniform vec3 uRingSunDir;
 
             void main() {
                 vec3 N = normalize(vNormal);
@@ -750,12 +924,29 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                     float alpha = clamp(fresnel * pulse * uFxColor.a, 0.0, 0.92);
                     fragColor = vec4(uFxColor.rgb * 1.3, alpha);
                 } else if (uFxMode == 2) {
-                    // Planetary Ring Bands (with optional Cassini Division Gap!)
+                    // Planetary Ring Bands: Ice (Inner White), Rocky (Mid Tan), Dust (Outer Dark) + Sharp Planet Shadow (#166, #167)
                     float r = length(vLocalPos.xz);
                     float band = 0.5 + 0.5 * sin(r * 45.0) * cos(r * 19.0);
                     float edgeFade = smoothstep(0.45, 0.55, r) * (1.0 - smoothstep(0.92, 1.0, r));
                     float gapMask = (uRingGap != 0) ? (1.0 - smoothstep(0.715, 0.728, r) * (1.0 - smoothstep(0.768, 0.782, r))) : 1.0;
-                    vec3 col = mix(uFxColor.rgb * 0.6, uFxColor.rgb * 1.2, band);
+
+                    vec3 iceTint = vec3(0.94, 0.96, 1.0);
+                    vec3 rockTint = uFxColor.rgb;
+                    vec3 dustTint = uFxColor.rgb * vec3(0.46, 0.38, 0.32);
+                    vec3 compCol = (r < 0.68) ? mix(iceTint, rockTint, smoothstep(0.50, 0.68, r)) : mix(rockTint, dustTint, smoothstep(0.72, 0.96, r));
+                    vec3 col = mix(compCol * 0.65, compCol * 1.25, band);
+
+                    // Sharp cylindrical shadow cast by the host planet onto the far side of its rings (#167)
+                    float sunLen = length(uRingSunDir);
+                    if (sunLen > 0.1) {
+                        vec3 sDir = uRingSunDir / sunLen;
+                        float behindPlanet = dot(vLocalPos, sDir);
+                        if (behindPlanet < 0.0) {
+                            float perpDist = length(vLocalPos - sDir * behindPlanet);
+                            float shadowMask = smoothstep(0.425, 0.455, perpDist);
+                            col *= mix(0.06, 1.0, shadowMask);
+                        }
+                    }
                     fragColor = vec4(col, edgeFade * gapMask * uFxColor.a * (0.45 + 0.55 * band));
                 } else if (uFxMode == 3) {
                     // Relativistic Swirling Black Hole / Quasar Accretion Disk (with Doppler Beaming!)

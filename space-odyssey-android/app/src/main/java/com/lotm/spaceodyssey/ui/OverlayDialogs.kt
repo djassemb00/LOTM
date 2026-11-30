@@ -308,6 +308,7 @@ object OverlayDialogs {
                 if (p.isTidallyLocked) append(" | 🔒")
                 if (p.hasRadiationBelt) append(" | ☢")
                 if (p.hasRingGap) append(" | ◎")
+                if (p.verticalRings) append(" | 90°◎")
                 if (p.isLandable()) append(" | 🌍 ${String.format("%.2fg", p.surfaceGravityG())}")
                 if (p.eccentricity > 0.05) append(" | e=${String.format("%.2f", p.eccentricity)}")
                 append(" | ${Localization.hohmannHint(lang, hohmannDeg)}")
@@ -315,7 +316,7 @@ object OverlayDialogs {
             addNavRow(
                 p.id,
                 "${Localization.text(lang, p.nameAr, p.nameEn)} $scannedStr",
-                "$typeStr | R=$radKm | $orbitAu$traits",
+                "$typeStr | R=$radKm | $orbitAu$traits\n${p.scientificReport(lang)}",
                 p.pos.distanceTo(engine.player.pos),
                 0xFF38BDF8.toInt()
             )

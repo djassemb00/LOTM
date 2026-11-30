@@ -339,6 +339,27 @@ object ProceduralGalaxy {
 
             val pEcc = if (pType == PlanetType.ROGUE || i == 0) 0.14 + rng.nextDouble() * 0.20 else rng.nextDouble() * 0.08
             val pInc = (rng.nextDouble() - 0.5) * 0.14
+            val tilt = when {
+                hasRings && rng.nextDouble() < 0.16 -> 86f + rng.nextFloat() * 12f
+                else -> 4f + rng.nextFloat() * 34f
+            }
+            val isVertRing = hasRings && tilt > 70f
+            val isRetro = rng.nextDouble() < 0.18
+            val spinSpd = 0.010f + rng.nextFloat() * 0.075f
+            val specClass = when {
+                pType == PlanetType.RUINS -> PlanetSpecialClass.ECUMENOPOLIS
+                pType == PlanetType.TERRAN && rng.nextDouble() < 0.35 -> PlanetSpecialClass.TERRAFORMED
+                pType == PlanetType.ICE && rng.nextDouble() < 0.40 -> PlanetSpecialClass.CRACKED_ICE_OCEAN
+                else -> PlanetSpecialClass.STANDARD
+            }
+            val oceanChem = when {
+                pType == PlanetType.TERRAN || pType == PlanetType.OCEAN -> if (rng.nextDouble() < 0.8) OceanChemistry.WATER else OceanChemistry.AMMONIA
+                pType == PlanetType.ICE || pType == PlanetType.ROGUE -> OceanChemistry.AMMONIA
+                pType == PlanetType.VOLCANIC || pType == PlanetType.SHATTERED -> OceanChemistry.SILICATE_LAVA
+                pType == PlanetType.DESERT && rng.nextDouble() < 0.4 -> OceanChemistry.SULFUR
+                else -> OceanChemistry.NONE
+            }
+            val crustMat = MineralCrust.entries[rng.nextInt(MineralCrust.entries.size)]
             val p = Planet(
                 id = "proc_${summary.seed}_p$i",
                 nameAr = "${summary.nameEn} - كوكب ${i + 1}",
@@ -362,7 +383,15 @@ object ProceduralGalaxy {
                 hasRingGap = hasGap,
                 eccentricity = pEcc,
                 orbitalInclination = pInc,
-                moons = moons
+                moons = moons,
+                axialTiltDeg = tilt,
+                spinRateRadPerSec = spinSpd,
+                retrogradeSpin = isRetro,
+                verticalRings = isVertRing,
+                specialClass = specClass,
+                oceanChemistry = oceanChem,
+                mineralCrust = crustMat,
+                hasCraterArc = rng.nextDouble() < 0.25
             )
             p.pos = OrbitalMechanics.computeKeplerPosition(orbitRadiusM, pEcc, pInc, angle)
             for (m in moons) {
@@ -696,21 +725,32 @@ object GalaxyGenerator {
                 planets = mutableListOf(
                     Planet(
                         "solis_cinder", "بايرا I (مقفل مدياً)", "Pyra I (Tidally Locked)",
-                        "كوكب داخلي مقفل مدياً عند 0.39 AU بنصف قطر 2,440 كم",
-                        "Tidally locked world at 0.39 AU (radius 2,440 km)",
+                        "كوكب داخلي مقفل مدياً عند 0.39 AU بنصف قطر 2,440 كم ودوران معاكس",
+                        "Tidally locked world at 0.39 AU (radius 2,440 km) with retrograde spin",
                         PlanetType.VOLCANIC, 11f, 0.39 * au, 0.0002, 2.3, 2_440_000.0,
                         Vec3(0.18f, 0.09f, 0.08f), Vec3(1.0f, 0.38f, 0.08f), Vec3(1.0f, 0.35f, 0.12f),
                         anomalyResource = ResourceType.TITANIUM,
-                        isTidallyLocked = true
+                        isTidallyLocked = true,
+                        axialTiltDeg = 6.5f,
+                        spinRateRadPerSec = 0.009f,
+                        retrogradeSpin = true,
+                        oceanChemistry = OceanChemistry.SILICATE_LAVA,
+                        mineralCrust = MineralCrust.IRON_RED,
+                        hasCraterArc = true
                     ),
                     Planet(
                         "solis_terra", "تيرا نوفا (أبعاد الأرض)", "Terra Nova",
-                        "عالم حيوي عند 1.00 AU بنصف قطر حقيقي 6,371 كم وقمر لونا",
-                        "Earth-sized world at 1.00 AU (6,371 km radius) with Luna",
+                        "عالم حيوي مهندس جزئياً عند 1.00 AU بنصف قطر حقيقي 6,371 كم وقمر لونا",
+                        "Earth-sized world at 1.00 AU (6,371 km radius) with Luna & canals",
                         PlanetType.TERRAN, 42f, 1.00 * au, 0.00005, PI * 0.5, AstronomicalUnits.EARTH_RADIUS_METERS,
                         Vec3(0.10f, 0.34f, 0.72f), Vec3(0.20f, 0.58f, 0.28f), Vec3(0.32f, 0.72f, 1.0f),
                         anomalyResource = ResourceType.QUANTUM_CHIPS,
-                        moons = mutableListOf(luna)
+                        moons = mutableListOf(luna),
+                        axialTiltDeg = 23.4f,
+                        spinRateRadPerSec = 0.028f,
+                        specialClass = PlanetSpecialClass.TERRAFORMED,
+                        oceanChemistry = OceanChemistry.WATER,
+                        mineralCrust = MineralCrust.SILICATE
                     ),
                     Planet(
                         "solis_aquaris", "أكواريس المحيطي", "Aquaris Oceanus",
@@ -718,7 +758,11 @@ object GalaxyGenerator {
                         "Deep global ocean world at 1.52 AU (7,100 km radius)",
                         PlanetType.OCEAN, 64f, 1.52 * au, 0.00003, 2.7, 7_100_000.0,
                         Vec3(0.03f, 0.25f, 0.65f), Vec3(0.08f, 0.68f, 0.80f), Vec3(0.36f, 0.88f, 1.0f),
-                        anomalyResource = ResourceType.MED_SUPPLIES
+                        anomalyResource = ResourceType.MED_SUPPLIES,
+                        axialTiltDeg = 12.2f,
+                        spinRateRadPerSec = 0.052f,
+                        oceanChemistry = OceanChemistry.WATER,
+                        mineralCrust = MineralCrust.COPPER_GREEN
                     ),
                     Planet(
                         "solis_aurelia", "أوريليا (عملاق غازي)", "Aurelia Major",
@@ -729,15 +773,26 @@ object GalaxyGenerator {
                         hasRings = true, ringColor = Vec3(0.92f, 0.82f, 0.64f),
                         anomalyResource = ResourceType.PLASMA_CRYSTAL,
                         hasRadiationBelt = true, hasRingGap = true,
-                        moons = aureliaMoons
+                        moons = aureliaMoons,
+                        axialTiltDeg = 26.7f,
+                        spinRateRadPerSec = 0.085f,
+                        oceanChemistry = OceanChemistry.AMMONIA
                     ),
                     Planet(
-                        "solis_rogue", "نيرو (كوكب مارق متجمد)", "Nero (Rogue Kuiper World)",
-                        "كوكب مارق داكن عند الأطراف البعيدة 14.5 AU",
-                        "Dark rogue world in the distant 14.5 AU outer reach",
+                        "solis_rogue", "نيرو (كوكب متصدع عمودي الحلقات)", "Nero (Tilted 96° Ice-Ocean World)",
+                        "كوكب مائل 96° بحلقات عمودية وقشرة جليدية متصدعة تكشف محيطاً متوهجاً عند 14.5 AU",
+                        "96°-tilted world with vertical rings & glowing cracked subsurface ocean at 14.5 AU",
                         PlanetType.ROGUE, 144f, 14.5 * au, 0.000004, 4.1, 4_200_000.0,
                         Vec3(0.08f, 0.12f, 0.24f), Vec3(0.24f, 0.32f, 0.56f), Vec3(0.28f, 0.45f, 0.78f),
-                        anomalyResource = ResourceType.DARK_MATTER
+                        hasRings = true, ringColor = Vec3(0.75f, 0.88f, 0.98f),
+                        anomalyResource = ResourceType.DARK_MATTER,
+                        axialTiltDeg = 96.0f,
+                        spinRateRadPerSec = 0.042f,
+                        retrogradeSpin = true,
+                        verticalRings = true,
+                        specialClass = PlanetSpecialClass.CRACKED_ICE_OCEAN,
+                        oceanChemistry = OceanChemistry.AMMONIA,
+                        mineralCrust = MineralCrust.CARBON_BLACK
                     )
                 ),
                 primaryPlanetIdx = 1,

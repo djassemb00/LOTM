@@ -407,7 +407,7 @@ class GameEngine(
                     (1.0 / (rRatio * rRatio)).coerceIn(0.4, 3.0)
                 } else 1.0
                 p.orbitAngle += p.orbitSpeed * eFactor * dt
-                p.axialSpin += 0.025f * dt
+                p.axialSpin += p.effectiveSpinSpeed() * dt
                 p.pos = OrbitalMechanics.computeKeplerPosition(p.orbitRadiusMeters, p.eccentricity, p.orbitalInclination, p.orbitAngle)
                 for (m in p.moons) {
                     m.orbitAngle += m.orbitSpeed * dt
@@ -1962,6 +1962,20 @@ class GameEngine(
         return true
     }
 
+    fun toggleThermalScanner(): Boolean = synchronized(stateLock) {
+        player.thermalScannerActive = !player.thermalScannerActive
+        soundEngine?.playClick()
+        showBanner(
+            if (player.thermalScannerActive) {
+                Localization.text(language, "نمط الرؤية الحرارية (IR): مفعّل", "Thermal Infrared Scanner: ON")
+            } else {
+                Localization.text(language, "نمط الرؤية الطيفية: قياسي", "Optical Scanner Mode: Standard")
+            },
+            2.2f
+        )
+        return player.thermalScannerActive
+    }
+
     fun toggleLandingGear(): Boolean = synchronized(stateLock) {
         if (player.flightDomain == FlightDomain.ATMOSPHERIC_FLIGHT) {
             player.landingGearDown = !player.landingGearDown
@@ -2751,7 +2765,8 @@ class GameEngine(
             canRecallShip = canRecall,
             canWeldShip = canWeld,
             canyonRaceText = canyonText,
-            nearStarportService = nearPadService
+            nearStarportService = nearPadService,
+            thermalScannerActive = player.thermalScannerActive
         )
     }
 }
