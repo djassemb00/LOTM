@@ -843,7 +843,7 @@ class Projectile(
     val isPlayer: Boolean,
     val isMissile: Boolean,
     val targetEnemyId: String?,
-    val damage: Float,
+    var damage: Float,
     var life: Float,
     val color: Vec3,
     val isThermal: Boolean = !isMissile,

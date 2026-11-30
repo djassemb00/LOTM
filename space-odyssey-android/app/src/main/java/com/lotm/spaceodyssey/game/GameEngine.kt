@@ -3536,7 +3536,7 @@ class GameEngine(
                     id = "ransom_${enemy.id}",
                     pos = enemy.pos,
                     vel = Vec3d.ZERO,
-                    resourceType = ResourceType.PLATINUM,
+                    resourceType = ResourceType.QUANTUM_CHIPS,
                     resourceAmount = 2,
                     credits = 0
                 )
