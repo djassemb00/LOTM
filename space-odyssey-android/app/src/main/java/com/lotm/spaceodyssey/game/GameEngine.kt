@@ -85,92 +85,96 @@ class GameEngine(
         statusBannerTimer = duration
     }
 
-    fun resetNewGame() = synchronized(stateLock) {
-        val fresh = PlayerState()
-        player.pos = fresh.pos
-        player.vel = Vec3.ZERO
-        player.orientation = Quat.IDENTITY
-        player.hullType = ShipHullType.VANGUARD
-        UpgradeType.entries.forEach { player.upgrades[it] = 1 }
-        player.unlockedShips.clear()
-        player.unlockedShips.add(ShipHullType.VANGUARD)
-        player.hull = player.maxHull()
-        player.shield = player.maxShield()
-        player.fuel = player.maxFuel
-        player.credits = 1200
-        player.xp = 0
-        player.level = 1
-        player.missiles = player.maxMissiles()
-        player.currentSystemIndex = 0
-        player.cargo.clear()
+    fun resetNewGame() {
+        synchronized(stateLock) {
+            val fresh = PlayerState()
+            player.pos = fresh.pos
+            player.vel = Vec3.ZERO
+            player.orientation = Quat.IDENTITY
+            player.hullType = ShipHullType.VANGUARD
+            UpgradeType.entries.forEach { player.upgrades[it] = 1 }
+            player.unlockedShips.clear()
+            player.unlockedShips.add(ShipHullType.VANGUARD)
+            player.hull = player.maxHull()
+            player.shield = player.maxShield()
+            player.fuel = player.maxFuel
+            player.credits = 1200
+            player.xp = 0
+            player.level = 1
+            player.missiles = player.maxMissiles()
+            player.currentSystemIndex = 0
+            player.cargo.clear()
 
-        for (sys in systems) {
-            for (p in sys.planets) {
-                p.scanned = false
-                p.anomalyHarvested = false
+            for (sys in systems) {
+                for (p in sys.planets) {
+                    p.scanned = false
+                    p.anomalyHarvested = false
+                }
             }
+            missions.clear()
+            missions.addAll(GalaxyGenerator.defaultMissions())
+            projectiles.clear()
+            lootPods.clear()
+            particles.clear()
+            lockedTargetId = null
+            warpTimer = 0f
+            throttle = 0.25f
+            showBanner(Localization.text(language, "بدأت رحلة جديدة في المجرة!", "New galaxy odyssey started!"))
         }
-        missions.clear()
-        missions.addAll(GalaxyGenerator.defaultMissions())
-        projectiles.clear()
-        lootPods.clear()
-        particles.clear()
-        lockedTargetId = null
-        warpTimer = 0f
-        throttle = 0.25f
-        showBanner(Localization.text(language, "بدأت رحلة جديدة في المجرة!", "New galaxy odyssey started!"))
     }
 
-    fun update(rawDt: Float) = synchronized(stateLock) {
-        val dt = rawDt.coerceIn(0.001f, 0.05f)
-        if (paused) return
+    fun update(rawDt: Float) {
+        synchronized(stateLock) {
+            val dt = rawDt.coerceIn(0.001f, 0.05f)
+            if (paused) return
 
-        totalTime += dt
-        if (statusBannerTimer > 0f) {
-            statusBannerTimer -= dt
-            if (statusBannerTimer <= 0f) statusBanner = null
-        }
-
-        val sys = currentSystem()
-
-        // Update planetary orbits & spins
-        for (p in sys.planets) {
-            p.orbitAngle += p.orbitSpeed * dt
-            p.axialSpin += 0.06f * dt
-            p.pos = Vec3(cos(p.orbitAngle) * p.orbitRadius, 0f, sin(p.orbitAngle) * p.orbitRadius)
-        }
-        for (st in sys.stations) st.spinAngle += 0.14f * dt
-        for (wg in sys.warpGates) wg.spinAngle += 0.35f * dt
-        for (ast in sys.asteroids) {
-            if (!ast.alive) continue
-            ast.rotAngle += ast.rotSpeed * dt
-            if (ast.hitFlash > 0f) ast.hitFlash = (ast.hitFlash - dt * 5f).coerceAtLeast(0f)
-        }
-
-        // Handle Warp Drive transition
-        if (warpTimer > 0f) {
-            warpTimer -= dt
-            val fwd = player.orientation.forward()
-            val right = player.orientation.right()
-            val up = player.orientation.up()
-            repeat(3) {
-                particles.emitWarpStreak(player.pos, fwd, right, up)
+            totalTime += dt
+            if (statusBannerTimer > 0f) {
+                statusBannerTimer -= dt
+                if (statusBannerTimer <= 0f) statusBanner = null
             }
-            player.vel = fwd * (player.maxSpeed() * 3.8f)
-            player.pos = player.pos + player.vel * dt
+
+            val sys = currentSystem()
+
+            // Update planetary orbits & spins
+            for (p in sys.planets) {
+                p.orbitAngle += p.orbitSpeed * dt
+                p.axialSpin += 0.06f * dt
+                p.pos = Vec3(cos(p.orbitAngle) * p.orbitRadius, 0f, sin(p.orbitAngle) * p.orbitRadius)
+            }
+            for (st in sys.stations) st.spinAngle += 0.14f * dt
+            for (wg in sys.warpGates) wg.spinAngle += 0.35f * dt
+            for (ast in sys.asteroids) {
+                if (!ast.alive) continue
+                ast.rotAngle += ast.rotSpeed * dt
+                if (ast.hitFlash > 0f) ast.hitFlash = (ast.hitFlash - dt * 5f).coerceAtLeast(0f)
+            }
+
+            // Handle Warp Drive transition
+            if (warpTimer > 0f) {
+                warpTimer -= dt
+                val fwd = player.orientation.forward()
+                val right = player.orientation.right()
+                val up = player.orientation.up()
+                repeat(3) {
+                    particles.emitWarpStreak(player.pos, fwd, right, up)
+                }
+                player.vel = fwd * (player.maxSpeed() * 3.8f)
+                player.pos = player.pos + player.vel * dt
+                particles.update(dt)
+                if (warpTimer <= 0f && warpTargetSystemIndex in systems.indices) {
+                    completeSystemTransition(warpTargetSystemIndex)
+                }
+                return
+            }
+
+            updatePlayerFlight(dt, sys)
+            updateWeaponsAndMining(dt, sys)
+            updateProjectiles(dt, sys)
+            updateEnemies(dt, sys)
+            updateLootPods(dt)
             particles.update(dt)
-            if (warpTimer <= 0f && warpTargetSystemIndex in systems.indices) {
-                completeSystemTransition(warpTargetSystemIndex)
-            }
-            return
         }
-
-        updatePlayerFlight(dt, sys)
-        updateWeaponsAndMining(dt, sys)
-        updateProjectiles(dt, sys)
-        updateEnemies(dt, sys)
-        updateLootPods(dt)
-        particles.update(dt)
     }
 
     private fun updatePlayerFlight(dt: Float, sys: StarSystem) {
@@ -397,60 +401,66 @@ class GameEngine(
         gainXp(25)
     }
 
-    fun fireMissile() = synchronized(stateLock) {
-        if (paused || warpTimer > 0f) return
-        if (player.missiles <= 0) {
-            showBanner(Localization.text(language, "نفدت الصواريخ! اشترِ من المحطة", "Out of missiles! Restock at station"), 2f)
-            return
-        }
-        if (player.missileCooldown > 0f) return
+    fun fireMissile() {
+        synchronized(stateLock) {
+            if (paused || warpTimer > 0f) return
+            if (player.missiles <= 0) {
+                showBanner(Localization.text(language, "نفدت الصواريخ! اشترِ من المحطة", "Out of missiles! Restock at station"), 2f)
+                return
+            }
+            if (player.missileCooldown > 0f) return
 
-        player.missiles -= 1
-        player.missileCooldown = 0.65f
-        val sys = currentSystem()
-        val target = sys.enemies.firstOrNull { it.id == lockedTargetId && it.alive }
-            ?: sys.enemies.filter { it.alive }.minByOrNull { it.pos.distanceSqTo(player.pos) }
+            player.missiles -= 1
+            player.missileCooldown = 0.65f
+            val sys = currentSystem()
+            val target = sys.enemies.firstOrNull { it.id == lockedTargetId && it.alive }
+                ?: sys.enemies.filter { it.alive }.minByOrNull { it.pos.distanceSqTo(player.pos) }
 
-        val fwd = player.orientation.forward()
-        projectiles.add(
-            Projectile(
-                pos = player.pos + fwd * 2.5f,
-                vel = fwd * 360f + player.vel * 0.4f,
-                isPlayer = true,
-                isMissile = true,
-                targetEnemyId = target?.id,
-                damage = 55f + (player.upgrades[UpgradeType.WEAPON]!! - 1) * 18f,
-                life = 4.2f,
-                color = Vec3(1.0f, 0.55f, 0.15f)
+            val fwd = player.orientation.forward()
+            projectiles.add(
+                Projectile(
+                    pos = player.pos + fwd * 2.5f,
+                    vel = fwd * 360f + player.vel * 0.4f,
+                    isPlayer = true,
+                    isMissile = true,
+                    targetEnemyId = target?.id,
+                    damage = 55f + (player.upgrades[UpgradeType.WEAPON]!! - 1) * 18f,
+                    life = 4.2f,
+                    color = Vec3(1.0f, 0.55f, 0.15f)
+                )
             )
-        )
-        soundEngine?.playMissile()
+            soundEngine?.playMissile()
+        }
     }
 
-    fun cycleLockTarget() = synchronized(stateLock) {
-        val sys = currentSystem()
-        val candidates = sys.enemies.filter { it.alive }
-            .sortedBy { it.pos.distanceSqTo(player.pos) }
-        if (candidates.isEmpty()) {
-            lockedTargetId = null
-            showBanner(Localization.text(language, "لا يوجد أعداء في النطاق", "No hostile targets in sector"), 1.6f)
-            return
+    fun cycleLockTarget() {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val candidates = sys.enemies.filter { it.alive }
+                .sortedBy { it.pos.distanceSqTo(player.pos) }
+            if (candidates.isEmpty()) {
+                lockedTargetId = null
+                showBanner(Localization.text(language, "لا يوجد أعداء في النطاق", "No hostile targets in sector"), 1.6f)
+                return
+            }
+            val idx = candidates.indexOfFirst { it.id == lockedTargetId }
+            val next = candidates[(idx + 1) % candidates.size]
+            lockedTargetId = next.id
+            soundEngine?.playClick()
+            val tName = Localization.text(language, next.nameAr, next.nameEn)
+            showBanner(Localization.text(language, "تم تثبيت الهدف: $tName", "Target Locked: $tName"), 1.8f)
         }
-        val idx = candidates.indexOfFirst { it.id == lockedTargetId }
-        val next = candidates[(idx + 1) % candidates.size]
-        lockedTargetId = next.id
-        soundEngine?.playClick()
-        val tName = Localization.text(language, next.nameAr, next.nameEn)
-        showBanner(Localization.text(language, "تم تثبيت الهدف: $tName", "Target Locked: $tName"), 1.8f)
     }
 
-    fun toggleCameraMode() = synchronized(stateLock) {
-        cameraMode = when (cameraMode) {
-            CameraMode.CHASE -> CameraMode.COCKPIT
-            CameraMode.COCKPIT -> CameraMode.ORBIT
-            CameraMode.ORBIT -> CameraMode.CHASE
+    fun toggleCameraMode() {
+        synchronized(stateLock) {
+            cameraMode = when (cameraMode) {
+                CameraMode.CHASE -> CameraMode.COCKPIT
+                CameraMode.COCKPIT -> CameraMode.ORBIT
+                CameraMode.ORBIT -> CameraMode.CHASE
+            }
+            soundEngine?.playClick()
         }
-        soundEngine?.playClick()
     }
 
     private fun updateProjectiles(dt: Float, sys: StarSystem) {
@@ -712,9 +722,11 @@ class GameEngine(
         }
     }
 
-    fun harvestOrbitalAnomaly() = synchronized(stateLock) {
-        val planet = nearestOrbitalPlanet() ?: return
-        harvestOrbitalAnomalyInternal(planet)
+    fun harvestOrbitalAnomaly() {
+        synchronized(stateLock) {
+            val planet = nearestOrbitalPlanet() ?: return
+            harvestOrbitalAnomalyInternal(planet)
+        }
     }
 
     private fun harvestOrbitalAnomalyInternal(planet: Planet) {
@@ -895,10 +907,12 @@ class GameEngine(
         (needHull * 1.2f + needFuel * 1.5f + needMissiles * 45f).toInt()
     }
 
-    fun acceptMission(id: String) = synchronized(stateLock) {
-        missions.firstOrNull { it.id == id }?.let {
-            it.accepted = true
-            soundEngine?.playClick()
+    fun acceptMission(id: String) {
+        synchronized(stateLock) {
+            missions.firstOrNull { it.id == id }?.let {
+                it.accepted = true
+                soundEngine?.playClick()
+            }
         }
     }
 
