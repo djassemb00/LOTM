@@ -605,11 +605,12 @@ class GalaxyAndGameTest {
         engine.cycleSubTarget()
         assertEquals(SubTargetSystem.ENGINES, engine.player.targetSubSystem)
         engine.lockedTargetId = enemy.id
-        engine.player.pos = enemy.pos - Vec3d(0.0, 0.0, 600.0)
+        engine.throttle = 0f
+        engine.player.pos = enemy.pos + Vec3d(0.0, 0.0, 320.0)
         engine.player.orientation = com.lotm.spaceodyssey.engine.Quat.IDENTITY
         enemy.enginesHp = 5f
         engine.fireLaserHeld = true
-        repeat(6) { engine.update(0.06f) }
+        repeat(8) { engine.update(0.06f) }
         engine.fireLaserHeld = false
         assertTrue("Targeting ENGINES must disable enemy engines", enemy.enginesDisabled)
 
