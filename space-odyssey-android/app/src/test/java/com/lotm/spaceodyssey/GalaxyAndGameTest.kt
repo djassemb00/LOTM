@@ -1,10 +1,12 @@
 package com.lotm.spaceodyssey
 
+import com.lotm.spaceodyssey.engine.AstronomicalUnits
+import com.lotm.spaceodyssey.engine.Vec3d
 import com.lotm.spaceodyssey.game.GalaxyGenerator
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.Language
 import com.lotm.spaceodyssey.game.LoadedSettings
-import com.lotm.spaceodyssey.game.PlayerState
+import com.lotm.spaceodyssey.game.ProceduralGalaxy
 import com.lotm.spaceodyssey.game.ResourceType
 import com.lotm.spaceodyssey.game.SaveManager
 import com.lotm.spaceodyssey.game.ShipHullType
@@ -17,9 +19,21 @@ import org.junit.Test
 class GalaxyAndGameTest {
 
     @Test
-    fun testGalaxyGenerationFiveSystems() {
+    fun testRealScaleFiveStorySystems() {
         val systems = GalaxyGenerator.generateGalaxy()
         assertEquals(5, systems.size)
+
+        val solis = systems[0]
+        assertEquals(AstronomicalUnits.SUN_RADIUS_METERS, solis.sunRadiusMeters, 1.0)
+        // Earth-scale Terra Nova at 1 AU
+        val terra = solis.planets[1]
+        assertEquals(AstronomicalUnits.EARTH_RADIUS_METERS, terra.radiusMeters, 1.0)
+        assertEquals(1.0 * AstronomicalUnits.AU_METERS, terra.orbitRadiusMeters, 1_000.0)
+        // Jupiter-scale Aurelia at 5.2 AU
+        val aurelia = solis.planets[2]
+        assertEquals(AstronomicalUnits.JUPITER_RADIUS_METERS, aurelia.radiusMeters, 1.0)
+        assertEquals(5.2 * AstronomicalUnits.AU_METERS, aurelia.orbitRadiusMeters, 1_000.0)
+
         for (sys in systems) {
             assertTrue(sys.planets.isNotEmpty())
             assertTrue(sys.stations.isNotEmpty())
@@ -30,12 +44,46 @@ class GalaxyAndGameTest {
     }
 
     @Test
-    fun testFlightCombatEconomyAndWarp() {
+    fun testFull100kLyProceduralMilkyWayGalaxy() {
+        // Galactic center should be densely populated
+        val coreStars = ProceduralGalaxy.findStarsNear(Vec3d(0.0, 0.0, 0.0), sectorRadius = 1, maxCount = 20)
+        assertTrue("Galactic core should contain stars", coreStars.isNotEmpty())
+
+        // Solar neighborhood (~26,000 ly out)
+        val solarNeighborhood = ProceduralGalaxy.findStarsNear(Vec3d(0.0, 22.0, 26_000.0), sectorRadius = 2, maxCount = 15)
+        assertTrue("Orion Spur should contain procedural stars", solarNeighborhood.isNotEmpty())
+
+        // Deterministic generation of full real-scale StarSystem from StarSummary
+        val target = coreStars.first()
+        val generatedA = ProceduralGalaxy.buildSystemFromSummary(target, emptyList())
+        val generatedB = ProceduralGalaxy.buildSystemFromSummary(target, emptyList())
+        assertEquals(generatedA.seed, generatedB.seed)
+        assertEquals(generatedA.planets.size, generatedB.planets.size)
+        assertTrue(generatedA.sunRadiusMeters >= 150_000_000.0)
+        assertTrue(generatedA.planets.all { it.radiusMeters >= 2_400_000.0 })
+        assertTrue(generatedA.stations.isNotEmpty())
+    }
+
+    @Test
+    fun testFlightSupercruiseCombatEconomyAndGalacticWarp() {
         val engine = GameEngine(soundEngine = null)
         val startZ = engine.player.pos.z
         engine.throttle = 1.0f
         repeat(30) { engine.update(0.03f) }
-        assertTrue("Ship should move forward along -Z", engine.player.pos.z < startZ)
+        assertTrue("Ship should move forward along -Z in meters", engine.player.pos.z < startZ)
+
+        // Supercruise (FSD) accelerates to high-c in deep space
+        engine.player.pos = Vec3d(0.0, 0.0, 2.5 * AstronomicalUnits.AU_METERS)
+        engine.toggleSupercruise()
+        assertTrue(engine.player.supercruiseActive)
+        engine.throttle = 1.0f
+        repeat(60) { engine.update(0.05f) }
+        assertTrue(
+            "Supercruise should exceed speed of light in deep space",
+            engine.player.vel.length() > AstronomicalUnits.SPEED_OF_LIGHT
+        )
+        engine.toggleSupercruise()
+        assertFalse(engine.player.supercruiseActive)
 
         // Fire laser & missile
         engine.fireLaserHeld = true
@@ -58,49 +106,55 @@ class GalaxyAndGameTest {
         assertTrue(engine.buyOrEquipShip(ShipHullType.TITAN))
         assertEquals(ShipHullType.TITAN, engine.player.hullType)
 
-        // Hyperjump warp
-        assertTrue(engine.triggerWarpToSystem(1))
+        // Galactic Hyperjump to a Procedural Star across the Milky Way
+        val coreStar = ProceduralGalaxy.findStarsNear(Vec3d(0.0, 0.0, 0.0), sectorRadius = 1, maxCount = 5).first()
+        assertTrue(engine.triggerWarpToSummary(coreStar))
         repeat(60) { engine.update(0.04f) }
-        assertEquals(1, engine.player.currentSystemIndex)
+        assertEquals(coreStar.seed, engine.currentSystem().seed)
+        assertEquals(-1, engine.player.currentSystemIndex)
     }
 
     @Test
-    fun testSaveManagerJsonRoundTrip() {
-        val systems = GalaxyGenerator.generateGalaxy()
-        val missions = GalaxyGenerator.defaultMissions()
-        val player = PlayerState().apply {
+    fun testSaveManagerRealScaleJsonRoundTrip() {
+        val engine = GameEngine(soundEngine = null)
+        // Jump to a procedural star in the Milky Way first
+        val deepStar = ProceduralGalaxy.findStarsNear(Vec3d(0.0, 0.0, 0.0), sectorRadius = 1, maxCount = 5).first()
+        engine.triggerWarpToSummary(deepStar)
+        repeat(60) { engine.update(0.04f) }
+
+        engine.player.apply {
             credits = 7777
             level = 4
-            currentSystemIndex = 2
             hullType = ShipHullType.PHANTOM
             unlockedShips.add(ShipHullType.PHANTOM)
             upgrades[UpgradeType.WEAPON] = 3
             addCargo(ResourceType.DARK_MATTER, 5)
+            pos = Vec3d(123_456_789_012.5, -5_000_000.0, AstronomicalUnits.AU_METERS)
         }
-        systems[0].planets[0].scanned = true
-        missions[0].progress = 1
+        engine.storySystems[0].planets[0].scanned = true
+        engine.missions[0].progress = 1
 
         val json = SaveManager.serializeState(
-            player,
-            missions,
-            systems,
+            engine.player,
+            engine.missions,
+            engine.storySystems,
+            engine.currentSystem(),
             LoadedSettings(Language.EN, gyroEnabled = true, flightAssist = false, muted = true)
         )
 
-        val restoredPlayer = PlayerState()
-        val restoredMissions = GalaxyGenerator.defaultMissions()
-        val restoredSystems = GalaxyGenerator.generateGalaxy()
-        val restoredSettings = SaveManager.deserializeState(json, restoredPlayer, restoredMissions, restoredSystems)
+        val restoredEngine = GameEngine(soundEngine = null)
+        val restoredSettings = SaveManager.deserializeState(json, restoredEngine)
 
-        assertEquals(7777, restoredPlayer.credits)
-        assertEquals(4, restoredPlayer.level)
-        assertEquals(2, restoredPlayer.currentSystemIndex)
-        assertEquals(ShipHullType.PHANTOM, restoredPlayer.hullType)
-        assertTrue(restoredPlayer.unlockedShips.contains(ShipHullType.PHANTOM))
-        assertEquals(3, restoredPlayer.upgrades[UpgradeType.WEAPON])
-        assertEquals(5, restoredPlayer.cargo[ResourceType.DARK_MATTER])
-        assertTrue(restoredSystems[0].planets[0].scanned)
-        assertEquals(1, restoredMissions[0].progress)
+        assertEquals(7777, restoredEngine.player.credits)
+        assertEquals(4, restoredEngine.player.level)
+        assertEquals(deepStar.seed, restoredEngine.currentSystem().seed)
+        assertEquals(deepStar.galPosLy.x, restoredEngine.currentSystem().galPosLy.x, 1e-3)
+        assertEquals(ShipHullType.PHANTOM, restoredEngine.player.hullType)
+        assertTrue(restoredEngine.player.unlockedShips.contains(ShipHullType.PHANTOM))
+        assertEquals(3, restoredEngine.player.upgrades[UpgradeType.WEAPON])
+        assertEquals(5, restoredEngine.player.cargo[ResourceType.DARK_MATTER])
+        assertTrue(restoredEngine.storySystems[0].planets[0].scanned)
+        assertEquals(1, restoredEngine.missions[0].progress)
         assertEquals(Language.EN, restoredSettings.language)
         assertTrue(restoredSettings.gyroEnabled)
         assertFalse(restoredSettings.flightAssist)

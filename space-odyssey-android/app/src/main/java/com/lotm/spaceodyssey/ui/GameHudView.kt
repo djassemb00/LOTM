@@ -22,6 +22,7 @@ import kotlin.math.sin
 interface HudCallbacks {
     fun onDockClicked()
     fun onMapClicked()
+    fun onNavClicked()
     fun onMissionsClicked()
     fun onMenuClicked()
 }
@@ -35,7 +36,7 @@ class GameHudView(
     private val density = resources.displayMetrics.density
 
     private val bgPanelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(175, 8, 16, 36)
+        color = Color.argb(178, 8, 16, 36)
         style = Paint.Style.FILL
     }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -50,7 +51,7 @@ class GameHudView(
     }
     private val subTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(148, 163, 184)
-        textSize = 10.5f * density
+        textSize = 10.2f * density
     }
     private val barBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(180, 15, 23, 42)
@@ -70,7 +71,6 @@ class GameHudView(
         pathEffect = DashPathEffect(floatArrayOf(6f * density, 5f * density), 0f)
     }
 
-    // Layout rects updated in onSizeChanged
     private var w = 1280f
     private var h = 720f
 
@@ -94,9 +94,11 @@ class GameHudView(
     private val btnMine = RectF()
     private val btnBoost = RectF()
     private val btnLock = RectF()
+    private val btnFsd = RectF()
 
     // Top-right mini buttons
     private val btnCam = RectF()
+    private val btnNav = RectF()
     private val btnMap = RectF()
     private val btnQuests = RectF()
     private val btnMenu = RectF()
@@ -157,13 +159,13 @@ class GameHudView(
 
         throttleRect.set(
             14f * d,
-            this.h * 0.36f,
+            this.h * 0.38f,
             46f * d,
             this.h - 28f * d
         )
 
-        val btnSize = 62f * d
-        val bigSize = 76f * d
+        val btnSize = 60f * d
+        val bigSize = 74f * d
         val rightEdge = this.w - 18f * d
         val bottomEdge = this.h - 18f * d
 
@@ -171,21 +173,22 @@ class GameHudView(
         btnMine.set(rightEdge - bigSize - 14f * d - btnSize, bottomEdge - btnSize, rightEdge - bigSize - 14f * d, bottomEdge)
         btnMissile.set(rightEdge - btnSize, bottomEdge - bigSize - 14f * d - btnSize, rightEdge, bottomEdge - bigSize - 14f * d)
         btnBoost.set(rightEdge - bigSize - 14f * d - btnSize, bottomEdge - btnSize - 14f * d - btnSize, rightEdge - bigSize - 14f * d, bottomEdge - btnSize - 14f * d)
-        btnLock.set(btnMine.left - 14f * d - 52f * d, bottomEdge - 52f * d, btnMine.left - 14f * d, bottomEdge)
+        btnLock.set(btnMine.left - 14f * d - 54f * d, bottomEdge - 54f * d, btnMine.left - 14f * d, bottomEdge)
+        btnFsd.set(btnLock.left, btnLock.top - 12f * d - 54f * d, btnLock.right, btnLock.top - 12f * d)
 
-        // Top right utility buttons
-        val topBtnW = 54f * d
-        val topBtnH = 32f * d
+        val topBtnW = 50f * d
+        val topBtnH = 31f * d
         val topY = 12f * d
-        btnMenu.set(this.w - 14f * d - topBtnW, topY, this.w - 14f * d, topY + topBtnH)
-        btnQuests.set(btnMenu.left - 8f * d - topBtnW, topY, btnMenu.left - 8f * d, topY + topBtnH)
-        btnMap.set(btnQuests.left - 8f * d - topBtnW, topY, btnQuests.left - 8f * d, topY + topBtnH)
-        btnCam.set(btnMap.left - 8f * d - topBtnW, topY, btnMap.left - 8f * d, topY + topBtnH)
+        btnMenu.set(this.w - 12f * d - topBtnW, topY, this.w - 12f * d, topY + topBtnH)
+        btnQuests.set(btnMenu.left - 6f * d - topBtnW, topY, btnMenu.left - 6f * d, topY + topBtnH)
+        btnMap.set(btnQuests.left - 6f * d - topBtnW, topY, btnQuests.left - 6f * d, topY + topBtnH)
+        btnNav.set(btnMap.left - 6f * d - topBtnW, topY, btnMap.left - 6f * d, topY + topBtnH)
+        btnCam.set(btnNav.left - 6f * d - topBtnW, topY, btnNav.left - 6f * d, topY + topBtnH)
 
         btnContext.set(
-            this.w * 0.5f - 115f * d,
+            this.w * 0.5f - 120f * d,
             this.h - 68f * d,
-            this.w * 0.5f + 115f * d,
+            this.w * 0.5f + 120f * d,
             this.h - 22f * d
         )
     }
@@ -216,7 +219,6 @@ class GameHudView(
                 val r = if (m.isLocked) 19f * d else 12f * d
                 strokePaint.color = m.color
                 strokePaint.strokeWidth = if (m.isLocked) 2.5f * d else 1.5f * d
-                // Corner bracket box
                 val x = proj.x
                 val y = proj.y
                 val len = r * 0.55f
@@ -229,17 +231,10 @@ class GameHudView(
                 canvas.drawLine(x + r, y + r, x + r - len, y + r, strokePaint)
                 canvas.drawLine(x + r, y + r, x + r, y + r - len, strokePaint)
 
-                // Label & distance
                 subTextPaint.color = m.color
                 subTextPaint.textAlign = Paint.Align.CENTER
-                val distStr = if (m.distanceMeters >= 1000) {
-                    String.format("%.1f km", m.distanceMeters / 1000f)
-                } else {
-                    "${m.distanceMeters} m"
-                }
-                canvas.drawText("${m.label} · $distStr", x, y - r - 6f * d, subTextPaint)
+                canvas.drawText("${m.label} · ${m.formattedDistance}", x, y - r - 6f * d, subTextPaint)
 
-                // Enemy HP bar
                 if (m.hpFraction >= 0f) {
                     val bw = 34f * d
                     val bh = 4f * d
@@ -254,7 +249,6 @@ class GameHudView(
                     )
                 }
             } else if (m.isLocked || m.color == Color.rgb(34, 197, 94) || m.color == Color.rgb(192, 132, 252)) {
-                // Edge direction arrow for important off-screen targets
                 val dx = proj.x - w * 0.5f
                 val dy = proj.y - h * 0.5f
                 val ang = atan2(dy, dx)
@@ -282,7 +276,7 @@ class GameHudView(
         val cx = w * 0.5f
         val cy = h * 0.5f
         val d = density
-        strokePaint.color = Color.argb(175, 56, 189, 248)
+        strokePaint.color = if (snap.supercruiseActive) Color.argb(210, 192, 132, 252) else Color.argb(175, 56, 189, 248)
         strokePaint.strokeWidth = 1.6f * d
         canvas.drawCircle(cx, cy, 14f * d, strokePaint)
         canvas.drawLine(cx - 24f * d, cy, cx - 10f * d, cy, strokePaint)
@@ -300,42 +294,44 @@ class GameHudView(
 
     private fun drawTopLeftInfo(canvas: Canvas, snap: HudSnapshot) {
         val d = density
-        val box = RectF(12f * d, 12f * d, 248f * d, 92f * d)
+        val box = RectF(12f * d, 12f * d, 268f * d, 106f * d)
         canvas.drawRoundRect(box, 10f * d, 10f * d, bgPanelPaint)
         borderPaint.color = Color.argb(180, 56, 189, 248)
         canvas.drawRoundRect(box, 10f * d, 10f * d, borderPaint)
 
         textPaint.color = Color.rgb(56, 189, 248)
-        textPaint.textSize = 13f * d
+        textPaint.textSize = 12.2f * d
         textPaint.textAlign = Paint.Align.LEFT
         val stars = "★".repeat(snap.dangerLevel.coerceIn(1, 5))
-        canvas.drawText("${snap.systemName}  $stars", 22f * d, 32f * d, textPaint)
+        canvas.drawText("${snap.systemName} [${snap.spectralClass}] $stars", 20f * d, 30f * d, textPaint)
+
+        subTextPaint.color = Color.rgb(192, 132, 252)
+        canvas.drawText(snap.galCoordLabel, 20f * d, 46f * d, subTextPaint)
 
         textPaint.color = Color.rgb(250, 204, 21)
-        textPaint.textSize = 12f * d
-        canvas.drawText("${Localization.creditsLabel(snap.language)}: ${snap.credits} CR", 22f * d, 50f * d, textPaint)
+        textPaint.textSize = 11.8f * d
+        canvas.drawText("${Localization.creditsLabel(snap.language)}: ${snap.credits} CR", 20f * d, 63f * d, textPaint)
 
         subTextPaint.color = Color.rgb(203, 213, 225)
-        subTextPaint.textAlign = Paint.Align.LEFT
         canvas.drawText(
             "${Localization.levelLabel(snap.language)} ${snap.level}  |  ${Localization.cargoLabel(snap.language)}: ${snap.cargoUsed}/${snap.cargoMax}",
-            22f * d,
-            68f * d,
+            20f * d,
+            79f * d,
             subTextPaint
         )
 
         if (snap.activeMissionText != null) {
             subTextPaint.color = Color.rgb(167, 243, 208)
-            canvas.drawText("◈ ${snap.activeMissionText}", 22f * d, 84f * d, subTextPaint)
+            canvas.drawText("◈ ${snap.activeMissionText}", 20f * d, 96f * d, subTextPaint)
         }
     }
 
     private fun drawTopRightStats(canvas: Canvas, snap: HudSnapshot) {
         val d = density
-        val boxRight = w - 14f * d
-        val boxLeft = boxRight - 224f * d
-        val boxTop = 50f * d
-        val boxBottom = 134f * d
+        val boxRight = w - 12f * d
+        val boxLeft = boxRight - 236f * d
+        val boxTop = 49f * d
+        val boxBottom = 135f * d
         val box = RectF(boxLeft, boxTop, boxRight, boxBottom)
         canvas.drawRoundRect(box, 10f * d, 10f * d, bgPanelPaint)
         canvas.drawRoundRect(box, 10f * d, 10f * d, borderPaint)
@@ -356,11 +352,15 @@ class GameHudView(
         drawStatBar(boxTop + 28f * d, Localization.hullLabel(snap.language), snap.hull, snap.maxHull, Color.rgb(34, 197, 94))
         drawStatBar(boxTop + 46f * d, Localization.fuelLabel(snap.language), snap.fuel, snap.maxFuel, Color.rgb(245, 158, 11))
 
-        textPaint.color = if (snap.boosting) Color.rgb(251, 146, 60) else Color.WHITE
-        textPaint.textSize = 11.5f * d
+        textPaint.color = when {
+            snap.supercruiseActive -> Color.rgb(192, 132, 252)
+            snap.boosting -> Color.rgb(251, 146, 60)
+            else -> Color.WHITE
+        }
+        textPaint.textSize = 11.2f * d
         textPaint.textAlign = Paint.Align.LEFT
         canvas.drawText(
-            "${Localization.speedLabel(snap.language)}: ${snap.speed.toInt()} m/s  |  🚀 ${snap.missiles}/${snap.maxMissiles}",
+            "${Localization.speedLabel(snap.language)}: ${snap.speedFormatted}  |  🚀 ${snap.missiles}/${snap.maxMissiles}",
             boxLeft + 10f * d,
             boxTop + 74f * d,
             textPaint
@@ -382,7 +382,6 @@ class GameHudView(
         canvas.drawLine(cx - rx, cy, cx + rx, cy, dashedPaint)
         canvas.drawLine(cx, cy - ry, cx, cy + ry, dashedPaint)
 
-        // Blips (dz negative is in front -> up on radar)
         for (b in snap.radarBlips) {
             val bx = cx + b.dx * rx * 0.92f
             val baseBy = cy + b.dz * ry * 0.92f
@@ -394,7 +393,6 @@ class GameHudView(
             canvas.drawCircle(bx, elevY, b.size * 0.65f * d, fillPaint)
         }
 
-        // Player center dot
         fillPaint.color = Color.WHITE
         canvas.drawCircle(cx, cy, 2.8f * d, fillPaint)
     }
@@ -406,12 +404,13 @@ class GameHudView(
             canvas.drawRoundRect(rect, 7f * d, 7f * d, fillPaint)
             canvas.drawRoundRect(rect, 7f * d, 7f * d, borderPaint)
             textPaint.color = Color.WHITE
-            textPaint.textSize = 10.5f * d
+            textPaint.textSize = 10f * d
             textPaint.textAlign = Paint.Align.CENTER
             canvas.drawText(label, rect.centerX(), rect.centerY() + 4f * d, textPaint)
         }
 
         drawMiniBtn(btnCam, Localization.btnCamera(snap.language))
+        drawMiniBtn(btnNav, Localization.btnNav(snap.language))
         drawMiniBtn(btnMap, Localization.btnMap(snap.language))
         drawMiniBtn(btnQuests, Localization.btnMissions(snap.language))
         drawMiniBtn(btnMenu, Localization.btnPause(snap.language))
@@ -425,7 +424,7 @@ class GameHudView(
         } else null
         if (msg == null) return
 
-        textPaint.textSize = 13f * d
+        textPaint.textSize = 12.5f * d
         val tw = textPaint.measureText(msg) + 34f * d
         val rect = RectF(w * 0.5f - tw * 0.5f, 96f * d, w * 0.5f + tw * 0.5f, 126f * d)
         fillPaint.color = Color.argb(200, 15, 23, 42)
@@ -471,7 +470,7 @@ class GameHudView(
         strokePaint.strokeWidth = 2.2f * d
         canvas.drawRoundRect(btnContext, 12f * d, 12f * d, strokePaint)
         textPaint.color = Color.WHITE
-        textPaint.textSize = 13f * d
+        textPaint.textSize = 12.5f * d
         textPaint.textAlign = Paint.Align.CENTER
         canvas.drawText(label, btnContext.centerX(), btnContext.centerY() + 5f * d, textPaint)
         textPaint.textAlign = Paint.Align.LEFT
@@ -479,7 +478,6 @@ class GameHudView(
 
     private fun drawLeftControls(canvas: Canvas, snap: HudSnapshot) {
         val d = density
-        // Throttle slider
         canvas.drawRoundRect(throttleRect, 8f * d, 8f * d, bgPanelPaint)
         canvas.drawRoundRect(throttleRect, 8f * d, 8f * d, borderPaint)
         val normThrottle = ((snap.throttle + 0.3f) / 1.3f).coerceIn(0f, 1f)
@@ -493,7 +491,6 @@ class GameHudView(
         subTextPaint.textAlign = Paint.Align.CENTER
         canvas.drawText("THR", throttleRect.centerX(), throttleRect.top - 6f * d, subTextPaint)
 
-        // Virtual Joystick
         fillPaint.color = Color.argb(95, 15, 23, 42)
         canvas.drawCircle(stickCenterX, stickCenterY, stickRadius, fillPaint)
         strokePaint.color = Color.argb(175, 56, 189, 248)
@@ -518,7 +515,7 @@ class GameHudView(
             strokePaint.strokeWidth = 2.2f * d
             canvas.drawCircle(rect.centerX(), rect.centerY(), rect.width() * 0.5f, strokePaint)
             textPaint.color = Color.WHITE
-            textPaint.textSize = 11f * d
+            textPaint.textSize = 10.2f * d
             textPaint.textAlign = Paint.Align.CENTER
             canvas.drawText(label, rect.centerX(), rect.centerY() + 4f * d, textPaint)
         }
@@ -528,6 +525,7 @@ class GameHudView(
         drawRoundBtn(btnMissile, "${Localization.btnMissile(snap.language)} (${snap.missiles})", Color.rgb(249, 115, 22), false)
         drawRoundBtn(btnBoost, Localization.btnBoost(snap.language), Color.rgb(250, 204, 21), engine.boostHeld)
         drawRoundBtn(btnLock, Localization.btnLockTarget(snap.language), Color.rgb(248, 113, 113), false)
+        drawRoundBtn(btnFsd, Localization.btnSupercruise(snap.language, snap.supercruiseActive), Color.rgb(192, 132, 252), snap.supercruiseActive)
         textPaint.textAlign = Paint.Align.LEFT
     }
 
@@ -545,14 +543,11 @@ class GameHudView(
 
         when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                val x = event.getX(idx)
-                val y = event.getY(idx)
-                handlePointerDown(pid, x, y)
+                handlePointerDown(pid, event.getX(idx), event.getY(idx))
             }
             MotionEvent.ACTION_MOVE -> {
                 for (i in 0 until event.pointerCount) {
-                    val mPid = event.getPointerId(i)
-                    handlePointerMove(mPid, event.getX(i), event.getY(i))
+                    handlePointerMove(event.getPointerId(i), event.getX(i), event.getY(i))
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
@@ -563,9 +558,9 @@ class GameHudView(
     }
 
     private fun handlePointerDown(pid: Int, x: Float, y: Float) {
-        // 1. Check UI buttons
         when {
             btnCam.contains(x, y) -> { engine.toggleCameraMode(); return }
+            btnNav.contains(x, y) -> { callbacks.onNavClicked(); return }
             btnMap.contains(x, y) -> { callbacks.onMapClicked(); return }
             btnQuests.contains(x, y) -> { callbacks.onMissionsClicked(); return }
             btnMenu.contains(x, y) -> { callbacks.onMenuClicked(); return }
@@ -574,7 +569,7 @@ class GameHudView(
                     ContextMode.DOCK -> callbacks.onDockClicked()
                     ContextMode.WARP -> {
                         val target = lastSnapshot?.nearWarpTargetIndex ?: -1
-                        if (target >= 0) engine.triggerWarpToSystem(target)
+                        if (target >= 0) engine.triggerWarpToStorySystem(target)
                     }
                     ContextMode.ORBITAL -> engine.harvestOrbitalAnomaly()
                     ContextMode.NONE -> Unit
@@ -604,9 +599,12 @@ class GameHudView(
                 engine.cycleLockTarget()
                 return
             }
+            btnFsd.contains(x, y) -> {
+                engine.toggleSupercruise()
+                return
+            }
         }
 
-        // 2. Throttle bar
         val expandedThrottle = RectF(throttleRect.left - 18f, throttleRect.top - 16f, throttleRect.right + 18f, throttleRect.bottom + 16f)
         if (expandedThrottle.contains(x, y) && throttlePointerId == -1) {
             throttlePointerId = pid
@@ -614,7 +612,6 @@ class GameHudView(
             return
         }
 
-        // 3. Left Joystick area
         if (x < w * 0.44f && stickPointerId == -1) {
             val dStick = hypot(x - stickCenterX, y - stickCenterY)
             if (dStick <= stickRadius * 2.1f) {
@@ -624,7 +621,6 @@ class GameHudView(
             }
         }
 
-        // 4. Free touch-drag area for Pitch / Yaw steering
         if (lookPointerId == -1) {
             lookPointerId = pid
             lastLookX = x
@@ -641,7 +637,6 @@ class GameHudView(
                 val dy = y - lastLookY
                 lastLookX = x
                 lastLookY = y
-                // Swipe right turns ship right (-yaw around +Y), swipe up pitches up (-dy)
                 val sens = 0.0038f
                 engine.addLookDelta(-dx * sens, -dy * sens)
             }
@@ -649,7 +644,7 @@ class GameHudView(
     }
 
     private fun handlePointerUp(pid: Int) {
-        when (val btn = pointerButtons.remove(pid)) {
+        when (pointerButtons.remove(pid)) {
             "laser" -> engine.fireLaserHeld = false
             "mine" -> engine.mineScanHeld = false
             "boost" -> engine.boostHeld = false

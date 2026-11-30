@@ -1,7 +1,7 @@
 package com.lotm.spaceodyssey.game
 
 import android.content.Context
-import com.lotm.spaceodyssey.engine.Vec3
+import com.lotm.spaceodyssey.engine.Vec3d
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,13 +14,14 @@ data class LoadedSettings(
 
 object SaveManager {
 
-    private const val PREF_NAME = "space_odyssey_save_v1"
+    private const val PREF_NAME = "space_odyssey_save_v2"
     private const val KEY_JSON = "game_state_json"
 
     fun serializeState(
         player: PlayerState,
         missions: List<Mission>,
-        systems: List<StarSystem>,
+        storySystems: List<StarSystem>,
+        activeSystem: StarSystem,
         settings: LoadedSettings
     ): String {
         val root = JSONObject()
@@ -30,9 +31,14 @@ object SaveManager {
         root.put("muted", settings.muted)
 
         root.put("sysIndex", player.currentSystemIndex)
-        root.put("px", player.pos.x.toDouble())
-        root.put("py", player.pos.y.toDouble())
-        root.put("pz", player.pos.z.toDouble())
+        root.put("sysSeed", player.currentSystemSeed)
+        root.put("gx", player.galPosLy.x)
+        root.put("gy", player.galPosLy.y)
+        root.put("gz", player.galPosLy.z)
+
+        root.put("px", player.pos.x)
+        root.put("py", player.pos.y)
+        root.put("pz", player.pos.z)
 
         root.put("hullType", player.hullType.id)
         root.put("hull", player.hull.toDouble())
@@ -61,7 +67,8 @@ object SaveManager {
 
         val scannedArr = JSONArray()
         val harvestedArr = JSONArray()
-        for (sys in systems) {
+        val allToSave = (storySystems + activeSystem).distinctBy { it.seed }
+        for (sys in allToSave) {
             for (p in sys.planets) {
                 if (p.scanned) scannedArr.put(p.id)
                 if (p.anomalyHarvested) harvestedArr.put(p.id)
@@ -86,21 +93,41 @@ object SaveManager {
 
     fun deserializeState(
         json: String,
-        player: PlayerState,
-        missions: MutableList<Mission>,
-        systems: List<StarSystem>
+        engine: GameEngine
     ): LoadedSettings {
         val root = JSONObject(json)
+        val player = engine.player
+        val missions = engine.missions
+        val systems = engine.storySystems
+
         val lang = if (root.optString("lang", "AR") == "EN") Language.EN else Language.AR
         val gyro = root.optBoolean("gyro", false)
         val assist = root.optBoolean("assist", true)
         val muted = root.optBoolean("muted", false)
 
-        player.currentSystemIndex = root.optInt("sysIndex", 0).coerceIn(0, systems.lastIndex)
-        player.pos = Vec3(
-            root.optDouble("px", 0.0).toFloat(),
-            root.optDouble("py", 35.0).toFloat(),
-            root.optDouble("pz", 1850.0).toFloat()
+        val sysIndex = root.optInt("sysIndex", 0)
+        val sysSeed = root.optLong("sysSeed", systems[0].seed)
+        val gx = root.optDouble("gx", systems[0].galPosLy.x)
+        val gy = root.optDouble("gy", systems[0].galPosLy.y)
+        val gz = root.optDouble("gz", systems[0].galPosLy.z)
+
+        if (sysIndex in systems.indices) {
+            engine.setActiveSystemDirect(systems[sysIndex])
+        } else {
+            val summary = ProceduralGalaxy.findStarsNear(Vec3d(gx, gy, gz), 1, 24)
+                .firstOrNull { it.seed == sysSeed }
+            if (summary != null) {
+                engine.setActiveSystemDirect(ProceduralGalaxy.buildSystemFromSummary(summary, systems))
+            } else {
+                engine.setActiveSystemDirect(systems[0])
+            }
+        }
+
+        val defaultPos = engine.initialSpawnPos(engine.currentSystem())
+        player.pos = Vec3d(
+            root.optDouble("px", defaultPos.x),
+            root.optDouble("py", defaultPos.y),
+            root.optDouble("pz", defaultPos.z)
         )
 
         val hullId = root.optString("hullType", ShipHullType.VANGUARD.id)
@@ -150,7 +177,7 @@ object SaveManager {
         if (harvestedArr != null) {
             for (i in 0 until harvestedArr.length()) harvestedSet.add(harvestedArr.optString(i))
         }
-        for (sys in systems) {
+        for (sys in (systems + engine.currentSystem()).distinctBy { it.seed }) {
             for (p in sys.planets) {
                 p.scanned = scannedSet.contains(p.id)
                 p.anomalyHarvested = harvestedSet.contains(p.id)
@@ -172,15 +199,15 @@ object SaveManager {
         return LoadedSettings(lang, gyro, assist, muted)
     }
 
-    fun saveToPrefs(
-        context: Context,
-        player: PlayerState,
-        missions: List<Mission>,
-        systems: List<StarSystem>,
-        settings: LoadedSettings
-    ) {
+    fun saveToPrefs(context: Context, engine: GameEngine, settings: LoadedSettings) {
         try {
-            val json = serializeState(player, missions, systems, settings)
+            val json = serializeState(
+                engine.player,
+                engine.missions,
+                engine.storySystems,
+                engine.currentSystem(),
+                settings
+            )
             context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_JSON, json)
@@ -189,16 +216,11 @@ object SaveManager {
         }
     }
 
-    fun loadFromPrefs(
-        context: Context,
-        player: PlayerState,
-        missions: MutableList<Mission>,
-        systems: List<StarSystem>
-    ): LoadedSettings? {
+    fun loadFromPrefs(context: Context, engine: GameEngine): LoadedSettings? {
         return try {
             val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
                 .getString(KEY_JSON, null) ?: return null
-            deserializeState(raw, player, missions, systems)
+            deserializeState(raw, engine)
         } catch (_: Throwable) {
             null
         }

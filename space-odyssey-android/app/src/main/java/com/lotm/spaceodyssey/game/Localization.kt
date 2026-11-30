@@ -24,12 +24,18 @@ object Localization {
     fun btnMissile(lang: Language) = text(lang, "صاروخ", "MISSILE")
     fun btnMineScan(lang: Language) = text(lang, "تعدين/مسح", "MINE/SCAN")
     fun btnBoost(lang: Language) = text(lang, "توربو", "BOOST")
+    fun btnSupercruise(lang: Language, active: Boolean) = if (active) {
+        text(lang, "ضوئية ✓", "FSD ON")
+    } else {
+        text(lang, "سرعة ضوئية", "SUPERCRUISE")
+    }
     fun btnDock(lang: Language) = text(lang, "رسو بالمحطة", "DOCK STATION")
     fun btnWarp(lang: Language) = text(lang, "قفز عبر البوابة", "WARP GATE")
     fun btnOrbitalHarvest(lang: Language) = text(lang, "جمع شذوذ الكوكب", "HARVEST ANOMALY")
     fun btnLockTarget(lang: Language) = text(lang, "تثبيت هدف", "LOCK")
     fun btnCamera(lang: Language) = text(lang, "كاميرا", "CAM")
-    fun btnMap(lang: Language) = text(lang, "المجرة", "MAP")
+    fun btnMap(lang: Language) = text(lang, "المجرة", "GALAXY")
+    fun btnNav(lang: Language) = text(lang, "الكواكب", "NAV")
     fun btnMissions(lang: Language) = text(lang, "المهام", "QUESTS")
     fun btnPause(lang: Language) = text(lang, "القائمة", "MENU")
 
@@ -50,7 +56,17 @@ object Localization {
     fun repairHull(lang: Language) = text(lang, "إصلاح الهيكل بالكامل", "Full Hull Repair")
     fun refuelShip(lang: Language) = text(lang, "تعبئة الوقود", "Refuel Hyperdrive")
 
-    fun galaxyMapTitle(lang: Language) = text(lang, "خريطة المجرة — القفز الفائق", "Galaxy Star Map — Hyperdrive Jump")
+    fun galaxyMapTitle(lang: Language) = text(
+        lang,
+        "مجرة درب التبانة — 100,000 سنة ضوئية (~100 مليار نجم)",
+        "Milky Way Galaxy — 100,000 Light-Years (~100B Stars)"
+    )
+    fun systemNavTitle(lang: Language) = text(
+        lang,
+        "ملاحة النظام النجمي (أبعاد فلكية حقيقية)",
+        "System Navigation (Real Astronomical Scale)"
+    )
+    fun lockDestination(lang: Language) = text(lang, "توجيه الهدف", "Lock Nav")
     fun jumpToSystem(lang: Language) = text(lang, "قفز فائق", "Hyperjump")
     fun currentHere(lang: Language) = text(lang, "موقعك الحالي", "Current Location")
 
@@ -81,7 +97,7 @@ object Localization {
 
     fun orbitalZoneMsg(lang: Language, planetName: String) = text(
         lang,
-        "دخول المدار الجوي: $planetName",
+        "دخول المدار الحقيقي للكوكب: $planetName",
         "ENTERING ORBITAL ZONE: $planetName"
     )
 

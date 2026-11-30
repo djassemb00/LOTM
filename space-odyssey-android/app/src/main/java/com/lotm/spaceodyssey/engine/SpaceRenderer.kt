@@ -4,10 +4,13 @@ import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import com.lotm.spaceodyssey.game.CameraMode
 import com.lotm.spaceodyssey.game.GameEngine
+import com.lotm.spaceodyssey.game.Planet
 import com.lotm.spaceodyssey.game.ShipHullType
+import com.lotm.spaceodyssey.game.StarSystem
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.cos
+import kotlin.math.log10
 import kotlin.math.sin
 
 class SpaceRenderer(
@@ -34,16 +37,24 @@ class SpaceRenderer(
     private var asteroidMeshes: Array<GpuMesh?> = arrayOfNulls(3)
 
     private var lastFrameNs = System.nanoTime()
-    private var smoothCamPos = Vec3(0f, 40f, 1865f)
+    private var smoothCamPos = Vec3d.ZERO
     private var smoothCamUp = Vec3.UP
     private var smoothFov = 62f
 
-    private val projMat = FloatArray(16)
+    private val projFarMat = FloatArray(16)
+    private val projNearMat = FloatArray(16)
     private val viewMat = FloatArray(16)
-    private val viewProjMat = FloatArray(16)
+    private val viewProjFarMat = FloatArray(16)
+    private val viewProjNearMat = FloatArray(16)
     private val modelMat = FloatArray(16)
 
     private var aspect = 16f / 9f
+
+    private data class CelestialRenderItem(
+        val isSun: Boolean,
+        val planet: Planet?,
+        val distanceMeters: Double
+    )
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0.01f, 0.015f, 0.035f, 1f)
@@ -58,7 +69,7 @@ class SpaceRenderer(
         fxShader = ShaderProgram(ShaderProgram.FX_VS, ShaderProgram.FX_FS, "fx")
 
         skyboxMesh = GpuMesh(MeshFactory.createSkyboxCube())
-        sphereMesh = GpuMesh(MeshFactory.createSphere(26, 40))
+        sphereMesh = GpuMesh(MeshFactory.createSphere(28, 44))
         ringMesh = GpuMesh(MeshFactory.createRing(0.56f, 1.0f, 64))
         unitBoxMesh = GpuMesh(MeshFactory.createUnitBox(1f, 1f, 1f))
         octaMesh = GpuMesh(MeshFactory.createOctahedron(1f, 0.88f, 0.25f))
@@ -73,7 +84,7 @@ class SpaceRenderer(
         }
 
         lastFrameNs = System.nanoTime()
-        smoothCamPos = engine.player.pos + Vec3(0f, 5f, 16f)
+        smoothCamPos = engine.player.pos + Vec3d(0.0, 18.0, 68.0)
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -99,77 +110,96 @@ class SpaceRenderer(
         }
     }
 
+    private fun isOccludedByPlanet(objPos: Vec3d, camPos: Vec3d, planets: List<Planet>): Boolean {
+        val toObj = objPos - camPos
+        val objDist = toObj.length()
+        if (objDist < 1.0) return false
+        val dir = toObj / objDist
+        for (p in planets) {
+            val toP = p.pos - camPos
+            val pDist = toP.length()
+            if (pDist >= objDist) continue
+            val proj = toP.dot(dir)
+            if (proj <= 0.0) continue
+            val perpSq = toP.lengthSq() - proj * proj
+            if (perpSq < p.radiusMeters * p.radiusMeters * 0.96) return true
+        }
+        return false
+    }
+
     private fun renderSceneLocked(dt: Float) {
         val sys = engine.currentSystem()
         val player = engine.player
-        val shipFwd = player.orientation.forward()
-        val shipUp = player.orientation.up()
+        val shipFwdD = player.orientation.forwardDouble()
+        val shipUpD = player.orientation.upDouble()
+        val shipUp = shipUpD.toVec3()
 
-        // Dynamic FOV during boost / warp
         val targetFov = when {
             engine.warpTimer > 0f -> 88f
-            engine.boostHeld && player.fuel > 0.5f -> 74f
+            player.supercruiseActive -> 78f
+            engine.boostHeld && player.fuel > 0.5f -> 72f
             else -> 62f
         }
         smoothFov += (targetFov - smoothFov) * (dt * 6f).coerceIn(0f, 1f)
-        Mat4.perspective(smoothFov, aspect, 0.4f, 16000f, projMat)
+        Mat4.perspective(smoothFov, aspect, 20f, 350_000f, projFarMat)
+        Mat4.perspective(smoothFov, aspect, 1.5f, 650_000f, projNearMat)
 
-        // Compute Camera Pose
-        val desiredCamPos: Vec3
-        val desiredLookTarget: Vec3
+        val desiredCamPos: Vec3d
+        val desiredLookTarget: Vec3d
         val desiredUp: Vec3
         when (engine.cameraMode) {
             CameraMode.CHASE -> {
-                desiredCamPos = player.pos - shipFwd * 13.5f + shipUp * 4.0f
-                desiredLookTarget = player.pos + shipFwd * 24f
+                desiredCamPos = player.pos - shipFwdD * 68.0 + shipUpD * 19.0
+                desiredLookTarget = player.pos + shipFwdD * 140.0
                 desiredUp = shipUp
             }
             CameraMode.COCKPIT -> {
-                desiredCamPos = player.pos + shipFwd * 1.1f + shipUp * 0.55f
-                desiredLookTarget = desiredCamPos + shipFwd * 30f
+                desiredCamPos = player.pos + shipFwdD * 6.0 + shipUpD * 3.0
+                desiredLookTarget = desiredCamPos + shipFwdD * 180.0
                 desiredUp = shipUp
             }
             CameraMode.ORBIT -> {
-                val a = engine.totalTime * 0.45f
-                desiredCamPos = player.pos + Vec3(cos(a) * 18f, 5.5f, sin(a) * 18f)
+                val a = engine.totalTime * 0.45
+                desiredCamPos = player.pos + Vec3d(cos(a) * 95.0, 26.0, sin(a) * 95.0)
                 desiredLookTarget = player.pos
                 desiredUp = Vec3.UP
             }
         }
 
-        if (engine.cameraMode == CameraMode.COCKPIT) {
+        // Snap camera closely in double precision so high-c supercruise never lags camera behind ship!
+        if (engine.cameraMode == CameraMode.COCKPIT || player.supercruiseActive) {
             smoothCamPos = desiredCamPos
             smoothCamUp = desiredUp
         } else {
-            smoothCamPos = smoothCamPos.lerp(desiredCamPos, (dt * 12f).coerceIn(0f, 1f))
+            smoothCamPos = smoothCamPos.lerp(desiredCamPos, (dt * 14.0).coerceIn(0.0, 1.0))
             smoothCamUp = smoothCamUp.lerp(desiredUp, (dt * 10f).coerceIn(0f, 1f)).normalized()
         }
 
-        val lookRel = desiredLookTarget - smoothCamPos
+        val lookRel = (desiredLookTarget - smoothCamPos).toVec3()
         Mat4.lookAt(Vec3.ZERO, lookRel, smoothCamUp, viewMat)
-        Mat4.multiply(projMat, viewMat, viewProjMat)
+        Mat4.multiply(projFarMat, viewMat, viewProjFarMat)
+        Mat4.multiply(projNearMat, viewMat, viewProjNearMat)
 
-        // Publish camera state for 3D HUD marker projection
         System.arraycopy(viewMat, 0, engine.lastViewRotMatrix, 0, 16)
-        System.arraycopy(projMat, 0, engine.lastProjMatrix, 0, 16)
+        System.arraycopy(projNearMat, 0, engine.lastProjMatrix, 0, 16)
         engine.lastCameraPos = smoothCamPos
 
-        val relSunDir = (sys.sunPos - smoothCamPos).normalized()
+        val relSunDir = (sys.sunPos - smoothCamPos).normalized().toVec3()
 
         // -----------------------------------------------------------------
-        // PASS 1: SKYBOX (Procedural 3D Stars + Nebula)
+        // PASS 1: PROCEDURAL SKYBOX (Twinkling Stars + Galactic Nebula)
         // -----------------------------------------------------------------
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glDepthMask(false)
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         skyboxShader?.let { s ->
             s.use()
-            s.setMat4("uViewProj", viewProjMat)
+            s.setMat4("uViewProj", viewProjNearMat)
             s.setFloat("uTime", engine.totalTime)
-            s.setFloat("uWarpFactor", if (engine.warpTimer > 0f) 1f else 0f)
+            s.setFloat("uWarpFactor", if (engine.warpTimer > 0f || player.supercruiseActive) 0.7f else 0f)
             s.setVec3("uNebulaA", sys.nebulaA)
             s.setVec3("uNebulaB", sys.nebulaB)
-            s.setVec3("uSunDir", (sys.sunPos - player.pos).normalized())
+            s.setVec3("uSunDir", (sys.sunPos - player.pos).normalized().toVec3())
             skyboxMesh?.draw()
         }
         GLES30.glEnable(GLES30.GL_CULL_FACE)
@@ -177,105 +207,178 @@ class SpaceRenderer(
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
 
         // -----------------------------------------------------------------
-        // PASS 2: SUN / STAR
+        // PASS 2: FAR ASTRONOMICAL PASS (Exact Angular Size across AU!)
         // -----------------------------------------------------------------
-        starShader?.let { s ->
-            s.use()
-            Mat4.composeTRS(
-                sys.sunPos - smoothCamPos,
-                Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 0.03f),
-                Vec3(sys.sunRadius, sys.sunRadius, sys.sunRadius),
-                modelMat
-            )
-            s.setMat4("uModel", modelMat)
-            s.setMat4("uViewProj", viewProjMat)
-            s.setFloat("uTime", engine.totalTime)
-            s.setVec3("uCoreColor", sys.starCoreColor)
-            s.setVec3("uEdgeColor", sys.starEdgeColor)
-            sphereMesh?.draw()
+        val celestials = ArrayList<CelestialRenderItem>(sys.planets.size + 1)
+        celestials.add(CelestialRenderItem(true, null, (sys.sunPos - smoothCamPos).length()))
+        for (p in sys.planets) {
+            celestials.add(CelestialRenderItem(false, p, (p.pos - smoothCamPos).length()))
         }
+        celestials.sortByDescending { it.distanceMeters }
 
-        // -----------------------------------------------------------------
-        // PASS 3: PROCEDURAL 3D PLANETS
-        // -----------------------------------------------------------------
-        planetShader?.let { s ->
-            s.use()
-            s.setMat4("uViewProj", viewProjMat)
-            s.setFloat("uTime", engine.totalTime)
-            s.setVec3("uSunColor", sys.sunLightColor)
+        for (item in celestials) {
+            val d = item.distanceMeters.coerceAtLeast(1_000.0)
+            val scaledD = (25_000.0 + log10(d) * 6_000.0).toFloat()
+            val scaleFactor = scaledD.toDouble() / d
 
-            for (p in sys.planets) {
-                val sunDirFromPlanet = (sys.sunPos - p.pos).normalized()
-                Mat4.composeTRS(
-                    p.pos - smoothCamPos,
-                    Quat.fromAxisAngle(Vec3.UP, p.axialSpin),
-                    Vec3(p.radius, p.radius, p.radius),
-                    modelMat
-                )
-                s.setMat4("uModel", modelMat)
-                s.setInt("uPlanetType", p.type.shaderId)
-                s.setFloat("uSeed", p.seed)
-                s.setVec3("uColorA", p.colorA)
-                s.setVec3("uColorB", p.colorB)
-                s.setVec3("uAtmoColor", p.atmoColor)
-                s.setVec3("uSunDir", sunDirFromPlanet)
-                sphereMesh?.draw()
+            if (item.isSun) {
+                val dir = ((sys.sunPos - smoothCamPos) / d).toVec3()
+                val vPos = dir * scaledD
+                val vRad = (sys.sunRadiusMeters * scaleFactor).toFloat().coerceAtLeast(18f)
+
+                starShader?.let { s ->
+                    s.use()
+                    Mat4.composeTRS(
+                        vPos,
+                        Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 0.03f),
+                        Vec3(vRad, vRad, vRad),
+                        modelMat
+                    )
+                    s.setMat4("uModel", modelMat)
+                    s.setMat4("uViewProj", viewProjFarMat)
+                    s.setFloat("uTime", engine.totalTime)
+                    s.setVec3("uCoreColor", sys.starCoreColor)
+                    s.setVec3("uEdgeColor", sys.starEdgeColor)
+                    sphereMesh?.draw()
+                }
+                fxShader?.let { fx ->
+                    fx.use()
+                    fx.setMat4("uViewProj", viewProjFarMat)
+                    fx.setFloat("uTime", engine.totalTime)
+                    GLES30.glDepthMask(false)
+                    GLES30.glEnable(GLES30.GL_BLEND)
+                    GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
+                    GLES30.glDisable(GLES30.GL_CULL_FACE)
+                    Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(vRad * 1.26f, vRad * 1.26f, vRad * 1.26f), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 1)
+                    fx.setVec4("uFxColor", sys.starEdgeColor.x, sys.starEdgeColor.y, sys.starEdgeColor.z, 0.58f)
+                    sphereMesh?.draw()
+                    GLES30.glEnable(GLES30.GL_CULL_FACE)
+                    GLES30.glDisable(GLES30.GL_BLEND)
+                    GLES30.glDepthMask(true)
+                }
+            } else if (item.planet != null) {
+                val p = item.planet
+                val dir = ((p.pos - smoothCamPos) / d).toVec3()
+                val vPos = dir * scaledD
+                val vRad = (p.radiusMeters * scaleFactor).toFloat().coerceAtLeast(10f)
+                val sunDirFromPlanet = (sys.sunPos - p.pos).normalized().toVec3()
+
+                planetShader?.let { s ->
+                    s.use()
+                    s.setMat4("uViewProj", viewProjFarMat)
+                    s.setFloat("uTime", engine.totalTime)
+                    s.setVec3("uSunColor", sys.sunLightColor)
+                    Mat4.composeTRS(
+                        vPos,
+                        Quat.fromAxisAngle(Vec3.UP, p.axialSpin),
+                        Vec3(vRad, vRad, vRad),
+                        modelMat
+                    )
+                    s.setMat4("uModel", modelMat)
+                    s.setInt("uPlanetType", p.type.shaderId)
+                    s.setFloat("uSeed", p.seed)
+                    s.setVec3("uColorA", p.colorA)
+                    s.setVec3("uColorB", p.colorB)
+                    s.setVec3("uAtmoColor", p.atmoColor)
+                    s.setVec3("uSunDir", sunDirFromPlanet)
+                    sphereMesh?.draw()
+                }
+
+                fxShader?.let { fx ->
+                    fx.use()
+                    fx.setMat4("uViewProj", viewProjFarMat)
+                    fx.setFloat("uTime", engine.totalTime)
+                    GLES30.glDepthMask(false)
+                    GLES30.glEnable(GLES30.GL_BLEND)
+                    GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+                    GLES30.glDisable(GLES30.GL_CULL_FACE)
+
+                    if (p.hasRings) {
+                        val ringQ = Quat.fromAxisAngle(Vec3(0.25f, 0f, 1f), 0.34f)
+                        val ringScale = vRad * 2.25f
+                        Mat4.composeTRS(vPos, ringQ, Vec3(ringScale, 1f, ringScale), modelMat)
+                        fx.setMat4("uModel", modelMat)
+                        fx.setInt("uFxMode", 2)
+                        fx.setVec4("uFxColor", p.ringColor.x, p.ringColor.y, p.ringColor.z, 0.72f)
+                        ringMesh?.draw()
+                    }
+                    val haloScale = vRad * 1.045f
+                    Mat4.composeTRS(vPos, Quat.IDENTITY, Vec3(haloScale, haloScale, haloScale), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 1)
+                    fx.setVec4("uFxColor", p.atmoColor.x, p.atmoColor.y, p.atmoColor.z, 0.44f)
+                    sphereMesh?.draw()
+
+                    GLES30.glEnable(GLES30.GL_CULL_FACE)
+                    GLES30.glDisable(GLES30.GL_BLEND)
+                    GLES30.glDepthMask(true)
+                }
             }
         }
 
         // -----------------------------------------------------------------
-        // PASS 4: LIT 3D MESHES (Stations, Gates, Asteroids, Ships, Loot)
+        // PASS 3: NEAR LOCAL PASS (1:1 Real SI Meters around Camera!)
         // -----------------------------------------------------------------
+        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
+        val localDrawMaxSq = 450_000.0 * 450_000.0
+
         litShader?.let { s ->
             s.use()
-            s.setMat4("uViewProj", viewProjMat)
+            s.setMat4("uViewProj", viewProjNearMat)
             s.setVec3("uSunDir", relSunDir)
             s.setVec3("uSunColor", sys.sunLightColor)
-            s.setVec3("uAmbientColor", 0.24f, 0.28f, 0.38f)
+            s.setVec3("uAmbientColor", 0.26f, 0.30f, 0.40f)
             s.setVec3("uTintColor", 1f, 1f, 1f)
-            s.setFloat("uEmissive", 0.12f)
+            s.setFloat("uEmissive", 0.14f)
             s.setFloat("uFlash", 0f)
-            s.setFloat("uSpecular", 0.45f)
+            s.setFloat("uSpecular", 0.48f)
 
-            // Space Stations
+            // Space Stations (3.6 km wide rotating megastructures!)
             for (st in sys.stations) {
+                if (st.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                if (isOccludedByPlanet(st.pos, smoothCamPos, sys.planets)) continue
                 Mat4.composeTRS(
-                    st.pos - smoothCamPos,
+                    (st.pos - smoothCamPos).toVec3(),
                     Quat.fromAxisAngle(Vec3.UP, st.spinAngle),
-                    Vec3(26f, 26f, 26f),
+                    Vec3(720f, 720f, 720f),
                     modelMat
                 )
                 s.setMat4("uModel", modelMat)
-                s.setFloat("uEmissive", 0.22f)
+                s.setFloat("uEmissive", 0.24f)
                 stationMesh?.draw()
             }
 
-            // Warp Gates
+            // Warp Gates (3.2 km wide!)
             for (wg in sys.warpGates) {
+                if (wg.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                if (isOccludedByPlanet(wg.pos, smoothCamPos, sys.planets)) continue
                 val qTilt = Quat.fromAxisAngle(Vec3.RIGHT, 1.5708f) * Quat.fromAxisAngle(Vec3.UP, wg.spinAngle)
                 Mat4.composeTRS(
-                    wg.pos - smoothCamPos,
+                    (wg.pos - smoothCamPos).toVec3(),
                     qTilt,
-                    Vec3(24f, 24f, 24f),
+                    Vec3(700f, 700f, 700f),
                     modelMat
                 )
                 s.setMat4("uModel", modelMat)
                 s.setVec3("uTintColor", 0.85f + wg.glowColor.x * 0.3f, 0.85f + wg.glowColor.y * 0.3f, 0.9f + wg.glowColor.z * 0.3f)
-                s.setFloat("uEmissive", 0.30f)
+                s.setFloat("uEmissive", 0.32f)
                 warpGateMesh?.draw()
             }
 
-            // Asteroids
+            // Asteroids (85 m - 295 m rocks)
             s.setVec3("uTintColor", 1f, 1f, 1f)
-            s.setFloat("uEmissive", 0.04f)
-            s.setFloat("uSpecular", 0.14f)
+            s.setFloat("uEmissive", 0.05f)
+            s.setFloat("uSpecular", 0.16f)
             for (ast in sys.asteroids) {
                 if (!ast.alive) continue
-                if (ast.pos.distanceSqTo(smoothCamPos) > 6500f * 6500f) continue
+                if (ast.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val r = ast.radiusMeters.toFloat()
                 Mat4.composeTRS(
-                    ast.pos - smoothCamPos,
+                    (ast.pos - smoothCamPos).toVec3(),
                     Quat.fromAxisAngle(ast.rotAxis, ast.rotAngle),
-                    Vec3(ast.radius, ast.radius, ast.radius),
+                    Vec3(r, r, r),
                     modelMat
                 )
                 s.setMat4("uModel", modelMat)
@@ -283,15 +386,16 @@ class SpaceRenderer(
                 asteroidMeshes[ast.variant % 3]?.draw()
             }
 
-            // Enemies
+            // Enemy Ships
             s.setFloat("uSpecular", 0.55f)
             s.setFloat("uEmissive", 0.18f)
             for (e in sys.enemies) {
                 if (!e.alive) continue
+                if (e.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
                 Mat4.composeTRS(
-                    e.pos - smoothCamPos,
+                    (e.pos - smoothCamPos).toVec3(),
                     e.orientation,
-                    Vec3(e.scale, e.scale, e.scale),
+                    Vec3(e.scaleMeters, e.scaleMeters, e.scaleMeters),
                     modelMat
                 )
                 s.setMat4("uModel", modelMat)
@@ -304,6 +408,7 @@ class SpaceRenderer(
             s.setFloat("uFlash", 0f)
             s.setFloat("uEmissive", 0.55f)
             for (pod in engine.lootPods) {
+                if (pod.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
                 val res = pod.resourceType
                 if (res != null) {
                     s.setVec3("uTintColor", res.colorR, res.colorG, res.colorB)
@@ -311,25 +416,25 @@ class SpaceRenderer(
                     s.setVec3("uTintColor", 1f, 0.85f, 0.25f)
                 }
                 Mat4.composeTRS(
-                    pod.pos - smoothCamPos,
+                    (pod.pos - smoothCamPos).toVec3(),
                     Quat.fromAxisAngle(Vec3(0.4f, 1f, 0.2f), pod.spinAngle),
-                    Vec3(2.8f, 2.8f, 2.8f),
+                    Vec3(24f, 24f, 24f),
                     modelMat
                 )
                 s.setMat4("uModel", modelMat)
                 octaMesh?.draw()
             }
 
-            // Player Ship
+            // Player Ship (~32m fighter!)
             if (engine.cameraMode != CameraMode.COCKPIT) {
                 s.setVec3("uTintColor", 1f, 1f, 1f)
                 s.setFloat("uFlash", player.hitFlash)
                 s.setFloat("uEmissive", 0.22f)
                 s.setFloat("uSpecular", 0.65f)
                 Mat4.composeTRS(
-                    player.pos - smoothCamPos,
+                    (player.pos - smoothCamPos).toVec3(),
                     player.orientation,
-                    Vec3(1.2f, 1.2f, 1.2f),
+                    Vec3(7.5f, 7.5f, 7.5f),
                     modelMat
                 )
                 s.setMat4("uModel", modelMat)
@@ -343,54 +448,26 @@ class SpaceRenderer(
         }
 
         // -----------------------------------------------------------------
-        // PASS 5: TRANSLUCENT RINGS, ATMOSPHERES, SHIELDS (Alpha Blend)
+        // PASS 4: NEAR ADDITIVE & SHIELD FX
         // -----------------------------------------------------------------
         fxShader?.let { fx ->
             fx.use()
-            fx.setMat4("uViewProj", viewProjMat)
+            fx.setMat4("uViewProj", viewProjNearMat)
             fx.setFloat("uTime", engine.totalTime)
 
             GLES30.glDepthMask(false)
             GLES30.glEnable(GLES30.GL_BLEND)
-            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
             GLES30.glDisable(GLES30.GL_CULL_FACE)
 
-            // Planetary Rings & Atmospheric Halos
-            for (p in sys.planets) {
-                if (p.hasRings) {
-                    val ringQ = Quat.fromAxisAngle(Vec3(0.25f, 0f, 1f), 0.34f)
-                    val ringScale = p.radius * 2.25f
-                    Mat4.composeTRS(
-                        p.pos - smoothCamPos,
-                        ringQ,
-                        Vec3(ringScale, 1f, ringScale),
-                        modelMat
-                    )
-                    fx.setMat4("uModel", modelMat)
-                    fx.setInt("uFxMode", 2)
-                    fx.setVec4("uFxColor", p.ringColor.x, p.ringColor.y, p.ringColor.z, 0.72f)
-                    ringMesh?.draw()
-                }
-                // Subtle Fresnel Halo shell
-                val haloScale = p.radius * 1.045f
+            // Player Shield Bubble
+            if (engine.cameraMode != CameraMode.COCKPIT && player.shield > 0f &&
+                (player.hitFlash > 0.05f || engine.boostHeld || player.supercruiseActive)
+            ) {
+                GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
                 Mat4.composeTRS(
-                    p.pos - smoothCamPos,
+                    (player.pos - smoothCamPos).toVec3(),
                     Quat.IDENTITY,
-                    Vec3(haloScale, haloScale, haloScale),
-                    modelMat
-                )
-                fx.setMat4("uModel", modelMat)
-                fx.setInt("uFxMode", 1)
-                fx.setVec4("uFxColor", p.atmoColor.x, p.atmoColor.y, p.atmoColor.z, 0.42f)
-                sphereMesh?.draw()
-            }
-
-            // Player Shield Bubble (visible when hit or boosting)
-            if (engine.cameraMode != CameraMode.COCKPIT && player.shield > 0f && (player.hitFlash > 0.05f || engine.boostHeld)) {
-                Mat4.composeTRS(
-                    player.pos - smoothCamPos,
-                    Quat.IDENTITY,
-                    Vec3(4.3f, 3.2f, 4.8f),
+                    Vec3(26f, 20f, 29f),
                     modelMat
                 )
                 fx.setMat4("uModel", modelMat)
@@ -399,32 +476,17 @@ class SpaceRenderer(
                 sphereMesh?.draw()
             }
 
-            // -----------------------------------------------------------------
-            // PASS 6: ADDITIVE FX (Sun Corona, Lasers, Mining Beam, Particles)
-            // -----------------------------------------------------------------
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE)
 
-            // Sun Corona Halo
-            val coronaScale = sys.sunRadius * 1.24f
-            Mat4.composeTRS(
-                sys.sunPos - smoothCamPos,
-                Quat.IDENTITY,
-                Vec3(coronaScale, coronaScale, coronaScale),
-                modelMat
-            )
-            fx.setMat4("uModel", modelMat)
-            fx.setInt("uFxMode", 1)
-            fx.setVec4("uFxColor", sys.starEdgeColor.x, sys.starEdgeColor.y, sys.starEdgeColor.z, 0.55f)
-            sphereMesh?.draw()
-
-            // Warp Gate Glowing Portal Core
+            // Warp Gate Vortex Cores
             fx.setInt("uFxMode", 1)
             for (wg in sys.warpGates) {
+                if (wg.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
                 val qTilt = Quat.fromAxisAngle(Vec3.RIGHT, 1.5708f)
                 Mat4.composeTRS(
-                    wg.pos - smoothCamPos,
+                    (wg.pos - smoothCamPos).toVec3(),
                     qTilt,
-                    Vec3(35f, 4f, 35f),
+                    Vec3(1050f, 120f, 1050f),
                     modelMat
                 )
                 fx.setMat4("uModel", modelMat)
@@ -435,12 +497,13 @@ class SpaceRenderer(
             // Laser Bolts & Missiles
             fx.setInt("uFxMode", 0)
             for (proj in engine.projectiles) {
-                val dir = proj.vel.normalized()
+                if (proj.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val dir = proj.vel.normalized().toVec3()
                 val q = Quat.lookRotation(dir, Vec3.UP)
-                val sx = if (proj.isMissile) 0.85f else 0.36f
-                val sz = if (proj.isMissile) 4.2f else 6.8f
+                val sx = if (proj.isMissile) 5.5f else 2.8f
+                val sz = if (proj.isMissile) 28f else 52f
                 Mat4.composeTRS(
-                    proj.pos - smoothCamPos,
+                    (proj.pos - smoothCamPos).toVec3(),
                     q,
                     Vec3(sx, sx, sz),
                     modelMat
@@ -450,29 +513,33 @@ class SpaceRenderer(
                 unitBoxMesh?.draw()
             }
 
-            // Live Mining / Orbital Scan Beam
+            // Live Mining / Planetary Orbital Scan Beam
             val beamTarget = engine.miningBeamTarget
             if (beamTarget != null) {
-                val start = player.pos + shipFwd * 2.2f
+                val start = player.pos + shipFwdD * 14.0
                 val diff = beamTarget - start
-                val len = diff.length()
-                if (len > 1f) {
-                    val mid = (start + beamTarget) * 0.5f
-                    val q = Quat.lookRotation(diff.normalized(), Vec3.UP)
-                    val pulse = 0.55f + 0.25f * sin(engine.totalTime * 28f)
+                val fullLen = diff.length()
+                if (fullLen > 1.0) {
+                    val clampedLen = fullLen.coerceAtMost(35_000.0)
+                    val beamDir = diff / fullLen
+                    val end = start + beamDir * clampedLen
+                    val mid = (start + end) * 0.5
+                    val q = Quat.lookRotation(beamDir.toVec3(), Vec3.UP)
+                    val pulse = 3.2f + 1.4f * sin(engine.totalTime * 28f)
                     Mat4.composeTRS(
-                        mid - smoothCamPos,
+                        (mid - smoothCamPos).toVec3(),
                         q,
-                        Vec3(pulse, pulse, len),
+                        Vec3(pulse, pulse, clampedLen.toFloat()),
                         modelMat
                     )
                     fx.setMat4("uModel", modelMat)
-                    fx.setVec4("uFxColor", 0.25f, 0.95f, 1.0f, 0.82f)
+                    fx.setVec4("uFxColor", 0.25f, 0.95f, 1.0f, 0.85f)
                     unitBoxMesh?.draw()
                 }
             }
 
-            // Particles (Thrusters, Explosions, Sparks, Warp Streaks)
+            // Local Particles (relative to player!)
+            val playerRelCam = (player.pos - smoothCamPos).toVec3()
             for (p in engine.particles.particles) {
                 if (!p.active) continue
                 val alpha = (p.life / p.maxLife).coerceIn(0f, 1f)
@@ -482,9 +549,9 @@ class SpaceRenderer(
                     Quat.IDENTITY
                 }
                 Mat4.composeTRS(
-                    p.pos - smoothCamPos,
+                    playerRelCam + p.pos,
                     q,
-                    Vec3(p.size, p.size, p.size * p.streakLength),
+                    Vec3(p.size * 4f, p.size * 4f, p.size * 4f * p.streakLength),
                     modelMat
                 )
                 fx.setMat4("uModel", modelMat)

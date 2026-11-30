@@ -42,7 +42,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         soundEngine = SoundEngine()
         engine = GameEngine(soundEngine)
 
-        val loaded = SaveManager.loadFromPrefs(this, engine.player, engine.missions, engine.systems)
+        val loaded = SaveManager.loadFromPrefs(this, engine)
         if (loaded != null) {
             engine.language = loaded.language
             engine.gyroEnabled = loaded.gyroEnabled
@@ -108,7 +108,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
             if (lastGyroNs != 0L) {
                 val dt = ((event.timestamp - lastGyroNs) * 1e-9f).coerceIn(0f, 0.05f)
-                // Landscape gyro mapping: x -> yaw, y -> pitch
                 val yawRate = event.values[0] * 0.75f
                 val pitchRate = -event.values[1] * 0.75f
                 if (kotlin.math.abs(yawRate) > 0.03f || kotlin.math.abs(pitchRate) > 0.03f) {
@@ -125,9 +124,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         synchronized(engine.stateLock) {
             SaveManager.saveToPrefs(
                 this,
-                engine.player,
-                engine.missions,
-                engine.systems,
+                engine,
                 LoadedSettings(
                     language = engine.language,
                     gyroEnabled = engine.gyroEnabled,
@@ -147,6 +144,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
     override fun onMapClicked() {
         runOnUiThread {
             OverlayDialogs.showGalaxyMapDialog(this, engine) { saveProgress() }
+        }
+    }
+
+    override fun onNavClicked() {
+        runOnUiThread {
+            OverlayDialogs.showSystemNavDialog(this, engine) { saveProgress() }
         }
     }
 

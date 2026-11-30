@@ -1,8 +1,10 @@
 package com.lotm.spaceodyssey.game
 
+import com.lotm.spaceodyssey.engine.AstronomicalUnits
+import com.lotm.spaceodyssey.engine.Quat
 import com.lotm.spaceodyssey.engine.ScreenProjection
 import com.lotm.spaceodyssey.engine.Vec3
-import com.lotm.spaceodyssey.engine.Quat
+import com.lotm.spaceodyssey.engine.Vec3d
 
 enum class CameraMode {
     CHASE, COCKPIT, ORBIT
@@ -15,7 +17,7 @@ enum class ShipHullType(
     val descAr: String,
     val descEn: String,
     val price: Int,
-    val baseMaxSpeed: Float,
+    val baseMaxSpeed: Double,
     val baseHull: Float,
     val baseShield: Float,
     val baseCargo: Int,
@@ -25,23 +27,23 @@ enum class ShipHullType(
     VANGUARD(
         "vanguard",
         "فانغارد - كشافة", "Vanguard Scout",
-        "مقاتلة متوازنة ورشيقة لاستكشاف الفضاء والقتال",
-        "Balanced nimble starfighter for exploration & dogfights",
-        0, 145f, 120f, 90f, 24, 0.17f, 4
+        "مقاتلة سريعة مجهزة بمحرك طيران فوق ضوئي لاستكشاف المجرة",
+        "Nimble starfighter equipped with Frame Shift Supercruise",
+        0, 1_450.0, 120f, 90f, 24, 0.17f, 4
     ),
     TITAN(
         "titan",
         "تايتان - حاملة ثقيلة", "Titan Heavy Hauler",
         "سفينة مدرعة بسعة شحن ضخمة ودروع قوية للتجارة والتعدين",
         "Armored freighter with huge cargo hold & heavy shields",
-        4500, 118f, 250f, 175f, 65, 0.21f, 6
+        4500, 1_100.0, 250f, 175f, 65, 0.21f, 6
     ),
     PHANTOM(
         "phantom",
         "فانتوم - مقاتلة شبحية", "Phantom Interceptor",
         "أسرع مركبة هجومية بمدافع ليزر سريعة وقدرة صواريخ عالية",
         "Ultra-fast assault interceptor with rapid twin cannons",
-        9800, 195f, 165f, 140f, 32, 0.11f, 10
+        9800, 2_100.0, 165f, 140f, 32, 0.11f, 10
     )
 }
 
@@ -51,12 +53,12 @@ enum class UpgradeType(
     val nameEn: String,
     val baseCost: Int
 ) {
-    ENGINE("engine", "محركات الدفع", "Thruster Engines", 450),
+    ENGINE("engine", "محركات الدفع والسرعة الضوئية", "Thrusters & FSD Drive", 450),
     WEAPON("weapon", "مدافع البلازما", "Plasma Cannons", 520),
     SHIELD("shield", "مولّد الدروع", "Shield Generator", 500),
     HULL("hull", "تدريع الهيكل", "Hull Armor", 420),
     CARGO("cargo", "مخزن الشحن", "Cargo Bay", 380),
-    SCANNER("scanner", "ليزر التعدين والمسح", "Mining & Scanner", 400)
+    SCANNER("scanner", "ليزر التعدين والماسح المجري", "Mining & Galactic Scanner", 400)
 }
 
 enum class ResourceType(
@@ -96,10 +98,10 @@ class Planet(
     val descEn: String,
     val type: PlanetType,
     val seed: Float,
-    val orbitRadius: Float,
-    val orbitSpeed: Float,
-    var orbitAngle: Float,
-    val radius: Float,
+    val orbitRadiusMeters: Double,
+    val orbitSpeed: Double,
+    var orbitAngle: Double,
+    val radiusMeters: Double,
     val colorA: Vec3,
     val colorB: Vec3,
     val atmoColor: Vec3,
@@ -110,16 +112,19 @@ class Planet(
     var anomalyHarvested: Boolean = false,
     var axialSpin: Float = 0f
 ) {
-    var pos: Vec3 = Vec3.ZERO
+    var pos: Vec3d = Vec3d.ZERO
+
+    fun minSafeDistanceMeters(): Double = radiusMeters + (radiusMeters * 0.004).coerceAtLeast(15_000.0)
+    fun orbitalScanRangeMeters(): Double = radiusMeters * 1.18 + 30_000.0
 }
 
 class SpaceStation(
     val id: String,
     val nameAr: String,
     val nameEn: String,
-    val pos: Vec3,
-    val radius: Float = 68f,
-    val dockRange: Float = 155f,
+    var pos: Vec3d,
+    val radiusMeters: Double = 1_800.0,
+    val dockRangeMeters: Double = 6_500.0,
     val marketMultipliers: MutableMap<ResourceType, Float> = HashMap()
 ) {
     var spinAngle: Float = 0f
@@ -129,18 +134,19 @@ class WarpGate(
     val id: String,
     val nameAr: String,
     val nameEn: String,
-    val pos: Vec3,
+    var pos: Vec3d,
+    val targetSystemSeed: Long,
     val targetSystemIndex: Int,
     val glowColor: Vec3
 ) {
     var spinAngle: Float = 0f
-    val triggerRange: Float = 135f
+    val triggerRangeMeters: Double = 7_500.0
 }
 
 class Asteroid(
     val id: String,
-    var pos: Vec3,
-    val radius: Float,
+    var pos: Vec3d,
+    val radiusMeters: Double,
     val variant: Int,
     val oreType: ResourceType,
     var hp: Float,
@@ -161,17 +167,17 @@ class EnemyShip(
     val id: String,
     val nameAr: String,
     val nameEn: String,
-    var pos: Vec3,
-    var vel: Vec3 = Vec3.ZERO,
+    var pos: Vec3d,
+    var vel: Vec3d = Vec3d.ZERO,
     var orientation: Quat = Quat.IDENTITY,
     var hp: Float,
     val maxHp: Float,
     var shield: Float,
     val maxShield: Float,
-    val scale: Float = 1.6f,
+    val scaleMeters: Float = 14f,
     val isBoss: Boolean = false,
     val bountyCredits: Int = 250,
-    val homeAnchor: Vec3 = pos,
+    val homeAnchor: Vec3d = pos,
     var aiState: EnemyAiState = EnemyAiState.PATROL,
     var fireCooldown: Float = 1.2f,
     var hitFlash: Float = 0f,
@@ -181,8 +187,8 @@ class EnemyShip(
 }
 
 class Projectile(
-    var pos: Vec3,
-    var vel: Vec3,
+    var pos: Vec3d,
+    var vel: Vec3d,
     val isPlayer: Boolean,
     val isMissile: Boolean,
     val targetEnemyId: String?,
@@ -193,12 +199,12 @@ class Projectile(
 
 class LootPod(
     val id: String,
-    var pos: Vec3,
-    var vel: Vec3,
+    var pos: Vec3d,
+    var vel: Vec3d,
     val resourceType: ResourceType?,
     val resourceAmount: Int,
     val credits: Int,
-    var life: Float = 45f,
+    var life: Float = 65f,
     var spinAngle: Float = 0f
 )
 
@@ -224,20 +230,39 @@ data class Mission(
     val isCompleted: Boolean get() = progress >= targetCount
 }
 
+data class StarSummary(
+    val seed: Long,
+    val storyIndex: Int, // 0..4 for story systems, -1 for any procedural star in the 100B-star galaxy
+    val nameAr: String,
+    val nameEn: String,
+    val descAr: String,
+    val descEn: String,
+    val spectralClass: String,
+    val dangerLevel: Int,
+    val galPosLy: Vec3d,
+    val sunRadiusMeters: Double,
+    val starCoreColor: Vec3,
+    val starEdgeColor: Vec3,
+    val sunLightColor: Vec3,
+    val nebulaA: Vec3,
+    val nebulaB: Vec3
+)
+
 class StarSystem(
-    val index: Int,
+    val index: Int, // 0..4 story systems or -1 procedural
+    val seed: Long,
     val id: String,
     val nameAr: String,
     val nameEn: String,
     val descAr: String,
     val descEn: String,
+    val spectralClass: String,
     val dangerLevel: Int,
-    val mapX: Float,
-    val mapY: Float,
+    val galPosLy: Vec3d,
     val starCoreColor: Vec3,
     val starEdgeColor: Vec3,
     val sunLightColor: Vec3,
-    val sunRadius: Float,
+    val sunRadiusMeters: Double,
     val nebulaA: Vec3,
     val nebulaB: Vec3,
     val planets: MutableList<Planet>,
@@ -246,13 +271,19 @@ class StarSystem(
     val asteroids: MutableList<Asteroid>,
     val enemies: MutableList<EnemyShip>
 ) {
-    val sunPos: Vec3 = Vec3.ZERO
+    val sunPos: Vec3d = Vec3d.ZERO
 }
 
 class PlayerState {
-    var pos: Vec3 = Vec3(0f, 35f, 1850f)
-    var vel: Vec3 = Vec3.ZERO
+    var pos: Vec3d = Vec3d.ZERO
+    var vel: Vec3d = Vec3d.ZERO
     var orientation: Quat = Quat.IDENTITY
+
+    var galPosLy: Vec3d = Vec3d(0.0, 22.0, 26_000.0)
+    var currentSystemSeed: Long = 1001L
+    var currentSystemIndex: Int = 0
+
+    var supercruiseActive: Boolean = false
 
     var hullType: ShipHullType = ShipHullType.VANGUARD
     val upgrades: MutableMap<UpgradeType, Int> = HashMap<UpgradeType, Int>().apply {
@@ -275,16 +306,16 @@ class PlayerState {
     var shieldRegenDelay: Float = 0f
     var hitFlash: Float = 0f
 
-    var currentSystemIndex: Int = 0
     val cargo: MutableMap<ResourceType, Int> = HashMap()
 
     fun maxHull(): Float = hullType.baseHull + (upgrades[UpgradeType.HULL]!! - 1) * 45f
     fun maxShield(): Float = hullType.baseShield + (upgrades[UpgradeType.SHIELD]!! - 1) * 35f
-    fun maxSpeed(): Float = hullType.baseMaxSpeed + (upgrades[UpgradeType.ENGINE]!! - 1) * 24f
+    fun maxSublightSpeed(): Double = hullType.baseMaxSpeed + (upgrades[UpgradeType.ENGINE]!! - 1) * 320.0
+    fun maxSupercruiseC(): Double = 60.0 + (upgrades[UpgradeType.ENGINE]!! - 1) * 55.0
     fun maxCargo(): Int = hullType.baseCargo + (upgrades[UpgradeType.CARGO]!! - 1) * 14
     fun laserDamage(): Float = 16f + (upgrades[UpgradeType.WEAPON]!! - 1) * 7f
     fun miningPower(): Float = 26f + (upgrades[UpgradeType.SCANNER]!! - 1) * 12f
-    fun scanRange(): Float = 420f + (upgrades[UpgradeType.SCANNER]!! - 1) * 90f
+    fun scanRangeMeters(): Double = 4_800.0 + (upgrades[UpgradeType.SCANNER]!! - 1) * 1_200.0
     fun maxMissiles(): Int = hullType.missileCap + (upgrades[UpgradeType.WEAPON]!! - 1)
 
     fun usedCargo(): Int = cargo.values.sum()
@@ -320,7 +351,7 @@ data class RadarBlip(
 data class TargetMarker(
     val id: String,
     val label: String,
-    val distanceMeters: Int,
+    val formattedDistance: String,
     val projection: ScreenProjection,
     val color: Int,
     val hpFraction: Float = -1f,
@@ -330,9 +361,11 @@ data class TargetMarker(
 data class HudSnapshot(
     val language: Language,
     val systemName: String,
+    val spectralClass: String,
     val dangerLevel: Int,
-    val speed: Float,
-    val maxSpeed: Float,
+    val galCoordLabel: String,
+    val speedFormatted: String,
+    val supercruiseActive: Boolean,
     val throttle: Float,
     val boosting: Boolean,
     val hull: Float,
@@ -351,6 +384,7 @@ data class HudSnapshot(
     val markers: List<TargetMarker>,
     val nearStationName: String?,
     val nearWarpGateName: String?,
+    val nearWarpTargetSeed: Long,
     val nearWarpTargetIndex: Int,
     val nearOrbitalPlanetName: String?,
     val nearOrbitalCanHarvest: Boolean,

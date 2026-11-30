@@ -1,11 +1,12 @@
 package com.lotm.spaceodyssey.game
 
 import com.lotm.spaceodyssey.audio.SoundEngine
+import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.Mat4
 import com.lotm.spaceodyssey.engine.ParticleSystem
 import com.lotm.spaceodyssey.engine.Quat
 import com.lotm.spaceodyssey.engine.Vec3
-import kotlin.math.PI
+import com.lotm.spaceodyssey.engine.Vec3d
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -16,7 +17,9 @@ class GameEngine(
 ) {
     val stateLock = Any()
 
-    val systems: List<StarSystem> = GalaxyGenerator.generateGalaxy()
+    val storySystems: List<StarSystem> = GalaxyGenerator.generateGalaxy()
+    private var activeSystem: StarSystem = storySystems[0]
+
     val player = PlayerState()
     val missions: MutableList<Mission> = GalaxyGenerator.defaultMissions()
     val projectiles = ArrayList<Projectile>(128)
@@ -31,9 +34,9 @@ class GameEngine(
     var paused: Boolean = false
 
     // Real-time flight inputs (set by UI thread)
-    @Volatile var stickX: Float = 0f       // Strafe (-1..1)
-    @Volatile var stickY: Float = 0f       // Forward/Back (-1..1, +1 = forward)
-    @Volatile var throttle: Float = 0.25f  // Cruise throttle (-0.3..1.0)
+    @Volatile var stickX: Float = 0f
+    @Volatile var stickY: Float = 0f
+    @Volatile var throttle: Float = 0.25f
     @Volatile var boostHeld: Boolean = false
     @Volatile var fireLaserHeld: Boolean = false
     @Volatile var mineScanHeld: Boolean = false
@@ -42,12 +45,12 @@ class GameEngine(
     @Volatile private var pendingPitchDelta: Float = 0f
     @Volatile private var pendingRollDelta: Float = 0f
 
-    // Combat / Mining / Warp runtime state
+    // Combat / Mining / Nav / Warp runtime state
     var lockedTargetId: String? = null
-    var miningBeamTarget: Vec3? = null
+    var miningBeamTarget: Vec3d? = null
     var miningBeamProgress: Float = 0f
     var warpTimer: Float = 0f
-    var warpTargetSystemIndex: Int = -1
+    private var pendingWarpSummary: StarSummary? = null
     var totalTime: Float = 0f
 
     private var statusBanner: String? = null
@@ -57,11 +60,35 @@ class GameEngine(
     // Camera matrices updated by renderer for HUD 3D projection
     val lastViewRotMatrix = FloatArray(16).also { Mat4.identity(it) }
     val lastProjMatrix = FloatArray(16).also { Mat4.identity(it) }
-    var lastCameraPos: Vec3 = player.pos
+    var lastCameraPos: Vec3d = Vec3d.ZERO
     var viewportW: Float = 1280f
     var viewportH: Float = 720f
 
-    fun currentSystem(): StarSystem = systems[player.currentSystemIndex]
+    init {
+        player.pos = initialSpawnPos(activeSystem)
+        player.galPosLy = activeSystem.galPosLy
+        player.currentSystemSeed = activeSystem.seed
+        player.currentSystemIndex = activeSystem.index
+        lastCameraPos = player.pos + Vec3d(0.0, 12.0, 42.0)
+    }
+
+    fun initialSpawnPos(sys: StarSystem): Vec3d {
+        val st = sys.stations.firstOrNull()
+        return if (st != null) {
+            st.pos + Vec3d(0.0, 1_200.0, 14_500.0)
+        } else {
+            Vec3d(0.0, 1_200.0, AstronomicalUnits.AU_METERS)
+        }
+    }
+
+    fun currentSystem(): StarSystem = activeSystem
+
+    fun setActiveSystemDirect(sys: StarSystem) {
+        activeSystem = sys
+        player.currentSystemIndex = sys.index
+        player.currentSystemSeed = sys.seed
+        player.galPosLy = sys.galPosLy
+    }
 
     fun addLookDelta(yawRad: Float, pitchRad: Float, rollRad: Float = 0f) {
         pendingYawDelta += yawRad
@@ -85,12 +112,45 @@ class GameEngine(
         statusBannerTimer = duration
     }
 
+    fun toggleSupercruise() {
+        synchronized(stateLock) {
+            if (warpTimer > 0f) return
+            player.supercruiseActive = !player.supercruiseActive
+            soundEngine?.playClick()
+            if (player.supercruiseActive) {
+                if (throttle < 0.35f) throttle = 0.65f
+                showBanner(
+                    Localization.text(language, "تم تفعيل محرك السرعة فوق الضوئية (FSD)", "Supercruise FSD Engaged"),
+                    2.2f
+                )
+            } else {
+                showBanner(
+                    Localization.text(language, "العودة للطيران دون الضوئي", "Disengaged Supercruise"),
+                    1.8f
+                )
+            }
+        }
+    }
+
+    fun lockNavigationTarget(targetId: String) {
+        synchronized(stateLock) {
+            lockedTargetId = targetId
+            soundEngine?.playClick()
+        }
+    }
+
     fun resetNewGame() {
         synchronized(stateLock) {
             val fresh = PlayerState()
-            player.pos = fresh.pos
-            player.vel = Vec3.ZERO
+            activeSystem = storySystems[0]
+            player.pos = initialSpawnPos(activeSystem)
+            player.vel = Vec3d.ZERO
             player.orientation = Quat.IDENTITY
+            player.galPosLy = activeSystem.galPosLy
+            player.currentSystemIndex = 0
+            player.currentSystemSeed = activeSystem.seed
+            player.supercruiseActive = false
+
             player.hullType = ShipHullType.VANGUARD
             UpgradeType.entries.forEach { player.upgrades[it] = 1 }
             player.unlockedShips.clear()
@@ -102,10 +162,9 @@ class GameEngine(
             player.xp = 0
             player.level = 1
             player.missiles = player.maxMissiles()
-            player.currentSystemIndex = 0
             player.cargo.clear()
 
-            for (sys in systems) {
+            for (sys in storySystems) {
                 for (p in sys.planets) {
                     p.scanned = false
                     p.anomalyHarvested = false
@@ -118,6 +177,7 @@ class GameEngine(
             particles.clear()
             lockedTargetId = null
             warpTimer = 0f
+            pendingWarpSummary = null
             throttle = 0.25f
             showBanner(Localization.text(language, "بدأت رحلة جديدة في المجرة!", "New galaxy odyssey started!"))
         }
@@ -136,13 +196,13 @@ class GameEngine(
 
             val sys = currentSystem()
 
-            // Update planetary orbits & spins
+            // Real-scale slow orbital precession & planetary axial spin
             for (p in sys.planets) {
                 p.orbitAngle += p.orbitSpeed * dt
-                p.axialSpin += 0.06f * dt
-                p.pos = Vec3(cos(p.orbitAngle) * p.orbitRadius, 0f, sin(p.orbitAngle) * p.orbitRadius)
+                p.axialSpin += 0.025f * dt
+                p.pos = Vec3d(cos(p.orbitAngle) * p.orbitRadiusMeters, 0.0, sin(p.orbitAngle) * p.orbitRadiusMeters)
             }
-            for (st in sys.stations) st.spinAngle += 0.14f * dt
+            for (st in sys.stations) st.spinAngle += 0.12f * dt
             for (wg in sys.warpGates) wg.spinAngle += 0.35f * dt
             for (ast in sys.asteroids) {
                 if (!ast.alive) continue
@@ -150,20 +210,21 @@ class GameEngine(
                 if (ast.hitFlash > 0f) ast.hitFlash = (ast.hitFlash - dt * 5f).coerceAtLeast(0f)
             }
 
-            // Handle Warp Drive transition
+            // Galactic Hyperdrive transition
             if (warpTimer > 0f) {
                 warpTimer -= dt
-                val fwd = player.orientation.forward()
+                val fwdD = player.orientation.forwardDouble()
+                val fwd = fwdD.toVec3()
                 val right = player.orientation.right()
                 val up = player.orientation.up()
                 repeat(3) {
-                    particles.emitWarpStreak(player.pos, fwd, right, up)
+                    particles.emitWarpStreak(Vec3.ZERO, fwd, right, up)
                 }
-                player.vel = fwd * (player.maxSpeed() * 3.8f)
-                player.pos = player.pos + player.vel * dt
+                player.vel = fwdD * 18_000.0
+                player.pos = player.pos + player.vel * dt.toDouble()
                 particles.update(dt)
-                if (warpTimer <= 0f && warpTargetSystemIndex in systems.indices) {
-                    completeSystemTransition(warpTargetSystemIndex)
+                if (warpTimer <= 0f && pendingWarpSummary != null) {
+                    completeSystemTransition(pendingWarpSummary!!)
                 }
                 return
             }
@@ -178,7 +239,6 @@ class GameEngine(
     }
 
     private fun updatePlayerFlight(dt: Float, sys: StarSystem) {
-        // Consume accumulated look deltas
         val dyaw = pendingYawDelta
         val dpitch = pendingPitchDelta
         val droll = pendingRollDelta
@@ -193,69 +253,103 @@ class GameEngine(
             player.orientation = (yawQ * pitchQ * rollQ * player.orientation).normalized()
         }
 
-        // Gentle roll auto-leveling when flight assist is enabled
         if (flightAssist && abs(droll) < 1e-4f) {
-            val fwd = player.orientation.forward()
-            if (abs(fwd.y) < 0.92f) {
-                val desiredQ = Quat.lookRotation(fwd, Vec3.UP)
+            val fwdF = player.orientation.forward()
+            if (abs(fwdF.y) < 0.92f) {
+                val desiredQ = Quat.lookRotation(fwdF, Vec3.UP)
                 player.orientation = player.orientation.slerp(desiredQ, (dt * 1.4f).coerceIn(0f, 0.25f))
             }
         }
 
-        val fwd = player.orientation.forward()
-        val right = player.orientation.right()
+        val fwd = player.orientation.forwardDouble()
+        val right = player.orientation.rightDouble()
 
-        val canBoost = boostHeld && player.fuel > 0.5f
+        val canBoost = boostHeld && player.fuel > 0.5f && !player.supercruiseActive
         if (canBoost) {
-            player.fuel = (player.fuel - dt * 5.5f).coerceAtLeast(0f)
+            player.fuel = (player.fuel - dt * 4.5f).coerceAtLeast(0f)
         } else {
-            // Slow solar recharge of auxiliary fuel
             player.fuel = (player.fuel + dt * 0.45f).coerceAtMost(player.maxFuel)
         }
 
-        val maxSpd = player.maxSpeed() * (if (canBoost) 1.95f else 1.0f)
-        val forwardDrive = (throttle + stickY * 0.75f).coerceIn(-0.45f, 1.2f)
-        val desiredVel = fwd * (forwardDrive * maxSpd) + right * (stickX * maxSpd * 0.55f)
+        // Dynamic gravity-well modulated Supercruise (Frame Shift Drive) vs Sublight Thrusters
+        val maxSpd: Double
+        if (player.supercruiseActive) {
+            // Find closest celestial gravity well
+            var minSurfaceDist = (player.pos.length() - sys.sunRadiusMeters).coerceAtLeast(1_000.0)
+            for (p in sys.planets) {
+                val sd = (player.pos.distanceTo(p.pos) - p.radiusMeters).coerceAtLeast(1_000.0)
+                if (sd < minSurfaceDist) minSurfaceDist = sd
+            }
+            // Check proximity to locked station/gate for safe auto drop-out
+            val nearStationDrop = sys.stations.any { it.pos.distanceTo(player.pos) < 18_000.0 }
+            val nearGateDrop = sys.warpGates.any { it.pos.distanceTo(player.pos) < 18_000.0 }
 
-        val accelRate = if (flightAssist) 4.2f else 1.4f
-        player.vel = player.vel.lerp(desiredVel, (dt * accelRate).coerceIn(0f, 1f))
-        player.pos = player.pos + player.vel * dt
+            if (minSurfaceDist < 180_000.0 || (throttle > 0.1f && (nearStationDrop || nearGateDrop) && player.vel.length() > 15_000.0)) {
+                // Safe orbital drop-out if diving close to station/planet
+                if (minSurfaceDist < 60_000.0) {
+                    player.supercruiseActive = false
+                    player.vel = fwd * 1_200.0
+                    showBanner(Localization.text(language, "خروج آمن من السرعة الضوئية", "Safe Supercruise Disengage"), 2.0f)
+                }
+            }
 
-        // Keep ship inside star system boundary (soft turnback boundary at 9500)
-        val distFromOrigin = player.pos.length()
-        if (distFromOrigin > 9500f) {
-            player.pos = player.pos.normalized() * 9500f
-            player.vel = -player.pos.normalized() * 40f
+            // Elite-style continuous gravity-well supercruise curve:
+            // Far in deep space (> 0.05 AU): up to maxSupercruiseC() * c
+            // Near planets (60 km .. 50,000 km): smoothly ramps down for effortless precision approaches!
+            val gravityRatio = (minSurfaceDist / (AstronomicalUnits.AU_METERS * 0.15)).coerceIn(0.0, 1.0)
+            val topSupercruiseMps = player.maxSupercruiseC() * AstronomicalUnits.SPEED_OF_LIGHT
+            maxSpd = 60_000.0 + topSupercruiseMps * (gravityRatio * gravityRatio)
+        } else {
+            maxSpd = player.maxSublightSpeed() * (if (canBoost) 2.2 else 1.0)
         }
 
-        // Star & Planet collision prevention
-        val minSunDist = sys.sunRadius + 45f
-        if (distFromOrigin < minSunDist) {
+        val forwardDrive = (throttle + stickY * 0.75f).coerceIn(-0.45f, 1.2f).toDouble()
+        val desiredVel = fwd * (forwardDrive * maxSpd) +
+            right * (stickX.toDouble() * (if (player.supercruiseActive) maxSpd * 0.15 else maxSpd * 0.55))
+
+        val accelRate = if (player.supercruiseActive) 3.0 else if (flightAssist) 4.2 else 1.4
+        player.vel = player.vel.lerp(desiredVel, (dt.toDouble() * accelRate).coerceIn(0.0, 1.0))
+        player.pos = player.pos + player.vel * dt.toDouble()
+
+        // Outer system heliopause boundary (100 AU!)
+        val distFromSun = player.pos.length()
+        val heliopause = AstronomicalUnits.AU_METERS * 100.0
+        if (distFromSun > heliopause) {
+            player.pos = player.pos.normalized() * heliopause
+            player.vel = -player.pos.normalized() * 5_000.0
+        }
+
+        // Real-scale Sun & Planet spherical collision shells (keeps camera cleanly outside surface)
+        val minSunDist = sys.sunRadiusMeters * 1.01 + 250_000.0
+        if (distFromSun < minSunDist) {
             val push = player.pos.normalized()
             player.pos = push * minSunDist
-            player.vel = push * 55f
+            player.vel = push * 15_000.0
         }
         for (p in sys.planets) {
             val delta = player.pos - p.pos
             val d = delta.length()
-            val minD = p.radius + 14f
-            if (d < minD && d > 0.01f) {
+            val minD = p.minSafeDistanceMeters()
+            if (d < minD && d > 1.0) {
                 val n = delta / d
                 player.pos = p.pos + n * minD
-                player.vel = player.vel + n * 42f
+                player.vel = player.vel + n * 2_000.0
+                if (player.supercruiseActive) {
+                    player.supercruiseActive = false
+                    showBanner(Localization.orbitalZoneMsg(language, Localization.text(language, p.nameAr, p.nameEn)), 2.5f)
+                }
             }
         }
 
-        // Thruster exhaust particles
+        // Local-space thruster particles (emitted relative to player ship!)
         val speed = player.vel.length()
-        thrusterEmitAccum += dt * (if (canBoost) 45f else if (speed > 18f) 24f else 6f)
+        thrusterEmitAccum += dt * (if (player.supercruiseActive || canBoost) 45f else if (speed > 80.0) 24f else 6f)
         while (thrusterEmitAccum >= 1f) {
             thrusterEmitAccum -= 1f
-            val tailPos = player.pos - fwd * 2.3f
-            particles.emitThruster(tailPos, -fwd, canBoost)
+            val tailLocalOffset = -player.orientation.forward() * 14f
+            particles.emitThruster(tailLocalOffset, -player.orientation.forward(), canBoost || player.supercruiseActive)
         }
 
-        // Shield regeneration & hit flash decay
         if (player.hitFlash > 0f) player.hitFlash = (player.hitFlash - dt * 5f).coerceAtLeast(0f)
         if (player.shieldRegenDelay > 0f) {
             player.shieldRegenDelay -= dt
@@ -269,80 +363,71 @@ class GameEngine(
     }
 
     private fun updateWeaponsAndMining(dt: Float, sys: StarSystem) {
-        val fwd = player.orientation.forward()
-        val right = player.orientation.right()
+        val fwdD = player.orientation.forwardDouble()
+        val rightD = player.orientation.rightDouble()
 
-        // Auto-clear dead locked target
-        if (lockedTargetId != null) {
-            val enemyAlive = sys.enemies.any { it.id == lockedTargetId && it.alive }
-            val astAlive = sys.asteroids.any { it.id == lockedTargetId && it.alive }
-            if (!enemyAlive && !astAlive) lockedTargetId = null
-        }
-
-        // Pulse Laser Firing
-        if (fireLaserHeld && player.laserCooldown <= 0f) {
+        // Pulse Laser Firing (sublight)
+        if (fireLaserHeld && !player.supercruiseActive && player.laserCooldown <= 0f) {
             player.laserCooldown = player.hullType.baseFireRate
-            var aimDir = fwd
+            var aimDir = fwdD
             val targetEnemy = sys.enemies.firstOrNull { it.id == lockedTargetId && it.alive }
             if (targetEnemy != null) {
                 val toEnemy = targetEnemy.pos - player.pos
                 val dist = toEnemy.length()
-                if (dist < 1300f && toEnemy.normalized().dot(fwd) > 0.72f) {
-                    // Subtle smart gimbal assist toward locked target
-                    val leadTime = dist / 760f
+                if (dist < 28_000.0 && toEnemy.normalized().dot(fwdD) > 0.72) {
+                    val leadTime = dist / 9_500.0
                     val leadPos = targetEnemy.pos + targetEnemy.vel * leadTime
                     aimDir = (leadPos - player.pos).normalized()
                 }
             }
-            val boltSpeed = 780f
+            val boltSpeed = 9_500.0
             val dmg = player.laserDamage()
-            // Twin wingtip laser bolts
             projectiles.add(
                 Projectile(
-                    pos = player.pos + right * 2.1f + fwd * 1.5f,
-                    vel = aimDir * boltSpeed + player.vel * 0.25f,
+                    pos = player.pos + rightD * 14.0 + fwdD * 12.0,
+                    vel = aimDir * boltSpeed + player.vel * 0.25,
                     isPlayer = true,
                     isMissile = false,
                     targetEnemyId = null,
                     damage = dmg * 0.5f,
-                    life = 2.0f,
+                    life = 2.6f,
                     color = Vec3(0.18f, 0.95f, 1.0f)
                 )
             )
             projectiles.add(
                 Projectile(
-                    pos = player.pos - right * 2.1f + fwd * 1.5f,
-                    vel = aimDir * boltSpeed + player.vel * 0.25f,
+                    pos = player.pos - rightD * 14.0 + fwdD * 12.0,
+                    vel = aimDir * boltSpeed + player.vel * 0.25,
                     isPlayer = true,
                     isMissile = false,
                     targetEnemyId = null,
                     damage = dmg * 0.5f,
-                    life = 2.0f,
+                    life = 2.6f,
                     color = Vec3(0.18f, 0.95f, 1.0f)
                 )
             )
             soundEngine?.playLaser()
         }
 
-        // Mining & Planetary Orbital Scan Beam
+        // Mining & Real-Scale Planetary Orbital Scan Beam
         miningBeamTarget = null
         miningBeamProgress = 0f
         if (mineScanHeld) {
-            val range = player.scanRange()
-            // Priority 1: Nearest asteroid in forward cone or close proximity
+            val range = player.scanRangeMeters()
             val ast = sys.asteroids
                 .filter { it.alive }
                 .minByOrNull { it.pos.distanceSqTo(player.pos) }
             if (ast != null && ast.pos.distanceTo(player.pos) <= range) {
                 val toAst = (ast.pos - player.pos).normalized()
-                if (toAst.dot(fwd) > 0.35f || ast.pos.distanceTo(player.pos) < 120f) {
+                if (toAst.dot(fwdD) > 0.30 || ast.pos.distanceTo(player.pos) < 1_500.0) {
                     miningBeamTarget = ast.pos
                     ast.hp -= player.miningPower() * dt
                     ast.hitFlash = 0.6f
                     miningBeamProgress = (1f - (ast.hp / ast.maxHp)).coerceIn(0f, 1f)
                     soundEngine?.playMiningPulse()
                     if (Random.nextFloat() < 0.35f) {
-                        particles.emitSparks(ast.pos, ast.oreType.colorR, ast.oreType.colorG, ast.oreType.colorB, 2)
+                        val relAst = (ast.pos - player.pos).toVec3()
+                        particles.emitSparks(relAst, ast.oreType.colorR, ast.oreType.colorG, ast.oreType.colorB, 2)
                     }
                     if (!ast.alive) {
                         onAsteroidDestroyed(ast)
@@ -351,10 +436,11 @@ class GameEngine(
                 }
             }
 
-            // Priority 2: Planet Orbital Scanner
-            val planet = sys.planets.minByOrNull { it.pos.distanceTo(player.pos) - it.radius }
-            if (planet != null && planet.pos.distanceTo(player.pos) < planet.radius + 260f) {
-                miningBeamTarget = planet.pos + (player.pos - planet.pos).normalized() * planet.radius
+            // Planetary Orbital Scanner (Real Scale!)
+            val planet = sys.planets.minByOrNull { it.pos.distanceTo(player.pos) - it.radiusMeters }
+            if (planet != null && planet.pos.distanceTo(player.pos) <= planet.orbitalScanRangeMeters()) {
+                val dirToShip = (player.pos - planet.pos).normalized()
+                miningBeamTarget = planet.pos + dirToShip * planet.radiusMeters
                 if (!planet.scanned) {
                     planet.scanned = true
                     val crReward = 260 + sys.dangerLevel * 80
@@ -378,20 +464,20 @@ class GameEngine(
     }
 
     private fun onAsteroidDestroyed(ast: Asteroid) {
-        particles.emitExplosion(ast.pos, 18, scale = 1.2f)
+        particles.emitExplosion((ast.pos - player.pos).toVec3(), 18, scale = 5.5f)
         soundEngine?.playExplosion()
         val oreCount = 2 + Random.nextInt(3)
         for (i in 0 until oreCount) {
-            val offset = Vec3(
-                (Random.nextFloat() - 0.5f) * 14f,
-                (Random.nextFloat() - 0.5f) * 14f,
-                (Random.nextFloat() - 0.5f) * 14f
+            val offset = Vec3d(
+                (Random.nextDouble() - 0.5) * 180.0,
+                (Random.nextDouble() - 0.5) * 180.0,
+                (Random.nextDouble() - 0.5) * 180.0
             )
             lootPods.add(
                 LootPod(
                     id = "loot_${ast.id}_$i",
                     pos = ast.pos + offset,
-                    vel = offset * 0.8f,
+                    vel = offset * 0.5,
                     resourceType = ast.oreType,
                     resourceAmount = 1,
                     credits = 20
@@ -403,7 +489,7 @@ class GameEngine(
 
     fun fireMissile() {
         synchronized(stateLock) {
-            if (paused || warpTimer > 0f) return
+            if (paused || warpTimer > 0f || player.supercruiseActive) return
             if (player.missiles <= 0) {
                 showBanner(Localization.text(language, "نفدت الصواريخ! اشترِ من المحطة", "Out of missiles! Restock at station"), 2f)
                 return
@@ -416,16 +502,16 @@ class GameEngine(
             val target = sys.enemies.firstOrNull { it.id == lockedTargetId && it.alive }
                 ?: sys.enemies.filter { it.alive }.minByOrNull { it.pos.distanceSqTo(player.pos) }
 
-            val fwd = player.orientation.forward()
+            val fwd = player.orientation.forwardDouble()
             projectiles.add(
                 Projectile(
-                    pos = player.pos + fwd * 2.5f,
-                    vel = fwd * 360f + player.vel * 0.4f,
+                    pos = player.pos + fwd * 18.0,
+                    vel = fwd * 5_500.0 + player.vel * 0.4,
                     isPlayer = true,
                     isMissile = true,
                     targetEnemyId = target?.id,
                     damage = 55f + (player.upgrades[UpgradeType.WEAPON]!! - 1) * 18f,
-                    life = 4.2f,
+                    life = 5.2f,
                     color = Vec3(1.0f, 0.55f, 0.15f)
                 )
             )
@@ -439,8 +525,16 @@ class GameEngine(
             val candidates = sys.enemies.filter { it.alive }
                 .sortedBy { it.pos.distanceSqTo(player.pos) }
             if (candidates.isEmpty()) {
-                lockedTargetId = null
-                showBanner(Localization.text(language, "لا يوجد أعداء في النطاق", "No hostile targets in sector"), 1.6f)
+                // Fallback to locking nearest planet or station
+                val nearestPlanet = sys.planets.minByOrNull { it.pos.distanceSqTo(player.pos) }
+                if (nearestPlanet != null) {
+                    lockedTargetId = nearestPlanet.id
+                    soundEngine?.playClick()
+                    val pName = Localization.text(language, nearestPlanet.nameAr, nearestPlanet.nameEn)
+                    showBanner(Localization.text(language, "توجيه الملاحة: $pName", "Nav Locked: $pName"), 1.8f)
+                } else {
+                    lockedTargetId = null
+                }
                 return
             }
             val idx = candidates.indexOfFirst { it.id == lockedTargetId }
@@ -473,39 +567,36 @@ class GameEngine(
                 continue
             }
 
-            // Homing missile guidance
             if (proj.isMissile && proj.targetEnemyId != null) {
                 val target = sys.enemies.firstOrNull { it.id == proj.targetEnemyId && it.alive }
                 if (target != null) {
-                    val desired = (target.pos - proj.pos).normalized() * 430f
-                    proj.vel = proj.vel.lerp(desired, (dt * 4.5f).coerceIn(0f, 1f))
+                    val desired = (target.pos - proj.pos).normalized() * 6_800.0
+                    proj.vel = proj.vel.lerp(desired, (dt * 4.5).coerceIn(0.0, 1.0))
                 }
             }
 
-            proj.pos = proj.pos + proj.vel * dt
+            proj.pos = proj.pos + proj.vel * dt.toDouble()
 
             if (proj.isPlayer) {
-                // Check hit against enemies
                 var hitSomething = false
                 for (enemy in sys.enemies) {
                     if (!enemy.alive) continue
-                    val hitRadius = 5.5f * enemy.scale
+                    val hitRadius = 18.0 * enemy.scaleMeters
                     if (proj.pos.distanceSqTo(enemy.pos) <= hitRadius * hitRadius) {
                         damageEnemy(enemy, proj.damage)
-                        particles.emitSparks(proj.pos, 1f, 0.65f, 0.2f, if (proj.isMissile) 14 else 6)
+                        particles.emitSparks((proj.pos - player.pos).toVec3(), 1f, 0.65f, 0.2f, if (proj.isMissile) 14 else 6)
                         hitSomething = true
                         break
                     }
                 }
                 if (!hitSomething) {
-                    // Also allow shooting asteroids directly with lasers!
                     for (ast in sys.asteroids) {
                         if (!ast.alive) continue
-                        val r = ast.radius + 2.5f
+                        val r = ast.radiusMeters + 65.0
                         if (proj.pos.distanceSqTo(ast.pos) <= r * r) {
                             ast.hp -= proj.damage * 0.7f
                             ast.hitFlash = 0.7f
-                            particles.emitSparks(proj.pos, 0.8f, 0.8f, 0.9f, 4)
+                            particles.emitSparks((proj.pos - player.pos).toVec3(), 0.8f, 0.8f, 0.9f, 4)
                             if (!ast.alive) onAsteroidDestroyed(ast)
                             hitSomething = true
                             break
@@ -514,10 +605,9 @@ class GameEngine(
                 }
                 if (hitSomething) it.remove()
             } else {
-                // Enemy projectile hitting player
-                if (proj.pos.distanceSqTo(player.pos) <= 22f) {
+                if (proj.pos.distanceSqTo(player.pos) <= 180.0 * 180.0) {
                     damagePlayer(proj.damage, sys)
-                    particles.emitSparks(proj.pos, 1f, 0.25f, 0.25f, 6)
+                    particles.emitSparks((proj.pos - player.pos).toVec3(), 1f, 0.25f, 0.25f, 6)
                     it.remove()
                 }
             }
@@ -538,7 +628,7 @@ class GameEngine(
         soundEngine?.playHit()
 
         if (!enemy.alive) {
-            particles.emitExplosion(enemy.pos, if (enemy.isBoss) 55 else 26, if (enemy.isBoss) 2.2f else 1.1f)
+            particles.emitExplosion((enemy.pos - player.pos).toVec3(), if (enemy.isBoss) 55 else 26, if (enemy.isBoss) 10f else 5f)
             soundEngine?.playExplosion()
             player.credits += enemy.bountyCredits
             gainXp(if (enemy.isBoss) 350 else 95)
@@ -549,7 +639,7 @@ class GameEngine(
                 LootPod(
                     id = "loot_enemy_${enemy.id}_${totalTime.toInt()}",
                     pos = enemy.pos,
-                    vel = Vec3(0f, 3f, 0f),
+                    vel = Vec3d(0.0, 20.0, 0.0),
                     resourceType = dropType,
                     resourceAmount = if (enemy.isBoss) 4 else 1,
                     credits = enemy.bountyCredits / 2
@@ -581,12 +671,11 @@ class GameEngine(
         soundEngine?.playHit()
 
         if (player.hull <= 0f) {
-            // Emergency respawn at safe station without losing ship upgrades/credits
-            particles.emitExplosion(player.pos, 32, 1.4f)
+            particles.emitExplosion(Vec3.ZERO, 32, 6f)
             soundEngine?.playExplosion()
-            val safeStation = sys.stations.firstOrNull()
-            player.pos = if (safeStation != null) safeStation.pos + Vec3(0f, 40f, 230f) else Vec3(0f, 40f, 1850f)
-            player.vel = Vec3.ZERO
+            player.pos = initialSpawnPos(sys)
+            player.vel = Vec3d.ZERO
+            player.supercruiseActive = false
             player.hull = player.maxHull() * 0.75f
             player.shield = player.maxShield()
             player.fuel = player.maxFuel * 0.8f
@@ -601,59 +690,59 @@ class GameEngine(
 
             val toPlayer = player.pos - enemy.pos
             val dist = toPlayer.length()
-
-            // Safe zone around stations prevents spawn camping
-            val nearStation = sys.stations.any { enemy.pos.distanceTo(it.pos) < 320f }
+            val nearStation = sys.stations.any { enemy.pos.distanceTo(it.pos) < 8_500.0 }
 
             enemy.aiState = when {
-                nearStation || (enemy.shield <= 0f && enemy.hp < enemy.maxHp * 0.28f && dist < 450f) -> EnemyAiState.EVADE
-                dist < 1650f -> EnemyAiState.ENGAGE
+                nearStation || (enemy.shield <= 0f && enemy.hp < enemy.maxHp * 0.28f && dist < 8_000.0) -> EnemyAiState.EVADE
+                dist < 52_000.0 && !player.supercruiseActive -> EnemyAiState.ENGAGE
                 else -> EnemyAiState.PATROL
             }
 
-            val desiredDir: Vec3
-            val speed: Float
+            val desiredDir: Vec3d
+            val speed: Double
             when (enemy.aiState) {
                 EnemyAiState.PATROL -> {
-                    enemy.patrolAngle += dt * 0.35f
-                    val patrolTarget = enemy.homeAnchor + Vec3(cos(enemy.patrolAngle) * 260f, 0f, sin(enemy.patrolAngle) * 260f)
+                    enemy.patrolAngle += dt * 0.25f
+                    val patrolTarget = enemy.homeAnchor + Vec3d(
+                        cos(enemy.patrolAngle.toDouble()) * 6_500.0,
+                        0.0,
+                        sin(enemy.patrolAngle.toDouble()) * 6_500.0
+                    )
                     desiredDir = (patrolTarget - enemy.pos).normalized()
-                    speed = 46f
+                    speed = 650.0
                 }
                 EnemyAiState.ENGAGE -> {
-                    desiredDir = if (dist > 280f) {
+                    desiredDir = if (dist > 4_200.0) {
                         toPlayer.normalized()
                     } else {
-                        // Orbit/strafe around player
-                        toPlayer.normalized().cross(Vec3.UP).normalized()
+                        toPlayer.normalized().cross(Vec3d.UP).normalized()
                     }
-                    speed = if (enemy.isBoss) 72f else 98f
+                    speed = if (enemy.isBoss) 950.0 else 1_350.0
                 }
                 EnemyAiState.EVADE -> {
                     desiredDir = (enemy.pos - player.pos).normalized()
-                    speed = 115f
+                    speed = 1_550.0
                 }
             }
 
-            val targetQ = Quat.lookRotation(desiredDir, Vec3.UP)
+            val targetQ = Quat.lookRotation(desiredDir.toVec3(), Vec3.UP)
             enemy.orientation = enemy.orientation.slerp(targetQ, (dt * 2.5f).coerceIn(0f, 1f))
-            enemy.vel = enemy.vel.lerp(enemy.orientation.forward() * speed, (dt * 2.4f).coerceIn(0f, 1f))
-            enemy.pos = enemy.pos + enemy.vel * dt
+            enemy.vel = enemy.vel.lerp(enemy.orientation.forwardDouble() * speed, (dt * 2.4).coerceIn(0.0, 1.0))
+            enemy.pos = enemy.pos + enemy.vel * dt.toDouble()
 
-            // Enemy firing
             enemy.fireCooldown -= dt
-            if (enemy.aiState == EnemyAiState.ENGAGE && dist < 960f && enemy.fireCooldown <= 0f) {
+            if (enemy.aiState == EnemyAiState.ENGAGE && dist < 18_000.0 && enemy.fireCooldown <= 0f) {
                 enemy.fireCooldown = if (enemy.isBoss) 0.55f else 1.25f + Random.nextFloat() * 0.5f
-                val aim = (player.pos + player.vel * 0.35f - enemy.pos).normalized()
+                val aim = (player.pos + player.vel * 0.35 - enemy.pos).normalized()
                 projectiles.add(
                     Projectile(
-                        pos = enemy.pos + aim * (3.5f * enemy.scale),
-                        vel = aim * 490f,
+                        pos = enemy.pos + aim * (30.0 * enemy.scaleMeters),
+                        vel = aim * 7_200.0,
                         isPlayer = false,
                         isMissile = false,
                         targetEnemyId = null,
                         damage = if (enemy.isBoss) 18f else 9f + sys.dangerLevel * 2.2f,
-                        life = 2.4f,
+                        life = 2.8f,
                         color = Vec3(1.0f, 0.22f, 0.25f)
                     )
                 )
@@ -673,15 +762,14 @@ class GameEngine(
             }
             val toPlayer = player.pos - pod.pos
             val dist = toPlayer.length()
-            if (dist < 175f && dist > 1f) {
-                // Magnetic tractor pull
-                pod.vel = pod.vel.lerp(toPlayer.normalized() * 145f, (dt * 5.0f).coerceIn(0f, 1f))
+            if (dist < 2_800.0 && dist > 1.0) {
+                pod.vel = pod.vel.lerp(toPlayer.normalized() * 1_650.0, (dt * 5.0).coerceIn(0.0, 1.0))
             } else {
-                pod.vel = pod.vel * (1f - dt * 0.8f)
+                pod.vel = pod.vel * (1.0 - dt * 0.8)
             }
-            pod.pos = pod.pos + pod.vel * dt
+            pod.pos = pod.pos + pod.vel * dt.toDouble()
 
-            if (dist < 18f) {
+            if (dist < 260.0) {
                 var summary = ""
                 if (pod.credits > 0) {
                     player.credits += pod.credits
@@ -706,19 +794,19 @@ class GameEngine(
 
     fun nearestStationInDockRange(): SpaceStation? {
         return currentSystem().stations.firstOrNull {
-            it.pos.distanceTo(player.pos) <= it.dockRange
+            it.pos.distanceTo(player.pos) <= it.dockRangeMeters
         }
     }
 
     fun nearestWarpGateInRange(): WarpGate? {
         return currentSystem().warpGates.firstOrNull {
-            it.pos.distanceTo(player.pos) <= it.triggerRange
+            it.pos.distanceTo(player.pos) <= it.triggerRangeMeters
         }
     }
 
     fun nearestOrbitalPlanet(): Planet? {
         return currentSystem().planets.firstOrNull {
-            it.pos.distanceTo(player.pos) <= it.radius + 145f
+            it.pos.distanceTo(player.pos) <= it.orbitalScanRangeMeters()
         }
     }
 
@@ -751,49 +839,77 @@ class GameEngine(
         )
     }
 
-    fun triggerWarpToSystem(targetIdx: Int): Boolean = synchronized(stateLock) {
-        if (targetIdx !in systems.indices || targetIdx == player.currentSystemIndex || warpTimer > 0f) {
+    fun triggerWarpToStorySystem(targetIdx: Int): Boolean {
+        if (targetIdx !in storySystems.indices) return false
+        val s = storySystems[targetIdx]
+        return triggerWarpToSummary(
+            StarSummary(
+                seed = s.seed,
+                storyIndex = s.index,
+                nameAr = s.nameAr,
+                nameEn = s.nameEn,
+                descAr = s.descAr,
+                descEn = s.descEn,
+                spectralClass = s.spectralClass,
+                dangerLevel = s.dangerLevel,
+                galPosLy = s.galPosLy,
+                sunRadiusMeters = s.sunRadiusMeters,
+                starCoreColor = s.starCoreColor,
+                starEdgeColor = s.starEdgeColor,
+                sunLightColor = s.sunLightColor,
+                nebulaA = s.nebulaA,
+                nebulaB = s.nebulaB
+            )
+        )
+    }
+
+    fun triggerWarpToSummary(summary: StarSummary): Boolean = synchronized(stateLock) {
+        if (summary.seed == currentSystem().seed || warpTimer > 0f) {
             return false
         }
         val nearGate = nearestWarpGateInRange()
-        val fuelCost = if (nearGate != null && nearGate.targetSystemIndex == targetIdx) 0f else 18f
+        val fuelCost = if (nearGate != null && nearGate.targetSystemSeed == summary.seed) 0f else 18f
         if (player.fuel < fuelCost) {
             showBanner(Localization.text(language, "وقود غير كافٍ للقفز الفائق!", "Insufficient fuel for Hyperjump!"), 2.5f)
             return false
         }
         player.fuel -= fuelCost
-        warpTargetSystemIndex = targetIdx
+        player.supercruiseActive = false
+        pendingWarpSummary = summary
         warpTimer = 1.4f
         soundEngine?.playWarp()
-        val destName = Localization.text(language, systems[targetIdx].nameAr, systems[targetIdx].nameEn)
+        val destName = Localization.text(language, summary.nameAr, summary.nameEn)
         showBanner(Localization.warpStartingMsg(language, destName), 2.5f)
         return true
     }
 
-    private fun completeSystemTransition(targetIdx: Int) {
-        player.currentSystemIndex = targetIdx
+    private fun completeSystemTransition(summary: StarSummary) {
+        val nextSys = ProceduralGalaxy.buildSystemFromSummary(summary, storySystems)
+        activeSystem = nextSys
+        player.currentSystemIndex = nextSys.index
+        player.currentSystemSeed = nextSys.seed
+        player.galPosLy = nextSys.galPosLy
+        player.supercruiseActive = false
+
         warpTimer = 0f
-        warpTargetSystemIndex = -1
+        pendingWarpSummary = null
         projectiles.clear()
         lootPods.clear()
         particles.clear()
         lockedTargetId = null
 
-        val newSys = currentSystem()
-        val station = newSys.stations.firstOrNull()
-        player.pos = if (station != null) station.pos + Vec3(-120f, 30f, 240f) else Vec3(0f, 40f, 1850f)
-        player.vel = Vec3.ZERO
+        player.pos = initialSpawnPos(nextSys)
+        player.vel = Vec3d.ZERO
         player.orientation = Quat.IDENTITY
 
-        // Respawn defeated pirates when entering a fresh system
-        for (enemy in newSys.enemies) {
+        for (enemy in nextSys.enemies) {
             if (!enemy.alive) {
                 enemy.hp = enemy.maxHp
                 enemy.shield = enemy.maxShield
                 enemy.pos = enemy.homeAnchor
             }
         }
-        val sysName = Localization.text(language, newSys.nameAr, newSys.nameEn)
+        val sysName = Localization.text(language, nextSys.nameAr, nextSys.nameEn)
         showBanner(Localization.text(language, "وصلت إلى $sysName", "Arrived at $sysName"), 3.0f)
     }
 
@@ -854,7 +970,6 @@ class GameEngine(
         if (player.credits < cost) return false
         player.credits -= cost
         player.upgrades[type] = cur + 1
-        // Top off stats upgraded
         if (type == UpgradeType.HULL) player.hull = player.maxHull()
         if (type == UpgradeType.SHIELD) player.shield = player.maxShield()
         soundEngine?.playPickup()
@@ -882,10 +997,7 @@ class GameEngine(
     }
 
     fun repairAndRefuel(): Boolean = synchronized(stateLock) {
-        val needHull = (player.maxHull() - player.hull).coerceAtLeast(0f)
-        val needFuel = (player.maxFuel - player.fuel).coerceAtLeast(0f)
-        val needMissiles = (player.maxMissiles() - player.missiles).coerceAtLeast(0)
-        val cost = (needHull * 1.2f + needFuel * 1.5f + needMissiles * 45f).toInt()
+        val cost = serviceCost()
         if (cost <= 0) {
             player.shield = player.maxShield()
             return true
@@ -951,44 +1063,46 @@ class GameEngine(
         val blips = ArrayList<RadarBlip>(64)
 
         val invOrient = player.orientation.conjugate()
-        val radarRange = 4200f
+        val localRadarRange = 75_000.0
 
-        fun addBlip(worldPos: Vec3, color: Int, size: Float) {
-            val rel = invOrient.rotate(worldPos - player.pos)
-            val dist = rel.length()
-            val clamped = if (dist > radarRange) rel.normalized() else (rel / radarRange)
-            blips.add(RadarBlip(clamped.x, clamped.y, clamped.z, color, size))
+        fun addBlip(worldPos: Vec3d, color: Int, size: Float, clampRim: Boolean = true) {
+            val diff = worldPos - player.pos
+            val dist = diff.length()
+            val dirLocal = invOrient.rotateDouble(if (dist > 1.0) diff / dist else Vec3d.FORWARD)
+            val normDist = (dist / localRadarRange).coerceIn(0.0, 1.0)
+            val scaled = if (clampRim && dist > localRadarRange) dirLocal else dirLocal * normDist
+            blips.add(RadarBlip(scaled.x.toFloat(), scaled.y.toFloat(), scaled.z.toFloat(), color, size))
         }
 
-        for (p in sys.planets) addBlip(p.pos, 0xFF38BDF8.toInt(), 5.5f)
-        for (st in sys.stations) addBlip(st.pos, 0xFF22C55E.toInt(), 6.0f)
-        for (wg in sys.warpGates) addBlip(wg.pos, 0xFFA855F7.toInt(), 5.5f)
+        for (p in sys.planets) addBlip(p.pos, 0xFF38BDF8.toInt(), 5.5f, clampRim = true)
+        for (st in sys.stations) addBlip(st.pos, 0xFF22C55E.toInt(), 6.0f, clampRim = true)
+        for (wg in sys.warpGates) addBlip(wg.pos, 0xFFA855F7.toInt(), 5.5f, clampRim = true)
         for (e in sys.enemies) {
             if (e.alive) addBlip(e.pos, if (e.isBoss) 0xFFFF1E56.toInt() else 0xFFEF4444.toInt(), if (e.isBoss) 6.5f else 4.2f)
         }
         for (pod in lootPods) addBlip(pod.pos, 0xFFFACC15.toInt(), 3.0f)
 
         val markers = ArrayList<TargetMarker>(16)
-        fun addMarker(id: String, label: String, worldPos: Vec3, color: Int, hpFrac: Float = -1f, locked: Boolean = false) {
+        fun addMarker(id: String, label: String, worldPos: Vec3d, color: Int, hpFrac: Float = -1f, locked: Boolean = false) {
             val rel = worldPos - lastCameraPos
-            val proj = Mat4.projectRelative(rel, lastViewRotMatrix, lastProjMatrix, viewportW, viewportH)
-            val dist = worldPos.distanceTo(player.pos).toInt()
-            markers.add(TargetMarker(id, label, dist, proj, color, hpFrac, locked))
+            val proj = Mat4.projectRelativeDouble(rel, lastViewRotMatrix, lastProjMatrix, viewportW, viewportH)
+            val distStr = AstronomicalUnits.formatDistance(worldPos.distanceTo(player.pos))
+            markers.add(TargetMarker(id, label, distStr, proj, color, hpFrac, locked))
         }
 
         for (st in sys.stations) {
-            addMarker(st.id, Localization.text(language, st.nameAr, st.nameEn), st.pos, 0xFF22C55E.toInt())
+            addMarker(st.id, Localization.text(language, st.nameAr, st.nameEn), st.pos, 0xFF22C55E.toInt(), locked = st.id == lockedTargetId)
         }
         for (wg in sys.warpGates) {
-            addMarker(wg.id, Localization.text(language, wg.nameAr, wg.nameEn), wg.pos, 0xFFC084FC.toInt())
+            addMarker(wg.id, Localization.text(language, wg.nameAr, wg.nameEn), wg.pos, 0xFFC084FC.toInt(), locked = wg.id == lockedTargetId)
         }
         for (p in sys.planets) {
-            addMarker(p.id, Localization.text(language, p.nameAr, p.nameEn), p.pos, 0xFF38BDF8.toInt())
+            addMarker(p.id, Localization.text(language, p.nameAr, p.nameEn), p.pos, 0xFF38BDF8.toInt(), locked = p.id == lockedTargetId)
         }
         for (e in sys.enemies) {
             if (!e.alive) continue
             val d = e.pos.distanceTo(player.pos)
-            if (d < 2600f || e.id == lockedTargetId) {
+            if (d < 55_000.0 || e.id == lockedTargetId) {
                 val frac = ((e.hp + e.shield) / (e.maxHp + e.maxShield)).coerceIn(0f, 1f)
                 addMarker(
                     e.id,
@@ -1011,12 +1125,19 @@ class GameEngine(
             "$t (${it.progress}/${it.targetCount})"
         }
 
+        val galCoordLabel = String.format(
+            "GAL (%.0f, %.0f, %.0f) ly",
+            sys.galPosLy.x, sys.galPosLy.y, sys.galPosLy.z
+        )
+
         HudSnapshot(
             language = language,
             systemName = Localization.text(language, sys.nameAr, sys.nameEn),
+            spectralClass = sys.spectralClass,
             dangerLevel = sys.dangerLevel,
-            speed = player.vel.length(),
-            maxSpeed = player.maxSpeed(),
+            galCoordLabel = galCoordLabel,
+            speedFormatted = AstronomicalUnits.formatSpeed(player.vel.length()),
+            supercruiseActive = player.supercruiseActive,
             throttle = throttle,
             boosting = boostHeld && player.fuel > 0.5f,
             hull = player.hull,
@@ -1035,6 +1156,7 @@ class GameEngine(
             markers = markers,
             nearStationName = nearStation?.let { Localization.text(language, it.nameAr, it.nameEn) },
             nearWarpGateName = nearGate?.let { Localization.text(language, it.nameAr, it.nameEn) },
+            nearWarpTargetSeed = nearGate?.targetSystemSeed ?: -1L,
             nearWarpTargetIndex = nearGate?.targetSystemIndex ?: -1,
             nearOrbitalPlanetName = nearPlanet?.let { Localization.text(language, it.nameAr, it.nameEn) },
             nearOrbitalCanHarvest = nearPlanet != null && !nearPlanet.anomalyHarvested,

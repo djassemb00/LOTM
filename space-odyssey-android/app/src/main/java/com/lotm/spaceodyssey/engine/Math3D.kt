@@ -4,9 +4,93 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.roundToLong
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
+
+object AstronomicalUnits {
+    const val AU_METERS: Double = 149_597_870_700.0
+    const val SPEED_OF_LIGHT: Double = 299_792_458.0
+    const val LIGHT_YEAR_METERS: Double = 9_460_730_472_580_800.0
+    const val GALAXY_DIAMETER_LY: Double = 100_000.0
+    const val GALAXY_RADIUS_LY: Double = 50_000.0
+    const val SECTOR_SIZE_LY: Double = 10.0
+    const val EARTH_RADIUS_METERS: Double = 6_371_000.0
+    const val SUN_RADIUS_METERS: Double = 696_340_000.0
+    const val JUPITER_RADIUS_METERS: Double = 69_911_000.0
+
+    fun formatDistance(meters: Double): String {
+        val m = abs(meters)
+        return when {
+            m < 1_000.0 -> "${m.roundToLong()} m"
+            m < 1_000_000.0 -> String.format("%.1f km", m / 1_000.0)
+            m < AU_METERS * 0.05 -> {
+                val km = m / 1_000.0
+                if (km >= 1_000_000.0) String.format("%.2fM km", km / 1_000_000.0)
+                else String.format("%,.0f km", km)
+            }
+            m < LIGHT_YEAR_METERS * 0.1 -> String.format("%.2f AU", m / AU_METERS)
+            else -> String.format("%,.2f ly", m / LIGHT_YEAR_METERS)
+        }
+    }
+
+    fun formatSpeed(mps: Double): String {
+        val v = abs(mps)
+        return when {
+            v < 1_000.0 -> "${v.roundToLong()} m/s"
+            v < SPEED_OF_LIGHT * 0.05 -> String.format("%,.1f km/s", v / 1_000.0)
+            else -> String.format("%.1f c", v / SPEED_OF_LIGHT)
+        }
+    }
+}
+
+data class Vec3d(val x: Double = 0.0, val y: Double = 0.0, val z: Double = 0.0) {
+
+    operator fun plus(o: Vec3d): Vec3d = Vec3d(x + o.x, y + o.y, z + o.z)
+    operator fun minus(o: Vec3d): Vec3d = Vec3d(x - o.x, y - o.y, z - o.z)
+    operator fun times(s: Double): Vec3d = Vec3d(x * s, y * s, z * s)
+    operator fun div(s: Double): Vec3d = Vec3d(x / s, y / s, z / s)
+    operator fun unaryMinus(): Vec3d = Vec3d(-x, -y, -z)
+
+    fun dot(o: Vec3d): Double = x * o.x + y * o.y + z * o.z
+
+    fun cross(o: Vec3d): Vec3d = Vec3d(
+        y * o.z - z * o.y,
+        z * o.x - x * o.z,
+        x * o.y - y * o.x
+    )
+
+    fun lengthSq(): Double = x * x + y * y + z * z
+    fun length(): Double = sqrt(lengthSq())
+
+    fun normalized(): Vec3d {
+        val len = length()
+        return if (len > 1e-9) Vec3d(x / len, y / len, z / len) else FORWARD
+    }
+
+    fun distanceTo(o: Vec3d): Double = (this - o).length()
+    fun distanceSqTo(o: Vec3d): Double = (this - o).lengthSq()
+
+    fun lerp(target: Vec3d, t: Double): Vec3d {
+        val k = t.coerceIn(0.0, 1.0)
+        return Vec3d(
+            x + (target.x - x) * k,
+            y + (target.y - y) * k,
+            z + (target.z - z) * k
+        )
+    }
+
+    fun toVec3(): Vec3 = Vec3(x.toFloat(), y.toFloat(), z.toFloat())
+
+    companion object {
+        val ZERO = Vec3d(0.0, 0.0, 0.0)
+        val RIGHT = Vec3d(1.0, 0.0, 0.0)
+        val UP = Vec3d(0.0, 1.0, 0.0)
+        val FORWARD = Vec3d(0.0, 0.0, -1.0)
+    }
+}
 
 data class Vec3(val x: Float = 0f, val y: Float = 0f, val z: Float = 0f) {
 
@@ -43,6 +127,8 @@ data class Vec3(val x: Float = 0f, val y: Float = 0f, val z: Float = 0f) {
             z + (target.z - z) * k
         )
     }
+
+    fun toVec3d(): Vec3d = Vec3d(x.toDouble(), y.toDouble(), z.toDouble())
 
     companion object {
         val ZERO = Vec3(0f, 0f, 0f)
@@ -88,9 +174,27 @@ data class Quat(
         )
     }
 
+    fun rotateDouble(v: Vec3d): Vec3d {
+        val qx = x.toDouble()
+        val qy = y.toDouble()
+        val qz = z.toDouble()
+        val qw = w.toDouble()
+        val tx = 2.0 * (qy * v.z - qz * v.y)
+        val ty = 2.0 * (qz * v.x - qx * v.z)
+        val tz = 2.0 * (qx * v.y - qy * v.x)
+        return Vec3d(
+            v.x + qw * tx + (qy * tz - qz * ty),
+            v.y + qw * ty + (qz * tx - qx * tz),
+            v.z + qw * tz + (qx * ty - qy * tx)
+        )
+    }
+
     fun forward(): Vec3 = rotate(Vec3.FORWARD).normalized()
+    fun forwardDouble(): Vec3d = rotateDouble(Vec3d.FORWARD).normalized()
     fun up(): Vec3 = rotate(Vec3.UP).normalized()
+    fun upDouble(): Vec3d = rotateDouble(Vec3d.UP).normalized()
     fun right(): Vec3 = rotate(Vec3.RIGHT).normalized()
+    fun rightDouble(): Vec3d = rotateDouble(Vec3d.RIGHT).normalized()
 
     fun slerp(target: Quat, t: Float): Quat {
         val k = t.coerceIn(0f, 1f)
@@ -179,7 +283,6 @@ data class Quat(
             }
             r = r.normalized()
             val u = r.cross(f).normalized()
-            // Basis columns: right = r, up = u, back = -f (since forward is -Z)
             val m00 = r.x; val m01 = u.x; val m02 = -f.x
             val m10 = r.y; val m11 = u.y; val m12 = -f.y
             val m20 = r.z; val m21 = u.z; val m22 = -f.z
@@ -310,26 +413,31 @@ object Mat4 {
         return out
     }
 
-    fun projectRelative(
-        relativeWorldPos: Vec3,
+    /**
+     * Projects any double-precision relative direction/position cleanly onto viewport,
+     * immune to 32-bit float range overflow at AU or Light-Year distances!
+     */
+    fun projectRelativeDouble(
+        relativeWorldPos: Vec3d,
         viewRotationOnly: FloatArray,
         projMatrix: FloatArray,
         viewportW: Float,
         viewportH: Float
     ): ScreenProjection {
-        val x = relativeWorldPos.x
-        val y = relativeWorldPos.y
-        val z = relativeWorldPos.z
+        val len = relativeWorldPos.length()
+        val unit = if (len > 1e-6) (relativeWorldPos / len).toVec3() else Vec3.FORWARD
+        // Project on unit-scaled direction at 1000f distance (well inside perspective frustum)
+        val x = unit.x * 1000f
+        val y = unit.y * 1000f
+        val z = unit.z * 1000f
 
-        // View transform (camera at origin in relative space)
-        val vx = viewRotationOnly[0] * x + viewRotationOnly[4] * y + viewRotationOnly[8] * z + viewRotationOnly[12]
-        val vy = viewRotationOnly[1] * x + viewRotationOnly[5] * y + viewRotationOnly[9] * z + viewRotationOnly[13]
-        val vz = viewRotationOnly[2] * x + viewRotationOnly[6] * y + viewRotationOnly[10] * z + viewRotationOnly[14]
-        val vw = viewRotationOnly[3] * x + viewRotationOnly[7] * y + viewRotationOnly[11] * z + viewRotationOnly[15]
+        val vx = viewRotationOnly[0] * x + viewRotationOnly[4] * y + viewRotationOnly[8] * z
+        val vy = viewRotationOnly[1] * x + viewRotationOnly[5] * y + viewRotationOnly[9] * z
+        val vz = viewRotationOnly[2] * x + viewRotationOnly[6] * y + viewRotationOnly[10] * z
 
-        val cx = projMatrix[0] * vx + projMatrix[4] * vy + projMatrix[8] * vz + projMatrix[12] * vw
-        val cy = projMatrix[1] * vx + projMatrix[5] * vy + projMatrix[9] * vz + projMatrix[13] * vw
-        val cw = projMatrix[3] * vx + projMatrix[7] * vy + projMatrix[11] * vz + projMatrix[15] * vw
+        val cx = projMatrix[0] * vx + projMatrix[4] * vy + projMatrix[8] * vz
+        val cy = projMatrix[1] * vx + projMatrix[5] * vy + projMatrix[9] * vz
+        val cw = projMatrix[3] * vx + projMatrix[7] * vy + projMatrix[11] * vz
 
         val inFront = cw > 0.05f
         val safeW = if (abs(cw) < 0.001f) 0.001f else abs(cw)
@@ -343,9 +451,22 @@ object Mat4 {
         val sx = (ndcX * 0.5f + 0.5f) * viewportW
         val sy = (1f - (ndcY * 0.5f + 0.5f)) * viewportH
         val onScreen = inFront && sx in 0f..viewportW && sy in 0f..viewportH
-
         return ScreenProjection(sx, sy, inFront, onScreen)
     }
+
+    fun projectRelative(
+        relativeWorldPos: Vec3,
+        viewRotationOnly: FloatArray,
+        projMatrix: FloatArray,
+        viewportW: Float,
+        viewportH: Float
+    ): ScreenProjection = projectRelativeDouble(
+        relativeWorldPos.toVec3d(),
+        viewRotationOnly,
+        projMatrix,
+        viewportW,
+        viewportH
+    )
 }
 
 object Noise3D {
@@ -357,9 +478,9 @@ object Noise3D {
     }
 
     fun smoothValueNoise(x: Float, y: Float, z: Float, seed: Int): Float {
-        val ix = kotlin.math.floor(x).toInt()
-        val iy = kotlin.math.floor(y).toInt()
-        val iz = kotlin.math.floor(z).toInt()
+        val ix = floor(x).toInt()
+        val iy = floor(y).toInt()
+        val iz = floor(z).toInt()
         val fx = x - ix
         val fy = y - iy
         val fz = z - iz

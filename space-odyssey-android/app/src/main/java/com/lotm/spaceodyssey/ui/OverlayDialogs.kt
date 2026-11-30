@@ -2,22 +2,32 @@ package com.lotm.spaceodyssey.ui
 
 import android.app.AlertDialog
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.lotm.spaceodyssey.engine.AstronomicalUnits
+import com.lotm.spaceodyssey.engine.Vec3d
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.Language
 import com.lotm.spaceodyssey.game.Localization
+import com.lotm.spaceodyssey.game.ProceduralGalaxy
 import com.lotm.spaceodyssey.game.ResourceType
 import com.lotm.spaceodyssey.game.ShipHullType
+import com.lotm.spaceodyssey.game.StarSummary
 import com.lotm.spaceodyssey.game.UpgradeType
+import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.sin
 
 object OverlayDialogs {
 
@@ -40,14 +50,14 @@ object OverlayDialogs {
         return Button(ctx).apply {
             this.text = text
             setTextColor(if (enabled) textColor else 0xFF64748B.toInt())
-            textSize = 12f
+            textSize = 11.5f
             isAllCaps = false
             isEnabled = enabled
             background = sciFiCardBg(
                 fill = if (enabled) bgColor else 0xFF1E293B.toInt(),
                 stroke = if (enabled) 0xFF38BDF8.toInt() else 0xFF334155.toInt()
             )
-            setPadding(22, 10, 22, 10)
+            setPadding(20, 10, 20, 10)
             setOnClickListener { onClick() }
         }
     }
@@ -55,7 +65,7 @@ object OverlayDialogs {
     private fun makeText(
         ctx: Context,
         str: String,
-        sizeSp: Float = 14f,
+        sizeSp: Float = 13.5f,
         color: Int = Color.WHITE,
         bold: Boolean = false
     ): TextView {
@@ -65,6 +75,213 @@ object OverlayDialogs {
             setTextColor(color)
             if (bold) setTypeface(typeface, Typeface.BOLD)
         }
+    }
+
+    /**
+     * Interactive 100,000 Light-Year Milky Way Galaxy Spiral Map Canvas
+     */
+    private class GalaxyMapCanvasView(
+        ctx: Context,
+        private val engine: GameEngine,
+        private val onSectorSelected: (Vec3d) -> Unit
+    ) : View(ctx) {
+
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(4, 8, 22) }
+        private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+        private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 11f * resources.displayMetrics.density
+        }
+
+        var cursorGalLy: Vec3d = engine.currentSystem().galPosLy
+
+        // Precompute lightweight visual Milky Way spiral arm points
+        private val armPoints = ArrayList<Triple<Float, Float, Int>>().apply {
+            val rMax = AstronomicalUnits.GALAXY_RADIUS_LY
+            for (arm in 0 until 4) {
+                for (step in 1..95) {
+                    val frac = step / 95f
+                    val r = 2_500.0 + frac * (rMax - 3_500.0)
+                    val angle = ln((r / 3_500.0).coerceAtLeast(1.0)) * 2.4 + arm * (Math.PI * 0.5)
+                    val spread = ((step * 37) % 19 - 9) * 0.045
+                    val x = (cos(angle + spread) * r / rMax).toFloat()
+                    val z = (sin(angle + spread) * r / rMax).toFloat()
+                    val c = if (r < 10_000.0) Color.argb(140, 253, 224, 71) else Color.argb(115, 56, 189, 248)
+                    add(Triple(x, z, c))
+                }
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val cx = w * 0.5f
+            val cy = h * 0.5f
+            val radiusPx = (minOf(w, h) * 0.44f).coerceAtLeast(30f)
+
+            canvas.drawRect(0f, 0f, w, h, bgPaint)
+
+            // Galactic distance rings (25k ly, 50k ly = 100k ly diameter)
+            strokePaint.color = Color.argb(65, 148, 163, 184)
+            canvas.drawCircle(cx, cy, radiusPx * 0.5f, strokePaint)
+            canvas.drawCircle(cx, cy, radiusPx, strokePaint)
+
+            // Core bulge glow
+            dotPaint.color = Color.argb(70, 251, 191, 36)
+            canvas.drawCircle(cx, cy, radiusPx * 0.16f, dotPaint)
+
+            // Spiral arms
+            for ((nx, nz, col) in armPoints) {
+                dotPaint.color = col
+                canvas.drawCircle(cx + nx * radiusPx, cy + nz * radiusPx, 2.3f, dotPaint)
+            }
+
+            // Story systems
+            val rMax = AstronomicalUnits.GALAXY_RADIUS_LY.toFloat()
+            for (s in engine.storySystems) {
+                val sx = cx + (s.galPosLy.x.toFloat() / rMax) * radiusPx
+                val sy = cy + (s.galPosLy.z.toFloat() / rMax) * radiusPx
+                dotPaint.color = Color.rgb(250, 204, 21)
+                canvas.drawCircle(sx, sy, 5.5f, dotPaint)
+            }
+
+            // Player current system marker
+            val cur = engine.currentSystem().galPosLy
+            val px = cx + (cur.x.toFloat() / rMax) * radiusPx
+            val py = cy + (cur.z.toFloat() / rMax) * radiusPx
+            strokePaint.color = Color.rgb(34, 197, 94)
+            canvas.drawCircle(px, py, 9f, strokePaint)
+
+            // Selected scanner reticle
+            val selX = cx + (cursorGalLy.x.toFloat() / rMax) * radiusPx
+            val selY = cy + (cursorGalLy.z.toFloat() / rMax) * radiusPx
+            strokePaint.color = Color.rgb(34, 211, 238)
+            canvas.drawCircle(selX, selY, 12f, strokePaint)
+
+            canvas.drawText("100,000 ly (~100B Stars)", 12f, h - 10f, labelPaint)
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.action == MotionEvent.ACTION_DOWN || event.action == MotionEvent.ACTION_UP) {
+                val w = width.toFloat()
+                val h = height.toFloat()
+                val cx = w * 0.5f
+                val cy = h * 0.5f
+                val radiusPx = (minOf(w, h) * 0.44f).coerceAtLeast(30f)
+                val nx = ((event.x - cx) / radiusPx).coerceIn(-0.96f, 0.96f)
+                val nz = ((event.y - cy) / radiusPx).coerceIn(-0.96f, 0.96f)
+                val rMax = AstronomicalUnits.GALAXY_RADIUS_LY
+                cursorGalLy = Vec3d(nx * rMax, 0.0, nz * rMax)
+                invalidate()
+                if (event.action == MotionEvent.ACTION_UP) {
+                    onSectorSelected(cursorGalLy)
+                }
+            }
+            return true
+        }
+    }
+
+    fun showSystemNavDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
+        engine.clearHeldInputs()
+        engine.paused = true
+        val lang = engine.language
+        val sys = engine.currentSystem()
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF050B18.toInt())
+            setPadding(26, 20, 26, 20)
+            layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        root.addView(makeText(ctx, Localization.systemNavTitle(lang), 16f, 0xFF38BDF8.toInt(), true))
+        root.addView(
+            makeText(
+                ctx,
+                "${Localization.text(lang, sys.nameAr, sys.nameEn)}  |  Sun R=${(sys.sunRadiusMeters / 1000.0).toInt()} km",
+                12f,
+                0xFFFACC15.toInt()
+            ).apply { setPadding(0, 4, 0, 10) }
+        )
+
+        val scrollH = (ctx.resources.displayMetrics.heightPixels * 0.48f).toInt().coerceAtLeast(220)
+        val scroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, scrollH)
+        }
+        val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(box)
+        root.addView(scroll)
+
+        lateinit var dialog: AlertDialog
+
+        fun addNavRow(id: String, name: String, details: String, distM: Double, accent: Int) {
+            val card = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = sciFiCardBg(0xFF0F172A.toInt(), accent)
+                setPadding(14, 10, 14, 10)
+            }
+            val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            info.addView(makeText(ctx, "$name  (${AstronomicalUnits.formatDistance(distM)})", 13f, Color.WHITE, true))
+            info.addView(makeText(ctx, details, 11f, 0xFF94A3B8.toInt()))
+            card.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+            val lockBtn = makeButton(ctx, Localization.lockDestination(lang), 0xFF0284C7.toInt()) {
+                engine.lockNavigationTarget(id)
+                engine.showBanner("${Localization.lockDestination(lang)}: $name", 2.0f)
+                dialog.dismiss()
+            }
+            card.addView(lockBtn)
+            box.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 8
+            })
+        }
+
+        for (st in sys.stations) {
+            addNavRow(
+                st.id,
+                Localization.text(lang, st.nameAr, st.nameEn),
+                Localization.text(lang, "محطة فضائية (عرض 3.6 كم)", "Orbital Station (3.6 km wide)"),
+                st.pos.distanceTo(engine.player.pos),
+                0xFF22C55E.toInt()
+            )
+        }
+        for (wg in sys.warpGates) {
+            addNavRow(
+                wg.id,
+                Localization.text(lang, wg.nameAr, wg.nameEn),
+                Localization.text(lang, "بوابة قفز مجري", "Galactic Warp Gate"),
+                wg.pos.distanceTo(engine.player.pos),
+                0xFFA855F7.toInt()
+            )
+        }
+        for (p in sys.planets) {
+            val orbitAu = String.format("%.2f AU", p.orbitRadiusMeters / AstronomicalUnits.AU_METERS)
+            val radKm = String.format("%,.0f km", p.radiusMeters / 1000.0)
+            val scannedStr = if (p.scanned) "✓" else ""
+            addNavRow(
+                p.id,
+                "${Localization.text(lang, p.nameAr, p.nameEn)} $scannedStr",
+                "R=$radKm | Orbit=$orbitAu",
+                p.pos.distanceTo(engine.player.pos),
+                0xFF38BDF8.toInt()
+            )
+        }
+
+        val closeBtn = makeButton(ctx, Localization.close(lang), 0xFF334155.toInt()) { dialog.dismiss() }
+        root.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10 })
+
+        dialog = AlertDialog.Builder(ctx).setView(root).create()
+        dialog.setOnDismissListener {
+            engine.paused = false
+            onSaved()
+        }
+        dialog.show()
+        val dlgW = (ctx.resources.displayMetrics.widthPixels * 0.86f).toInt()
+        dialog.window?.setLayout(dlgW, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     fun showStationDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
@@ -82,15 +299,15 @@ object OverlayDialogs {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val titleTv = makeText(ctx, Localization.stationTitle(engine.language), 17f, 0xFF38BDF8.toInt(), true)
-        val creditsTv = makeText(ctx, "", 14f, 0xFFFACC15.toInt(), true)
+        val titleTv = makeText(ctx, Localization.stationTitle(engine.language), 16.5f, 0xFF38BDF8.toInt(), true)
+        val creditsTv = makeText(ctx, "", 13.5f, 0xFFFACC15.toInt(), true)
         headerRow.addView(titleTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         headerRow.addView(creditsTv)
         root.addView(headerRow)
 
         val tabRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 14, 0, 14)
+            setPadding(0, 12, 0, 12)
         }
         root.addView(tabRow)
 
@@ -146,7 +363,7 @@ object OverlayDialogs {
             dialog.dismiss()
         }
         val closeLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = 14
+            topMargin = 12
         }
         root.addView(closeBtn, closeLp)
 
@@ -175,7 +392,7 @@ object OverlayDialogs {
                 }
             }
             box.addView(sellAllBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = 12
+                bottomMargin = 10
             })
         }
 
@@ -186,11 +403,11 @@ object OverlayDialogs {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = sciFiCardBg(0xFF0F172A.toInt(), 0xFF1E293B.toInt())
-                setPadding(16, 12, 16, 12)
+                setPadding(16, 10, 16, 10)
             }
             val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-            info.addView(makeText(ctx, Localization.text(lang, res.nameAr, res.nameEn), 13.5f, Color.WHITE, true))
-            info.addView(makeText(ctx, "${price} CR  |  ${Localization.text(lang, "لديك", "Owned")}: $owned", 11.5f, 0xFF94A3B8.toInt()))
+            info.addView(makeText(ctx, Localization.text(lang, res.nameAr, res.nameEn), 13f, Color.WHITE, true))
+            info.addView(makeText(ctx, "$price CR  |  ${Localization.text(lang, "لديك", "Owned")}: $owned", 11f, 0xFF94A3B8.toInt()))
             row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
             val buyBtn = makeButton(ctx, "${Localization.buy(lang)} +1", 0xFF0369A1.toInt(), enabled = engine.player.credits >= price && engine.player.freeCargo() >= 1) {
@@ -220,10 +437,10 @@ object OverlayDialogs {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = sciFiCardBg(0xFF0F172A.toInt(), 0xFF1E293B.toInt())
-                setPadding(16, 12, 16, 12)
+                setPadding(16, 10, 16, 10)
             }
             val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-            info.addView(makeText(ctx, "${Localization.text(lang, upg.nameAr, upg.nameEn)}  [Lv $lvl/5]", 13.5f, Color.WHITE, true))
+            info.addView(makeText(ctx, "${Localization.text(lang, upg.nameAr, upg.nameEn)}  [Lv $lvl/5]", 13f, Color.WHITE, true))
             val bars = "■".repeat(lvl) + "□".repeat(5 - lvl)
             info.addView(makeText(ctx, bars, 13f, 0xFF22D3EE.toInt()))
             row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -251,16 +468,16 @@ object OverlayDialogs {
                     fill = if (equipped) 0xFF0C243D.toInt() else 0xFF0F172A.toInt(),
                     stroke = if (equipped) 0xFF22D3EE.toInt() else 0xFF1E293B.toInt()
                 )
-                setPadding(16, 14, 16, 14)
+                setPadding(16, 12, 16, 12)
             }
             val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-            info.addView(makeText(ctx, Localization.text(lang, ship.nameAr, ship.nameEn), 14f, 0xFF38BDF8.toInt(), true))
-            info.addView(makeText(ctx, Localization.text(lang, ship.descAr, ship.descEn), 11.5f, 0xFFCBD5E1.toInt()))
+            info.addView(makeText(ctx, Localization.text(lang, ship.nameAr, ship.nameEn), 13.5f, 0xFF38BDF8.toInt(), true))
+            info.addView(makeText(ctx, Localization.text(lang, ship.descAr, ship.descEn), 11f, 0xFFCBD5E1.toInt()))
             info.addView(
                 makeText(
                     ctx,
-                    "SPD:${ship.baseMaxSpeed.toInt()} | HULL:${ship.baseHull.toInt()} | SHD:${ship.baseShield.toInt()} | CARGO:${ship.baseCargo}",
-                    11f,
+                    "SPD:${ship.baseMaxSpeed.toInt()} m/s | HULL:${ship.baseHull.toInt()} | SHD:${ship.baseShield.toInt()} | CARGO:${ship.baseCargo}",
+                    10.8f,
                     0xFFFACC15.toInt()
                 )
             )
@@ -277,7 +494,7 @@ object OverlayDialogs {
             }
             card.addView(btn)
             box.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = 10
+                bottomMargin = 8
             })
         }
     }
@@ -305,61 +522,105 @@ object OverlayDialogs {
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(0xFF050B18.toInt())
-            setPadding(28, 22, 28, 22)
+            setPadding(24, 18, 24, 18)
             layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
-        root.addView(makeText(ctx, Localization.galaxyMapTitle(lang), 17f, 0xFFC084FC.toInt(), true))
-        root.addView(makeText(ctx, "${Localization.fuelLabel(lang)}: ${engine.player.fuel.toInt()}%  (Hyperjump cost: 18%)", 12f, 0xFFFACC15.toInt()).apply {
-            setPadding(0, 6, 0, 12)
-        })
+        root.addView(makeText(ctx, Localization.galaxyMapTitle(lang), 15.5f, 0xFFC084FC.toInt(), true))
+        val subTv = makeText(
+            ctx,
+            Localization.text(
+                lang,
+                "اضغط على أي منطقة في المجرة لمسح النجوم أو اختر نظاماً للقفز الفائق | الوقود: ${engine.player.fuel.toInt()}%",
+                "Tap anywhere in the Milky Way to scan sectors (~100B Stars) | Fuel: ${engine.player.fuel.toInt()}%"
+            ),
+            11f,
+            0xFFFACC15.toInt()
+        ).apply { setPadding(0, 4, 0, 8) }
+        root.addView(subTv)
 
-        val scrollHeight = (ctx.resources.displayMetrics.heightPixels * 0.48f).toInt().coerceAtLeast(220)
-        val scroll = ScrollView(ctx).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, scrollHeight)
+        val bodyRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            val h = (ctx.resources.displayMetrics.heightPixels * 0.50f).toInt().coerceAtLeast(220)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h)
+        }
+
+        val listScroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.15f)
         }
         val listBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(listBox)
-        root.addView(scroll)
+        listScroll.addView(listBox)
 
         lateinit var dialog: AlertDialog
 
-        for (sys in engine.systems) {
-            val isCurrent = sys.index == engine.player.currentSystemIndex
-            val card = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = sciFiCardBg(
-                    fill = if (isCurrent) 0xFF1E1B4B.toInt() else 0xFF0F172A.toInt(),
-                    stroke = if (isCurrent) 0xFFC084FC.toInt() else 0xFF1E293B.toInt()
-                )
-                setPadding(16, 14, 16, 14)
-            }
-            val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-            val stars = "★".repeat(sys.dangerLevel)
-            info.addView(makeText(ctx, "${Localization.text(lang, sys.nameAr, sys.nameEn)}  $stars", 14.5f, Color.WHITE, true))
-            info.addView(makeText(ctx, Localization.text(lang, sys.descAr, sys.descEn), 11.5f, 0xFFCBD5E1.toInt()))
-            val scanned = sys.planets.count { it.scanned }
-            info.addView(makeText(ctx, "${Localization.text(lang, "كواكب ممسوحة", "Planets Scanned")}: $scanned/${sys.planets.size}", 11f, 0xFF38BDF8.toInt()))
-            card.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        fun populateStars(stars: List<StarSummary>) {
+            listBox.removeAllViews()
+            val curSeed = engine.currentSystem().seed
+            val curPosLy = engine.currentSystem().galPosLy
 
-            val btn = makeButton(
-                ctx,
-                if (isCurrent) Localization.currentHere(lang) else Localization.jumpToSystem(lang),
-                bgColor = if (isCurrent) 0xFF334155.toInt() else 0xFF7E22CE.toInt(),
-                enabled = !isCurrent && engine.player.fuel >= 18f
-            ) {
-                if (engine.triggerWarpToSystem(sys.index)) {
-                    dialog.dismiss()
+            for (st in stars) {
+                val isCurrent = st.seed == curSeed
+                val distLy = st.galPosLy.distanceTo(curPosLy)
+                val card = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = sciFiCardBg(
+                        fill = if (isCurrent) 0xFF1E1B4B.toInt() else 0xFF0F172A.toInt(),
+                        stroke = if (st.storyIndex >= 0) 0xFFFACC15.toInt() else 0xFF334155.toInt()
+                    )
+                    setPadding(12, 10, 12, 10)
                 }
+                val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+                val starsStr = "★".repeat(st.dangerLevel)
+                info.addView(makeText(ctx, "${Localization.text(lang, st.nameAr, st.nameEn)} $starsStr", 12.2f, Color.WHITE, true))
+                info.addView(makeText(ctx, "${String.format("%,.1f ly", distLy)}  |  ${st.spectralClass}", 10.5f, 0xFF38BDF8.toInt()))
+                card.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+                val btn = makeButton(
+                    ctx,
+                    if (isCurrent) Localization.currentHere(lang) else Localization.jumpToSystem(lang),
+                    bgColor = if (isCurrent) 0xFF334155.toInt() else 0xFF7E22CE.toInt(),
+                    enabled = !isCurrent && engine.player.fuel >= 18f
+                ) {
+                    if (engine.triggerWarpToSummary(st)) {
+                        dialog.dismiss()
+                    }
+                }
+                card.addView(btn)
+                listBox.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = 7
+                })
             }
-            card.addView(btn)
-            listBox.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = 10
-            })
         }
 
+        val storySummaries = engine.storySystems.map { s ->
+            StarSummary(
+                seed = s.seed, storyIndex = s.index,
+                nameAr = s.nameAr, nameEn = s.nameEn,
+                descAr = s.descAr, descEn = s.descEn,
+                spectralClass = s.spectralClass, dangerLevel = s.dangerLevel,
+                galPosLy = s.galPosLy, sunRadiusMeters = s.sunRadiusMeters,
+                starCoreColor = s.starCoreColor, starEdgeColor = s.starEdgeColor,
+                sunLightColor = s.sunLightColor, nebulaA = s.nebulaA, nebulaB = s.nebulaB
+            )
+        }
+
+        val galaxyCanvas = GalaxyMapCanvasView(ctx, engine) { clickedLy ->
+            val nearby = ProceduralGalaxy.findStarsNear(clickedLy, sectorRadius = 2, maxCount = 14)
+            populateStars((nearby + storySummaries).distinctBy { it.seed })
+        }
+        galaxyCanvas.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.85f).apply {
+            marginEnd = 12
+        }
+
+        bodyRow.addView(galaxyCanvas)
+        bodyRow.addView(listScroll)
+        root.addView(bodyRow)
+
+        val initialNearby = ProceduralGalaxy.findStarsNear(engine.currentSystem().galPosLy, sectorRadius = 1, maxCount = 8)
+        populateStars((storySummaries + initialNearby).distinctBy { it.seed })
+
         val closeBtn = makeButton(ctx, Localization.close(lang), 0xFF334155.toInt()) { dialog.dismiss() }
-        root.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 12 })
+        root.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10 })
 
         dialog = AlertDialog.Builder(ctx).setView(root).create()
         dialog.setOnDismissListener {
@@ -367,7 +628,7 @@ object OverlayDialogs {
             onSaved()
         }
         dialog.show()
-        val dlgW = (ctx.resources.displayMetrics.widthPixels * 0.86f).toInt()
+        val dlgW = (ctx.resources.displayMetrics.widthPixels * 0.92f).toInt()
         dialog.window?.setLayout(dlgW, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
@@ -401,12 +662,12 @@ object OverlayDialogs {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     background = sciFiCardBg(0xFF0F172A.toInt(), if (m.isCompleted && !m.claimed) 0xFF34D399.toInt() else 0xFF1E293B.toInt())
-                    setPadding(16, 14, 16, 14)
+                    setPadding(16, 12, 16, 12)
                 }
                 val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-                info.addView(makeText(ctx, Localization.text(lang, m.titleAr, m.titleEn), 14f, Color.WHITE, true))
-                info.addView(makeText(ctx, Localization.text(lang, m.descAr, m.descEn), 11.5f, 0xFFCBD5E1.toInt()))
-                info.addView(makeText(ctx, "${m.progress}/${m.targetCount}  |  +${m.rewardCredits} CR  +${m.rewardXp} XP", 11.5f, 0xFFFACC15.toInt()))
+                info.addView(makeText(ctx, Localization.text(lang, m.titleAr, m.titleEn), 13.5f, Color.WHITE, true))
+                info.addView(makeText(ctx, Localization.text(lang, m.descAr, m.descEn), 11f, 0xFFCBD5E1.toInt()))
+                info.addView(makeText(ctx, "${m.progress}/${m.targetCount}  |  +${m.rewardCredits} CR  +${m.rewardXp} XP", 11f, 0xFFFACC15.toInt()))
                 card.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
                 val actionBtn = when {
@@ -426,13 +687,13 @@ object OverlayDialogs {
                 }
                 card.addView(actionBtn)
                 listBox.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = 10
+                    bottomMargin = 8
                 })
             }
         }
 
         val closeBtn = makeButton(ctx, Localization.close(engine.language), 0xFF334155.toInt()) { dialog.dismiss() }
-        root.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 12 })
+        root.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10 })
 
         dialog = AlertDialog.Builder(ctx).setView(root).create()
         dialog.setOnDismissListener {
@@ -457,7 +718,7 @@ object OverlayDialogs {
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(0xFF050B18.toInt())
-            setPadding(32, 26, 32, 26)
+            setPadding(32, 24, 32, 24)
         }
         lateinit var dialog: AlertDialog
 
@@ -465,13 +726,13 @@ object OverlayDialogs {
             val lang = engine.language
             root.layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             root.removeAllViews()
-            root.addView(makeText(ctx, Localization.title(lang), 18f, 0xFF38BDF8.toInt(), true))
-            root.addView(makeText(ctx, Localization.pauseTitle(lang), 13f, 0xFF94A3B8.toInt()).apply { setPadding(0, 4, 0, 16) })
+            root.addView(makeText(ctx, Localization.title(lang), 17.5f, 0xFF38BDF8.toInt(), true))
+            root.addView(makeText(ctx, Localization.pauseTitle(lang), 12.5f, 0xFF94A3B8.toInt()).apply { setPadding(0, 4, 0, 14) })
 
             fun addMenuBtn(text: String, color: Int, onClick: () -> Unit) {
                 val b = makeButton(ctx, text, color, onClick = onClick)
                 root.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = 10
+                    bottomMargin = 9
                 })
             }
 
