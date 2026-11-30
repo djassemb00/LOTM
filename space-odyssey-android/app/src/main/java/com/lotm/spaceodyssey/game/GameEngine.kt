@@ -2188,7 +2188,7 @@ class GameEngine(
                 showBanner(Localization.text(language, "تم إنقاذ طاقم الكبسولة: +${poi.rewardCredits} CR!", "Escape Pod Crew Rescued: +${poi.rewardCredits} CR!"), 3.2f)
             }
             else -> {
-                advanceMission(MissionType.MINE_ORE, 1)
+                advanceMission(MissionType.MINE, 1)
                 gainXp(120)
                 showBanner(Localization.text(language, "استخراج ناجح: +${poi.rewardCredits} CR!", "Surface Harvest Complete: +${poi.rewardCredits} CR!"), 2.8f)
             }
