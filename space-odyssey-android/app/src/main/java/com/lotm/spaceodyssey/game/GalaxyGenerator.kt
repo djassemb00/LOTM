@@ -933,7 +933,7 @@ object GalaxyGenerator {
                     id = "${prefix}_ast_$i",
                     pos = pos,
                     radiusMeters = rad,
-                    variant = i % 3,
+                    variant = i % 6,
                     oreType = ore,
                     hp = hp,
                     maxHp = hp,

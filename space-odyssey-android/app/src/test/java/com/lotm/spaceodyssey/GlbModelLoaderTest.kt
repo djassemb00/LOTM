@@ -22,7 +22,7 @@ class GlbModelLoaderTest {
     }
 
     @Test
-    fun testAllTwentyThreeInternetGlbModelsParseCleanly() {
+    fun testAllFortySevenInternetGlbModelsParseCleanly() {
         data class Spec(
             val path: String,
             val halfExtent: Float,
@@ -33,31 +33,61 @@ class GlbModelLoaderTest {
         )
 
         val specs = listOf(
+            // 12 Playable Starships
             Spec("models/ship_vanguard.glb", 3.8f, rotateY180 = true, expectTexture = true, minTris = 2000),
+            Spec("models/ship_racer.glb", 3.5f, rotateY180 = true, expectTexture = true, minTris = 200),
+            Spec("models/ship_cargo.glb", 4.2f, rotateY180 = true, expectTexture = true, minTris = 200),
             Spec("models/ship_dispatcher.glb", 3.7f, rotateY180 = true, expectTexture = true, minTris = 500),
+            Spec("models/ship_quat_a.glb", 3.8f, rotateY180 = true, expectTexture = true, minTris = 800),
             Spec("models/ship_titan.glb", 4.5f, rotateY180 = true, expectTexture = true, minTris = 2000),
+            Spec("models/ship_bob.glb", 4.0f, rotateY180 = true, expectTexture = true, minTris = 700),
             Spec("models/ship_challenger.glb", 4.0f, rotateY180 = true, expectTexture = true, minTris = 1500),
             Spec("models/ship_phantom.glb", 3.8f, rotateY180 = true, expectTexture = true, minTris = 2500),
+            Spec("models/ship_omen.glb", 4.1f, rotateY180 = true, expectTexture = true, minTris = 1000),
+            Spec("models/ship_pancake.glb", 4.4f, rotateY180 = true, expectTexture = true, minTris = 2000),
             Spec("models/ship_zenith.glb", 4.2f, rotateY180 = true, expectTexture = true, minTris = 1800),
+            // 6 Enemy Ships + 1 Wingman
             Spec("models/ship_pirate.glb", 3.7f, rotateY180 = true, expectTexture = true, minTris = 2500),
             Spec("models/ship_pirate_scout.glb", 3.2f, rotateY180 = true, expectTexture = true, minTris = 1000),
+            Spec("models/ship_pirate_raider.glb", 3.4f, rotateY180 = true, expectTexture = true, minTris = 1000),
+            Spec("models/ship_speeder.glb", 3.1f, rotateY180 = true, expectTexture = true, minTris = 200),
+            Spec("models/ship_pirate_miner.glb", 3.6f, rotateY180 = true, expectTexture = true, minTris = 300),
             Spec("models/ship_pirate_boss.glb", 4.6f, rotateY180 = true, expectTexture = true, minTris = 5000),
             Spec("models/wingman_drone.glb", 2.6f, rotateY180 = true, expectTexture = true, minTris = 1500),
+            // 7 Stations & 2 Warp Gates
             Spec("models/space_station.glb", 3.2f, rotateY180 = false, expectTexture = false, minTris = 4000),
+            Spec("models/space_station_mir.glb", 3.1f, rotateY180 = false, expectTexture = false, minTris = 4000),
+            Spec("models/space_station_skylab.glb", 3.0f, rotateY180 = false, expectTexture = false, minTris = 5000),
             Spec("models/space_station_depot.glb", 2.6f, rotateY180 = false, expectTexture = true, minTris = 1000),
             Spec("models/space_station_outpost.glb", 2.6f, rotateY180 = false, expectTexture = true, minTris = 1500),
+            Spec("models/space_station_dome.glb", 2.6f, rotateY180 = false, expectTexture = true, minTris = 900),
+            Spec("models/space_station_hangar_lg.glb", 2.6f, rotateY180 = false, expectTexture = true, minTris = 300),
             Spec("models/warp_gate.glb", 2.6f, rotateY180 = false, expectTexture = true, minTris = 300),
+            Spec("models/warp_gate_ring.glb", 2.6f, rotateY180 = false, expectTexture = true, minTris = 150),
+            // 9 Wrecks / NASA Spacecraft
             Spec("models/derelict_wreck.glb", 2.2f, rotateY180 = false, expectTexture = false, minTris = 1000),
+            Spec("models/wreck_hubble.glb", 2.4f, rotateY180 = false, expectTexture = true, minTris = 2000),
+            Spec("models/wreck_shuttle.glb", 2.5f, rotateY180 = false, expectTexture = false, minTris = 3000),
+            Spec("models/wreck_solarsail.glb", 2.6f, rotateY180 = false, expectTexture = false, minTris = 5000),
+            Spec("models/wreck_kepler.glb", 2.2f, rotateY180 = false, expectTexture = false, minTris = 300),
+            Spec("models/wreck_mer.glb", 2.1f, rotateY180 = false, expectTexture = false, minTris = 2000),
             Spec("models/wreck_satellite.glb", 2.2f, rotateY180 = false, expectTexture = true, minTris = 500),
             Spec("models/wreck_lander.glb", 2.0f, rotateY180 = false, expectTexture = true, minTris = 1000),
             Spec("models/wreck_cargo.glb", 2.0f, rotateY180 = false, expectTexture = true, minTris = 500),
+            // 6 Asteroids
             Spec("models/asteroid.glb", 1.0f, rotateY180 = false, expectTexture = false, minTris = 1500),
             Spec("models/asteroid_eros.glb", 1.15f, rotateY180 = false, expectTexture = true, minTris = 200),
             Spec("models/asteroid_itokawa.glb", 1.12f, rotateY180 = false, expectTexture = true, minTris = 300),
+            Spec("models/asteroid_rock.glb", 1.08f, rotateY180 = false, expectTexture = true, minTris = 100),
+            Spec("models/asteroid_debris.glb", 1.10f, rotateY180 = false, expectTexture = true, minTris = 250),
+            Spec("models/asteroid_natural_f.glb", 1.06f, rotateY180 = false, expectTexture = true, minTris = 80),
+            // 2 Missiles + 2 Loot Pods
             Spec("models/missile.glb", 1.0f, rotateY180 = false, rotateXNeg90 = true, expectTexture = true, minTris = 500),
-            Spec("models/loot_crate.glb", 1.0f, rotateY180 = false, expectTexture = true, minTris = 800)
+            Spec("models/missile_heavy.glb", 1.15f, rotateY180 = false, rotateXNeg90 = true, expectTexture = true, minTris = 500),
+            Spec("models/loot_crate.glb", 1.0f, rotateY180 = false, expectTexture = true, minTris = 800),
+            Spec("models/loot_sphere.glb", 1.05f, rotateY180 = false, expectTexture = true, minTris = 1000)
         )
-        assertEquals(23, specs.size)
+        assertEquals(47, specs.size)
 
         for (spec in specs) {
             val bytes = resolveAsset(spec.path).readBytes()
@@ -74,7 +104,6 @@ class GlbModelLoaderTest {
                 model.totalTriangles >= spec.minTris
             )
 
-            // Verify centered bounding box & normalized extent
             val cx = (model.boundsMin.x + model.boundsMax.x) * 0.5f
             val cy = (model.boundsMin.y + model.boundsMax.y) * 0.5f
             val cz = (model.boundsMin.z + model.boundsMax.z) * 0.5f
@@ -88,7 +117,6 @@ class GlbModelLoaderTest {
             )
             assertEquals("${spec.path} normalized extent", spec.halfExtent, maxHalf, 0.02f)
 
-            // Check embedded PNG header when textured
             if (spec.expectTexture) {
                 assertTrue("${spec.path} should contain embedded image", model.images.isNotEmpty())
                 val img = model.images[0]
@@ -99,7 +127,6 @@ class GlbModelLoaderTest {
                 assertEquals('G'.code.toByte(), img[3])
             }
 
-            // Validate vertex stride (11 floats), finite unit normals, and valid indices
             for (prim in model.primitives) {
                 assertEquals(0, prim.vertices.size % 11)
                 val vCount = prim.vertices.size / 11
@@ -119,15 +146,17 @@ class GlbModelLoaderTest {
     }
 
     @Test
-    fun testRotateXNeg90AlignsMissileLengthAlongZ() {
-        val bytes = resolveAsset("models/missile.glb").readBytes()
-        val raw = GlbParser.parseGlb(bytes, targetHalfExtent = 1.0f, rotateXNeg90 = false)
-        val aligned = GlbParser.parseGlb(bytes, targetHalfExtent = 1.0f, rotateXNeg90 = true)
+    fun testRotateXNeg90AlignsBothMissilesLengthAlongZ() {
+        for (file in listOf("models/missile.glb", "models/missile_heavy.glb")) {
+            val bytes = resolveAsset(file).readBytes()
+            val raw = GlbParser.parseGlb(bytes, targetHalfExtent = 1.0f, rotateXNeg90 = false)
+            val aligned = GlbParser.parseGlb(bytes, targetHalfExtent = 1.0f, rotateXNeg90 = true)
 
-        val rawHeightY = raw.boundsMax.y - raw.boundsMin.y
-        val alignedLenZ = aligned.boundsMax.z - aligned.boundsMin.z
-        assertEquals(rawHeightY, alignedLenZ, 1e-3f)
-        assertTrue("Aligned missile must be longest along Z", alignedLenZ > (aligned.boundsMax.y - aligned.boundsMin.y) * 1.5f)
+            val rawHeightY = raw.boundsMax.y - raw.boundsMin.y
+            val alignedLenZ = aligned.boundsMax.z - aligned.boundsMin.z
+            assertEquals(rawHeightY, alignedLenZ, 1e-3f)
+            assertTrue("$file aligned missile must be longest along Z", alignedLenZ > (aligned.boundsMax.y - aligned.boundsMin.y) * 1.5f)
+        }
     }
 
     @Test

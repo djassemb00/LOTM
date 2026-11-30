@@ -8,13 +8,13 @@ A native Android 3D open-world outer-space game built with **Kotlin** and a cust
 
 ## ✨ الأبعاد الفلكية الحقيقية والمجرة | Real Astronomical Scale & Full Galaxy
 
-- **23 نموذجاً ثلاثي الأبعاد حقيقياً جاهزاً من الإنترنت (`.glb` / glTF 2.0)**:
+- **47 نموذجاً ثلاثي الأبعاد حقيقياً جاهزاً من الإنترنت (`.glb` / glTF 2.0)**:
   - استبدال المجسمات البرمجية بمحرك تحميل **glTF 2.0 Binary (`GlbParser` + `ModelGpuMesh`)** نقي بلغة Kotlin مع دعم النسيج المُضمّن والألوان واللمعان:
-    - **6 سفن قابلة للقيادة والشراء (`Vanguard` / `Dispatcher` / `Titan` / `Challenger` / `Phantom` / `Zenith`)** + **3 فئات لسفن القراصنة والزعماء (`Executioner` / `Scout` / `Insurgent Boss`)** + **الرفيق الآلي (`Wingman Drone`)**: نماذج **CC0 1.0** من حزم **Quaternius Ultimate Spaceships & Space Kit**.
-    - **3 تصاميم للمحطات الفضائية**: **محطة الفضاء الدولية الحقيقية (`ISS`)** من **NASA 3D Resources**، ومستودع **KayKit Cargo Depot**، وقاعدة **Quaternius Biodome Outpost**.
-    - **4 مجسمات لحطام إشارات الاستغاثة**: القمر الصناعي **`NASA TDRS`**، وقمر الاتصالات **`Relay Satellite`**، ومركبة الهبوط **`KayKit Lander`**، وشحنة **`KayKit Cargo`**.
-    - **3 كويكبات حقيقية من ناسا وجاكسا**: **`NASA 1999 RQ36 (Bennu)`**، و**`NASA 433 Eros`**، و**`JAXA/NASA 25143 Itokawa`**.
-    - **بوابات القفز، الصواريخ الموجهة (`missile.glb`)، وصناديق الغنائم (`loot_crate.glb`)**: نماذج **CC0 1.0** من **Kenney Space Kit** و **Quaternius**.
+    - **12 مركبة فضائية قابلة للقيادة والشراء** (`Vanguard`, `Comet Racer`, `Atlas Cargo Tug`, `Dispatcher`, `Valkyrie`, `Titan`, `Stealth Courier`, `Challenger`, `Phantom`, `Omen`, `Vulcan Saucer`, `Zenith`) + **6 فئات لسفن القراصنة والزعماء** + **الرفيق الآلي (`Wingman Drone`)**: نماذج **CC0 1.0** من **Quaternius** و **Kenney**.
+    - **7 تصاميم للمحطات الفضائية**: **محطة الفضاء الدولية (`ISS`)**، و**محطة مير (`Mir`)**، و**محطة سكايلاب (`Skylab`)** من **NASA 3D Resources**، مع مستودعات وقباب **KayKit** و **Quaternius** و **Kenney**.
+    - **9 مجسمات لحطام إشارات الاستغاثة والمركبات العلمية**: **تلسكوب هابل (`Hubble`)**، و**مكوك الفضاء (`Space Shuttle`)**، و**الشراع الشمسي (`Solar Sail`)**، و**تلسكوب كيبلر (`Kepler`)**، و**القمر الصناعي `TDRS`**، و**مسبار المريخ `MER Opportunity`** من **NASA** إلى جانب مجسمات **KayKit** و **Poly**.
+    - **6 كويكبات وصخور فضائية**: **`NASA Bennu`**، و**`NASA 433 Eros`**، و**`JAXA/NASA Itokawa`** مع تكوينات صخرية ومعادن مكسّرة.
+    - **بوابتا قفز مختلفتان، وصواريخ قياسية وثقيلة (`missile.glb` / `missile_heavy.glb`)، وصناديق وكرات طاقة للغنائم (`loot_crate.glb` / `loot_sphere.glb`)**.
 - **أبعاد فلكية حقيقية 1:1 (`Double` / 64-bit SI Meters)**:
   - **1 AU = 149,597,870,700 متر** (`Vec3d` بدقة 64-بت لمنع أي اهتزاز Floating-Point عند مئات المليارات من الكيلومترات).
   - نصف قطر الشمس الحقيقي **696,340 كم**، الأرض (**Terra Nova**) **6,371 كم** عند `1.00 AU` مع قمرها الحقيقي **Luna (`1,737 كم` على مدار `384,400 كم`)**، والعملاق الغازي (**Aurelia**) **69,911 كم** عند `5.20 AU` مع أقماره.

@@ -40,40 +40,82 @@ enum class ShipHullType(
         "Balanced quad-nacelle starfighter with Frame Shift Supercruise",
         0, 1_450.0, 120f, 90f, 24, 0.17f, 4
     ),
+    RACER(
+        "racer",
+        "كوميت - عداءة فضائية", "Comet Sprint Racer",
+        "مركبة سباق خفيفة جداً تمنح تسارعاً فائقاً وسرعة قتال مبكرة",
+        "Lightweight racing dart delivering blistering early-game agility",
+        1200, 1_780.0, 95f, 75f, 16, 0.145f, 4
+    ),
+    CARGO_TUG(
+        "cargo_tug",
+        "أطلس - قاطرة شحن", "Atlas Cargo Tug",
+        "ناقلة تعدين مدرعة وموفّرة للتجارة المبكرة وحقول الكويكبات",
+        "Sturdy utility mining freighter built for early ore runs",
+        1900, 1_180.0, 175f, 125f, 48, 0.20f, 5
+    ),
     DISPATCHER(
         "dispatcher",
         "ديسباتشر - مطاردة", "Dispatcher Interceptor",
         "مركبة رشيقة بمقدمتين حادتين وسرعة مناورة عالية جداً",
         "Twin-pronged high-speed recon dart built for agile dogfights",
-        2400, 1_850.0, 110f, 88f, 18, 0.13f, 5
+        2800, 1_880.0, 115f, 92f, 20, 0.13f, 5
+    ),
+    VALKYRIE(
+        "valkyrie",
+        "فالكيري - صقر دلتا", "Valkyrie Delta Strike",
+        "مقاتلة أجنحة دلتا نارية متخصصة في القتال الجوي السريع",
+        "Crimson delta-wing fighter balanced for bounty hunting",
+        3900, 1_760.0, 145f, 120f, 28, 0.125f, 6
     ),
     TITAN(
         "titan",
         "تايتان - حاملة ثقيلة", "Titan Heavy Hauler",
         "سفينة مدرعة بسعة شحن ضخمة ودروع قوية للتجارة والتعدين",
         "Armored capital freighter with huge cargo hold & heavy shields",
-        4500, 1_100.0, 260f, 185f, 72, 0.21f, 6
+        4500, 1_120.0, 265f, 190f, 74, 0.21f, 6
+    ),
+    COURIER(
+        "courier",
+        "شبح المسافات - بوب", "Stealth Tactical Courier",
+        "مركبة تكتيكية ذهبية مدرعة للمهام الخطرة خلف خطوط القراصنة",
+        "Armored stealth courier engineered for hostile deep-space runs",
+        6000, 1_920.0, 185f, 155f, 42, 0.12f, 8
     ),
     CHALLENGER(
         "challenger",
         "تشالنجر - كورفيت هجومية", "Challenger Corvette",
         "كورفيت قتالية ثقيلة بأجنحة مدججة بمدافع ليزر وصواريخ موجهة",
         "Heavy strike corvette armed for deep-space pirate bounties",
-        7200, 1_620.0, 210f, 165f, 36, 0.13f, 9
+        7400, 1_650.0, 215f, 170f, 36, 0.13f, 9
     ),
     PHANTOM(
         "phantom",
         "فانتوم - مقاتلة شبحية", "Phantom Stealth",
         "مقاتلة هجومية فائقة السرعة بأجنحة مائلة ومدافع سريعة",
         "Ultra-fast swept-wing assault fighter with rapid twin cannons",
-        9800, 2_150.0, 175f, 150f, 32, 0.105f, 11
+        9800, 2_180.0, 180f, 155f, 32, 0.105f, 11
+    ),
+    OMEN(
+        "omen",
+        "أومن - مدمرة ثقيلة", "Omen Gunship",
+        "مدمرة هجومية مزدوجة المدافع ذات قوة تدميرية هائلة ضد الزعماء",
+        "Twin-barrel plasma gunship built to shred pirate dreadnoughts",
+        12000, 1_980.0, 255f, 200f, 44, 0.095f, 13
+    ),
+    SAUCER(
+        "saucer",
+        "فولكان - صحن نجمي", "Vulcan Flying Wing",
+        "طراد عريض بتصميم القرص الحلقي ودرع طاقة استثنائي وحمولة كبيرة",
+        "Wide flying-wing saucer dreadnought with massive shield matrix",
+        13800, 2_050.0, 290f, 235f, 68, 0.11f, 12
     ),
     ZENITH(
         "zenith",
         "زينيث - طراد ألكوبير", "Zenith Warp Cruiser",
         "سفينة استكشاف رائدة بحلقة التواء فضائي وأقوى دروع ومحرك",
         "Flagship Alcubierre warp-ring explorer with top shields & speed",
-        14500, 2_400.0, 240f, 220f, 54, 0.10f, 14
+        16500, 2_450.0, 260f, 240f, 58, 0.095f, 15
     )
 }
 
