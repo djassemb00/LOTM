@@ -19,6 +19,7 @@ import com.lotm.spaceodyssey.game.PlanetaryTerrain
 import com.lotm.spaceodyssey.game.ResourceType
 import com.lotm.spaceodyssey.game.ShipHullType
 import com.lotm.spaceodyssey.game.StarKind
+import com.lotm.spaceodyssey.game.StarMegastructureType
 import com.lotm.spaceodyssey.game.SupernovaShellType
 import com.lotm.spaceodyssey.game.SurfacePoiType
 import com.lotm.spaceodyssey.game.SurfaceSimulation
@@ -1088,9 +1089,10 @@ class SpaceRenderer(
                 GLES30.glDisable(GLES30.GL_CULL_FACE)
 
                 for (sail in sys.solarSails) {
-                    val dS = sail.pos.distanceTo(smoothCamPos).coerceAtLeast(500.0)
-                    val sScale = (if (dS <= farCompressStart) 1.0 else (farCompressStart + ln(dS - farCompressStart + 1.0) * 14_000.0) / dS).toFloat()
-                    val vPosS = ((sail.pos - smoothCamPos) / dS).toVec3() * (dS * sScale).toFloat()
+                    val dS = sail.pos.distanceTo(smoothCamPos).coerceAtLeast(1_000.0)
+                    val scaledS = (25_000.0 + log10(dS) * 6_000.0).toFloat()
+                    val sScale = (scaledS.toDouble() / dS).toFloat()
+                    val vPosS = ((sail.pos - smoothCamPos) / dS).toVec3() * scaledS
                     val awaySun = (sail.pos - sys.sunPos).normalized().toVec3()
                     val qSail = Quat.lookRotation(awaySun, Vec3.UP)
                     val sailSize = (sail.sailRadiusMeters * sScale).coerceAtLeast(18f)
@@ -1101,9 +1103,10 @@ class SpaceRenderer(
                     unitBoxMesh?.draw()
                 }
                 for (blob in sys.plasmaBlobs) {
-                    val dB = blob.pos.distanceTo(smoothCamPos).coerceAtLeast(500.0)
-                    val bScale = (if (dB <= farCompressStart) 1.0 else (farCompressStart + ln(dB - farCompressStart + 1.0) * 14_000.0) / dB).toFloat()
-                    val vPosB = ((blob.pos - smoothCamPos) / dB).toVec3() * (dB * bScale).toFloat()
+                    val dB = blob.pos.distanceTo(smoothCamPos).coerceAtLeast(1_000.0)
+                    val scaledB = (25_000.0 + log10(dB) * 6_000.0).toFloat()
+                    val bScale = scaledB.toDouble() / dB
+                    val vPosB = ((blob.pos - smoothCamPos) / dB).toVec3() * scaledB
                     val bRad = (blob.radiusMeters * bScale).toFloat().coerceAtLeast(14f)
                     Mat4.composeTRS(vPosB, Quat.IDENTITY, Vec3(bRad, bRad, bRad), modelMat)
                     fx.setMat4("uModel", modelMat)

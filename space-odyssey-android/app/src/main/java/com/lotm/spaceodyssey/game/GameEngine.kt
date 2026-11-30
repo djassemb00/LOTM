@@ -2144,7 +2144,7 @@ class GameEngine(
         player.heatSinkCharges -= 1
         player.heatSinkCooldown = 4.5f
         player.heat = (player.heat - 65f).coerceAtLeast(14f)
-        particles.emitFuelPurgeFlare(Vec3(0f, 0f, 6f), -player.orientation.forward(), 14)
+        particles.emitFuelPurgeFlare(Vec3(0f, 0f, 6f), -player.orientation.forward())
         soundEngine?.playWarp()
         showBanner(
             Localization.text(

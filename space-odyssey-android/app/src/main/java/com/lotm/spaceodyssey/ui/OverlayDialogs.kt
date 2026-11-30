@@ -25,6 +25,7 @@ import com.lotm.spaceodyssey.game.ProceduralGalaxy
 import com.lotm.spaceodyssey.game.ResourceType
 import com.lotm.spaceodyssey.game.ShipHullType
 import com.lotm.spaceodyssey.game.StarKind
+import com.lotm.spaceodyssey.game.StarMegastructureType
 import com.lotm.spaceodyssey.game.StarSummary
 import com.lotm.spaceodyssey.game.SupernovaShellType
 import com.lotm.spaceodyssey.game.UpgradeType

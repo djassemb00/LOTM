@@ -740,7 +740,7 @@ object ProceduralGalaxy {
         // High-Value Hot Accretion Dust Asteroids near Black Holes (#242)
         if (summary.starKind == StarKind.BLACK_HOLE || summary.starKind == StarKind.QUASAR) {
             asteroids.addAll(
-                generateLocalAsteroidCluster(
+                GalaxyGenerator.generateLocalAsteroidCluster(
                     prefix = "bh_dust_${summary.seed}",
                     center = Vec3d(summary.sunRadiusMeters * 4.5, 0.0, summary.sunRadiusMeters * 3.8),
                     count = 16,
