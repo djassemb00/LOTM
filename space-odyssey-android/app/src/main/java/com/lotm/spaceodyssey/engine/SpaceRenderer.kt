@@ -1447,7 +1447,7 @@ class SpaceRenderer(
                 s.setVec3("uTintColor", 1.15f, 0.65f, 0.35f)
                 Mat4.composeTRS(abRel, Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 0.15f), Vec3(460f, 380f, 460f), modelMat)
                 s.setMat4("uModel", modelMat)
-                drawLitObject(s, asteroidModels[0], asteroidMesh, 0.45f)
+                drawLitObject(s, asteroidModels[0], asteroidMeshes[0], 0.45f)
             }
 
             // Section 8 (#373, #371, #379, #387, #396): Space Barnacles & Monuments / Guardian Pillars

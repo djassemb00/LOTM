@@ -1838,7 +1838,7 @@ object GalaxyGenerator {
             nebulaClouds = nebulaClouds,
             supernovaShell = supernovaShell,
             supernovaRadiusMeters = if (supernovaShell != SupernovaShellType.NONE) 18.0 * AstronomicalUnits.AU_METERS else 0.0,
-            cepheidPeriodSec = cepheidPeriod,
+            cepheidPeriodSec = cepheidPeriodSec,
             cepheidAmplitude = cepheidAmplitude,
             hasDysonStructure = hasDysonStructure || megaType != StarMegastructureType.NONE,
             lagrangePoints = lagranges,

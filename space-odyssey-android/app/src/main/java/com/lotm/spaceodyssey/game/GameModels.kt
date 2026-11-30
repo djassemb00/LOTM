@@ -555,11 +555,11 @@ enum class MajorFaction(
     TERRAN_ALLIANCE("terran", "تحالف الأرض المتحد", "Terran Alliance", 0xFF38BDF8.toInt(), 0.22f, 0.74f, 0.97f, false, false, ShipHullType.VANGUARD),
     INDEPENDENT_TRADERS("traders", "نقابة التجار المستقلين", "Independent Traders Guild", 0xFFFACC15.toInt(), 0.98f, 0.80f, 0.08f, false, false, ShipHullType.CARGO_TUG),
     FRONTIER_EMPIRE("empire", "إمبراطورية الحدود", "Frontier Empire", 0xFFA855F7.toInt(), 0.66f, 0.33f, 0.97f, false, false, ShipHullType.VALKYRIE),
-    CORSAIR_CLANS("corsair", "عشائر القراصنة الحرة", "Corsair Raider Clans", 0xFFEF4444.toInt(), 0.94f, 0.27f, 0.27f, false, true, ShipHullType.RAIDER),
+    CORSAIR_CLANS("corsair", "عشائر القراصنة الحرة", "Corsair Raider Clans", 0xFFEF4444.toInt(), 0.94f, 0.27f, 0.27f, false, true, ShipHullType.PHANTOM),
     AURELIAN_CONSORTIUM("aurelian", "اتحاد أوريليا البلوري (فضائي)", "Aurelian Crystalline Syndicate", 0xFF2DD4BF.toInt(), 0.18f, 0.83f, 0.75f, true, false, ShipHullType.SAUCER),
     ROGUE_AI_COLLECTIVE("rogue_ai", "تجمع الذكاء الاصطناعي المتمرد", "Rogue AI Collective", 0xFFF97316.toInt(), 0.98f, 0.45f, 0.09f, true, true, ShipHullType.OMEN),
     VOID_CULT("void_cult", "طائفة أفق الحدث (Sagittarius A*)", "Event Horizon Void Cult", 0xFFEC4899.toInt(), 0.93f, 0.28f, 0.60f, false, true, null),
-    EXPLORERS_GUILD("explorers", "جمعية المستكشفين والعلم", "Galactic Explorers Society", 0xFF34D399.toInt(), 0.20f, 0.83f, 0.60f, false, false, ShipHullType.RANGER),
+    EXPLORERS_GUILD("explorers", "جمعية المستكشفين والعلم", "Galactic Explorers Society", 0xFF34D399.toInt(), 0.20f, 0.83f, 0.60f, false, false, ShipHullType.ZENITH),
     MINING_SYNDICATE("mining", "نقابة التعدين الفضائية", "Deep-Core Mining Syndicate", 0xFFF59E0B.toInt(), 0.96f, 0.62f, 0.04f, false, false, ShipHullType.CARGO_TUG)
 }
 

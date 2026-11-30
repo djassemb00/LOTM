@@ -845,10 +845,10 @@ class GalaxyAndGameTest {
 
         // Standing + Manufacturer Sponsor ship price discounts (#353, #382)
         engine.currentSystem().controllingFaction = MajorFaction.FRONTIER_EMPIRE
-        val discounted = engine.shipEffectivePrice(ShipHullType.RAIDER)
-        assertTrue("Friendly standing must discount ship hulls", discounted < ShipHullType.RAIDER.price)
+        val discounted = engine.shipEffectivePrice(ShipHullType.VALKYRIE)
+        assertTrue("Friendly standing must discount ship hulls", discounted < ShipHullType.VALKYRIE.price)
         engine.player.shipManufacturerSponsor = MajorFaction.FRONTIER_EMPIRE
-        assertTrue("Sponsor stacks extra 15% discount", engine.shipEffectivePrice(ShipHullType.RAIDER) < discounted)
+        assertTrue("Sponsor stacks extra 15% discount", engine.shipEffectivePrice(ShipHullType.VALKYRIE) < discounted)
 
         // 2. Quarantine Docking Restriction & NPC Medical Permit (#358, #361, #374)
         engine.currentSystem().econState = SystemEconState.QUARANTINE
