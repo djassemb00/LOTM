@@ -2,11 +2,13 @@ package com.lotm.spaceodyssey
 
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.Vec3d
+import com.lotm.spaceodyssey.game.FlightDomain
 import com.lotm.spaceodyssey.game.GalaxyGenerator
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.Language
 import com.lotm.spaceodyssey.game.LoadedSettings
 import com.lotm.spaceodyssey.game.PlanetType
+import com.lotm.spaceodyssey.game.PlanetaryTerrain
 import com.lotm.spaceodyssey.game.PowerFocus
 import com.lotm.spaceodyssey.game.ProceduralGalaxy
 import com.lotm.spaceodyssey.game.ResourceType
@@ -14,6 +16,7 @@ import com.lotm.spaceodyssey.game.SaveManager
 import com.lotm.spaceodyssey.game.ShipHullType
 import com.lotm.spaceodyssey.game.StarKind
 import com.lotm.spaceodyssey.game.SupernovaShellType
+import com.lotm.spaceodyssey.game.SurfacePoiType
 import com.lotm.spaceodyssey.game.UpgradeType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
