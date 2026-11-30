@@ -22,7 +22,7 @@ class GlbModelLoaderTest {
     }
 
     @Test
-    fun testAllFortySevenInternetGlbModelsParseCleanly() {
+    fun testAllFiftyFourInternetGlbModelsParseCleanly() {
         data class Spec(
             val path: String,
             val halfExtent: Float,
@@ -74,20 +74,28 @@ class GlbModelLoaderTest {
             Spec("models/wreck_satellite.glb", 2.2f, rotateY180 = false, expectTexture = true, minTris = 500),
             Spec("models/wreck_lander.glb", 2.0f, rotateY180 = false, expectTexture = true, minTris = 1000),
             Spec("models/wreck_cargo.glb", 2.0f, rotateY180 = false, expectTexture = true, minTris = 500),
-            // 6 Asteroids
+            // 9 Asteroids, Meteoroids & Crystals
             Spec("models/asteroid.glb", 1.0f, rotateY180 = false, expectTexture = false, minTris = 1500),
             Spec("models/asteroid_eros.glb", 1.15f, rotateY180 = false, expectTexture = true, minTris = 200),
             Spec("models/asteroid_itokawa.glb", 1.12f, rotateY180 = false, expectTexture = true, minTris = 300),
             Spec("models/asteroid_rock.glb", 1.08f, rotateY180 = false, expectTexture = true, minTris = 100),
             Spec("models/asteroid_debris.glb", 1.10f, rotateY180 = false, expectTexture = true, minTris = 250),
             Spec("models/asteroid_natural_f.glb", 1.06f, rotateY180 = false, expectTexture = true, minTris = 80),
+            Spec("models/meteoroid_c.glb", 1.08f, rotateY180 = false, expectTexture = true, minTris = 50),
+            Spec("models/meteoroid_d.glb", 1.05f, rotateY180 = false, expectTexture = true, minTris = 50),
+            Spec("models/crystal_spiked.glb", 1.15f, rotateY180 = false, expectTexture = true, minTris = 150),
+            // 4 Astronomical Comets, Dwarf Planetoids & NASA Supernova Shells
+            Spec("models/comet_ice_spiky.glb", 1.0f, rotateY180 = false, expectTexture = true, minTris = 150),
+            Spec("models/dwarf_molten.glb", 1.15f, rotateY180 = false, expectTexture = true, minTris = 200),
+            Spec("models/supernova_cygnus.glb", 1.0f, rotateY180 = false, expectTexture = false, minTris = 2000),
+            Spec("models/supernova_g292.glb", 1.0f, rotateY180 = false, expectTexture = false, minTris = 2000),
             // 2 Missiles + 2 Loot Pods
             Spec("models/missile.glb", 1.0f, rotateY180 = false, rotateXNeg90 = true, expectTexture = true, minTris = 500),
             Spec("models/missile_heavy.glb", 1.15f, rotateY180 = false, rotateXNeg90 = true, expectTexture = true, minTris = 500),
             Spec("models/loot_crate.glb", 1.0f, rotateY180 = false, expectTexture = true, minTris = 800),
             Spec("models/loot_sphere.glb", 1.05f, rotateY180 = false, expectTexture = true, minTris = 1000)
         )
-        assertEquals(47, specs.size)
+        assertEquals(54, specs.size)
 
         for (spec in specs) {
             val bytes = resolveAsset(spec.path).readBytes()

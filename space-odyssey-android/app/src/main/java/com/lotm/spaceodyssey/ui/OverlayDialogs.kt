@@ -25,6 +25,7 @@ import com.lotm.spaceodyssey.game.ResourceType
 import com.lotm.spaceodyssey.game.ShipHullType
 import com.lotm.spaceodyssey.game.StarKind
 import com.lotm.spaceodyssey.game.StarSummary
+import com.lotm.spaceodyssey.game.SupernovaShellType
 import com.lotm.spaceodyssey.game.UpgradeType
 import kotlin.math.cos
 import kotlin.math.ln
@@ -195,16 +196,20 @@ object OverlayDialogs {
             layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
         root.addView(makeText(ctx, Localization.systemNavTitle(lang), 16f, 0xFF38BDF8.toInt(), true))
-        val kindTag = when (sys.starKind) {
-            StarKind.BLACK_HOLE -> "⚫ BLACK HOLE"
-            StarKind.PULSAR -> "⚡ PULSAR"
-            StarKind.NORMAL -> "☀ STAR"
+        val kindTag = Localization.starKindLabel(lang, sys.starKind)
+        val extraTags = buildString {
+            if (sys.supernovaShell != SupernovaShellType.NONE) append(" | 💥 ${sys.supernovaShell.name}")
+            if (sys.hasDysonStructure) append(" | ⬡ Dyson Sphere")
+            if (sys.cepheidPeriodSec > 0f) append(" | ✦ Cepheid")
+            if (sys.companionStar != null) {
+                append(if (sys.companionStar!!.isContactBinary) " | ⇄ Contact Binary" else " | ★ Binary")
+            }
         }
         root.addView(
             makeText(
                 ctx,
-                "${Localization.text(lang, sys.nameAr, sys.nameEn)} [$kindTag]  |  R=${String.format("%,.0f", sys.sunRadiusMeters / 1000.0)} km",
-                11.8f,
+                "${Localization.text(lang, sys.nameAr, sys.nameEn)} [$kindTag] | R=${String.format("%,.0f", sys.sunRadiusMeters / 1000.0)} km$extraTags",
+                11.5f,
                 0xFFFACC15.toInt()
             ).apply { setPadding(0, 4, 0, 10) }
         )
@@ -261,6 +266,25 @@ object OverlayDialogs {
                 0xFFA855F7.toInt()
             )
         }
+        for (wh in sys.wormholes) {
+            addNavRow(
+                wh.id,
+                "🌀 ${Localization.text(lang, wh.nameAr, wh.nameEn)}",
+                Localization.text(lang, "ثقب دودي طبيعي (عبور مجاني فوري)", "Natural Einstein-Rosen Wormhole (Zero-Fuel)"),
+                wh.pos.distanceTo(engine.player.pos),
+                0xFFEC4899.toInt()
+            )
+        }
+        for (c in sys.comets) {
+            val cScan = if (c.scanned) "✓" else ""
+            addNavRow(
+                c.id,
+                "☄ ${Localization.text(lang, c.nameAr, c.nameEn)} $cScan",
+                Localization.text(lang, "مذنب إهليلجي بذيل أيوني", "Elliptical Comet with Ion & Dust Tails"),
+                c.pos.distanceTo(engine.player.pos),
+                0xFF22D3EE.toInt()
+            )
+        }
         for (sb in sys.signalBeacons) {
             if (!sb.salvaged) {
                 addNavRow(
@@ -276,10 +300,16 @@ object OverlayDialogs {
             val orbitAu = String.format("%.2f AU", p.orbitRadiusMeters / AstronomicalUnits.AU_METERS)
             val radKm = String.format("%,.0f km", p.radiusMeters / 1000.0)
             val scannedStr = if (p.scanned) "✓" else ""
+            val typeStr = Localization.planetTypeLabel(lang, p.type)
+            val traits = buildString {
+                if (p.isTidallyLocked) append(" | 🔒")
+                if (p.hasRadiationBelt) append(" | ☢")
+                if (p.hasRingGap) append(" | ◎")
+            }
             addNavRow(
                 p.id,
                 "${Localization.text(lang, p.nameAr, p.nameEn)} $scannedStr",
-                "R=$radKm | Orbit=$orbitAu",
+                "$typeStr | R=$radKm | $orbitAu$traits",
                 p.pos.distanceTo(engine.player.pos),
                 0xFF38BDF8.toInt()
             )
@@ -287,10 +317,15 @@ object OverlayDialogs {
                 val mRadKm = String.format("%,.0f km", m.radiusMeters / 1000.0)
                 val mOrbKm = String.format("%,.0f km", m.orbitRadiusFromParentMeters / 1000.0)
                 val mScan = if (m.scanned) "✓" else ""
+                val mTraits = buildString {
+                    if (m.hasCryoGeysers) append(" ❄Geysers")
+                    if (m.hasVolcanoes) append(" 🌋Volcano")
+                    if (m.isShepherdMoon) append(" ◎Shepherd")
+                }
                 addNavRow(
                     m.id,
                     "☾ ${Localization.text(lang, m.nameAr, m.nameEn)} $mScan",
-                    "Moon R=$mRadKm | Orbit=$mOrbKm",
+                    "Moon R=$mRadKm | Orbit=$mOrbKm$mTraits",
                     m.pos.distanceTo(engine.player.pos),
                     0xFF93C5FD.toInt(),
                     indent = true
@@ -631,7 +666,10 @@ object OverlayDialogs {
                         fill = if (isCurrent) 0xFF1E1B4B.toInt() else 0xFF0F172A.toInt(),
                         stroke = when {
                             st.starKind == StarKind.BLACK_HOLE -> 0xFFF97316.toInt()
-                            st.starKind == StarKind.PULSAR -> 0xFFA855F7.toInt()
+                            st.starKind == StarKind.QUASAR -> 0xFF38BDF8.toInt()
+                            st.starKind == StarKind.MAGNETAR || st.starKind == StarKind.PULSAR -> 0xFFA855F7.toInt()
+                            st.starKind == StarKind.WOLF_RAYET -> 0xFF2DD4BF.toInt()
+                            st.starKind == StarKind.RED_SUPERGIANT -> 0xFFEF4444.toInt()
                             st.storyIndex >= 0 -> 0xFFFACC15.toInt()
                             else -> 0xFF334155.toInt()
                         }
@@ -642,7 +680,13 @@ object OverlayDialogs {
                 val starsStr = "★".repeat(st.dangerLevel)
                 val icon = when (st.starKind) {
                     StarKind.BLACK_HOLE -> "⚫ "
+                    StarKind.QUASAR -> "◈ "
+                    StarKind.MAGNETAR -> "✦ "
                     StarKind.PULSAR -> "⚡ "
+                    StarKind.WHITE_DWARF -> "◇ "
+                    StarKind.RED_SUPERGIANT -> "🔴 "
+                    StarKind.WOLF_RAYET -> "💠 "
+                    StarKind.BROWN_DWARF -> "🟤 "
                     StarKind.NORMAL -> ""
                 }
                 info.addView(makeText(ctx, "$icon${Localization.text(lang, st.nameAr, st.nameEn)} $starsStr", 12.2f, Color.WHITE, true))
@@ -817,10 +861,10 @@ object OverlayDialogs {
                     ctx,
                     Localization.text(
                         lang,
-                        "◈ سجل الاستكشاف: الأنظمة ${p.visitedSeeds.size} | المسافة $lyStr | كواكب ممسوحة ${p.planetsScannedCount} | أعداء ${p.enemiesDefeatedCount} | إشارات ${p.signalsRescuedCount}",
-                        "◈ CODEX: Systems ${p.visitedSeeds.size} | Distance $lyStr | Scanned ${p.planetsScannedCount} | Hostiles ${p.enemiesDefeatedCount} | Rescues ${p.signalsRescuedCount}"
+                        "◈ سجل الاستكشاف: الأنظمة ${p.visitedSeeds.size} | المسافة $lyStr | كواكب/أقمار/مذنبات ${p.planetsScannedCount} | أعداء ${p.enemiesDefeatedCount} | إشارات ${p.signalsRescuedCount}\n★ الظواهر الفلكية (9 أنواع نجوم • 11 نوع كواكب • بقايا سوبرنوفا ناسا • ثقوب دودية • كرات دايسون • مذنبات إهليلجية)",
+                        "◈ CODEX: Systems ${p.visitedSeeds.size} | Distance $lyStr | Scanned ${p.planetsScannedCount} | Hostiles ${p.enemiesDefeatedCount} | Rescues ${p.signalsRescuedCount}\n★ Cosmic Catalog: 9 Star Classes • 11 Planet Biomes • NASA Supernovas • Wormholes • Dyson Spheres • Elliptical Comets"
                     ),
-                    11f,
+                    10.8f,
                     0xFFA7F3D0.toInt()
                 )
             )

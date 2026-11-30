@@ -6,12 +6,14 @@ import com.lotm.spaceodyssey.game.GalaxyGenerator
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.Language
 import com.lotm.spaceodyssey.game.LoadedSettings
+import com.lotm.spaceodyssey.game.PlanetType
 import com.lotm.spaceodyssey.game.PowerFocus
 import com.lotm.spaceodyssey.game.ProceduralGalaxy
 import com.lotm.spaceodyssey.game.ResourceType
 import com.lotm.spaceodyssey.game.SaveManager
 import com.lotm.spaceodyssey.game.ShipHullType
 import com.lotm.spaceodyssey.game.StarKind
+import com.lotm.spaceodyssey.game.SupernovaShellType
 import com.lotm.spaceodyssey.game.UpgradeType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,12 +23,14 @@ import org.junit.Test
 class GalaxyAndGameTest {
 
     @Test
-    fun testRealScaleSixStorySystemsIncludingMoonsAndSagittariusA() {
+    fun testRealScaleEightStorySystemsIncludingMoonsAndSagittariusA() {
         val systems = GalaxyGenerator.generateGalaxy()
-        assertEquals(6, systems.size)
+        assertEquals(8, systems.size)
 
         val solis = systems[0]
         assertEquals(AstronomicalUnits.SUN_RADIUS_METERS, solis.sunRadiusMeters, 1.0)
+        assertTrue(solis.comets.isNotEmpty())
+        assertTrue(solis.nebulaClouds.isNotEmpty())
         // Earth-scale Terra Nova at 1 AU + real Moon Luna at 384,400 km
         val terra = solis.planets[1]
         assertEquals(AstronomicalUnits.EARTH_RADIUS_METERS, terra.radiusMeters, 1.0)
@@ -36,18 +40,41 @@ class GalaxyAndGameTest {
         assertEquals(1_737_400.0, luna.radiusMeters, 1.0)
         assertEquals(384_400_000.0, luna.orbitRadiusFromParentMeters, 1.0)
 
-        // Jupiter-scale Aurelia at 5.2 AU with moons
-        val aurelia = solis.planets[2]
+        // Jupiter-scale Aurelia at 5.2 AU with Radiation Belt, Cassini Ring Gap & 3 moons (incl. Shepherd)
+        val aurelia = solis.planets[3]
         assertEquals(AstronomicalUnits.JUPITER_RADIUS_METERS, aurelia.radiusMeters, 1.0)
         assertEquals(5.2 * AstronomicalUnits.AU_METERS, aurelia.orbitRadiusMeters, 1_000.0)
-        assertEquals(2, aurelia.moons.size)
+        assertTrue(aurelia.hasRadiationBelt)
+        assertTrue(aurelia.hasRingGap)
+        assertEquals(3, aurelia.moons.size)
+        assertTrue(aurelia.moons.any { it.isShepherdMoon })
+        assertTrue(aurelia.moons.any { it.hasCryoGeysers })
 
-        // Nebula X-9 Pulsar & Crimson Void Binary & Sagittarius A* Supermassive Black Hole
+        // Nebula X-9 Pulsar + G292 Supernova Shell, Crimson Void Contact Binary Cepheid, Aether Dyson, Sgr A* Binary BH
         assertEquals(StarKind.PULSAR, systems[2].starKind)
-        assertTrue(systems[3].companionStar != null)
+        assertEquals(SupernovaShellType.CHANDRA_G292, systems[2].supernovaShell)
+        assertEquals(StarKind.RED_SUPERGIANT, systems[3].starKind)
+        assertTrue(systems[3].companionStar?.isContactBinary == true)
+        assertTrue(systems[3].cepheidPeriodSec > 0f)
+        assertTrue(systems[4].hasDysonStructure)
         val sgrA = systems[5]
         assertEquals(StarKind.BLACK_HOLE, sgrA.starKind)
+        assertEquals(StarKind.BLACK_HOLE, sgrA.companionStar?.kind)
         assertEquals(0.0, sgrA.galPosLy.length(), 1.0)
+
+        // System 6: Cygnus Remnant (Magnetar + Cygnus Loop SNR + Diamond + Shattered)
+        assertEquals(StarKind.MAGNETAR, systems[6].starKind)
+        assertEquals(SupernovaShellType.CYGNUS_LOOP, systems[6].supernovaShell)
+        assertTrue(systems[6].planets.any { it.type == PlanetType.CARBON_DIAMOND })
+        assertTrue(systems[6].planets.any { it.type == PlanetType.SHATTERED })
+        assertTrue(systems[6].wormholes.isNotEmpty())
+
+        // System 7: Sirius Quasar Binary (Quasar + White Dwarf + Ocean + Desert + Rogue)
+        assertEquals(StarKind.QUASAR, systems[7].starKind)
+        assertEquals(StarKind.WHITE_DWARF, systems[7].companionStar?.kind)
+        assertTrue(systems[7].planets.any { it.type == PlanetType.OCEAN && it.isTidallyLocked })
+        assertTrue(systems[7].planets.any { it.type == PlanetType.DESERT })
+        assertTrue(systems[7].planets.any { it.type == PlanetType.ROGUE })
 
         for (sys in systems) {
             assertTrue(sys.planets.isNotEmpty())
@@ -57,6 +84,38 @@ class GalaxyAndGameTest {
             assertTrue(sys.enemies.isNotEmpty())
             assertTrue(sys.signalBeacons.isNotEmpty())
         }
+    }
+
+    @Test
+    fun testSection1CometOrbitScanWormholeAndCosmicPhenomena() {
+        val engine = GameEngine(soundEngine = null)
+        // Solis Prime has an elliptical comet -> advance motion & scan it
+        val comet = engine.currentSystem().comets.first()
+        val oldAngle = comet.orbitAngle
+        engine.update(0.05f)
+        assertTrue("Comet should advance along Kepler ellipse", comet.orbitAngle > oldAngle)
+
+        engine.player.pos = comet.pos + Vec3d(0.0, 0.0, 5_000.0)
+        engine.mineScanHeld = true
+        engine.update(0.05f)
+        engine.mineScanHeld = false
+        assertTrue("Comet should scan cleanly when holding Mine/Scan", comet.scanned)
+        assertEquals(1, engine.player.cometsHarvestedCount)
+        assertTrue((engine.player.cargo[ResourceType.PLASMA_CRYSTAL] ?: 0) >= 2)
+
+        // Jump to Nebula X-9 and traverse its Natural Wormhole into Cygnus Remnant at zero fuel!
+        assertTrue(engine.triggerWarpToStorySystem(2))
+        repeat(60) { engine.update(0.04f) }
+        assertEquals(2, engine.player.currentSystemIndex)
+        val wh = engine.currentSystem().wormholes.first()
+        engine.player.pos = wh.pos + Vec3d(100.0, 0.0, 0.0)
+        val fuelBefore = engine.player.fuel
+        assertTrue(engine.enterNearestWormhole())
+        repeat(60) { engine.update(0.04f) }
+        assertEquals(6, engine.player.currentSystemIndex)
+        assertEquals(StarKind.MAGNETAR, engine.currentSystem().starKind)
+        assertEquals(1, engine.player.wormholesTraversedCount)
+        assertTrue("Natural wormhole should not drain fuel", engine.player.fuel >= fuelBefore - 1f)
     }
 
     @Test
@@ -195,12 +254,15 @@ class GalaxyAndGameTest {
             planetsScannedCount = 9
             enemiesDefeatedCount = 12
             signalsRescuedCount = 3
+            cometsHarvestedCount = 2
+            wormholesTraversedCount = 1
             addCargo(ResourceType.DARK_MATTER, 5)
             pos = Vec3d(123_456_789_012.5, -5_000_000.0, AstronomicalUnits.AU_METERS)
         }
         engine.wingman.owned = true
         engine.wingman.level = 3
         engine.storySystems[0].planets[0].scanned = true
+        engine.storySystems[0].comets[0].scanned = true
         engine.missions[0].progress = 1
 
         val json = SaveManager.serializeState(
@@ -226,11 +288,14 @@ class GalaxyAndGameTest {
         assertEquals(9, restoredEngine.player.planetsScannedCount)
         assertEquals(12, restoredEngine.player.enemiesDefeatedCount)
         assertEquals(3, restoredEngine.player.signalsRescuedCount)
+        assertEquals(2, restoredEngine.player.cometsHarvestedCount)
+        assertEquals(1, restoredEngine.player.wormholesTraversedCount)
         assertTrue(restoredEngine.player.totalLyTraveled > 20_000.0)
         assertTrue(restoredEngine.player.unlockedShips.contains(ShipHullType.PHANTOM))
         assertEquals(3, restoredEngine.player.upgrades[UpgradeType.WEAPON])
         assertEquals(5, restoredEngine.player.cargo[ResourceType.DARK_MATTER])
         assertTrue(restoredEngine.storySystems[0].planets[0].scanned)
+        assertTrue(restoredEngine.storySystems[0].comets[0].scanned)
         assertEquals(1, restoredEngine.missions[0].progress)
         assertEquals(Language.EN, restoredSettings.language)
         assertTrue(restoredSettings.gyroEnabled)

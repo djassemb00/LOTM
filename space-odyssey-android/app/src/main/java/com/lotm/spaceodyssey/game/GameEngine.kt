@@ -25,6 +25,8 @@ class GameEngine(
     val missions: MutableList<Mission> = GalaxyGenerator.defaultMissions()
     val projectiles = ArrayList<Projectile>(128)
     val lootPods = ArrayList<LootPod>(64)
+    val solarFlares = ArrayList<SolarFlareWave>(8)
+    val meteorStreaks = ArrayList<MeteorStreak>(24)
     val particles = ParticleSystem(480)
 
     // Settings & state
@@ -58,6 +60,10 @@ class GameEngine(
     private var statusBannerTimer: Float = 0f
     private var thrusterEmitAccum: Float = 0f
     private var dustEmitAccum: Float = 0f
+    private var solarFlareTimer: Float = 14f
+    private var meteorStreakTimer: Float = 0.7f
+    private var currentNebulaName: String? = null
+    private var currentHazardWarning: String? = null
 
     // Camera matrices updated by renderer for HUD 3D projection
     val lastViewRotMatrix = FloatArray(16).also { Mat4.identity(it) }
@@ -214,6 +220,8 @@ class GameEngine(
             player.planetsScannedCount = 0
             player.enemiesDefeatedCount = 0
             player.signalsRescuedCount = 0
+            player.cometsHarvestedCount = 0
+            player.wormholesTraversedCount = 0
 
             wingman.owned = false
             wingman.level = 1
@@ -226,12 +234,17 @@ class GameEngine(
                     for (m in p.moons) m.scanned = false
                 }
                 for (b in sys.signalBeacons) b.salvaged = false
+                for (c in sys.comets) c.scanned = false
             }
             missions.clear()
             missions.addAll(GalaxyGenerator.defaultMissions())
             projectiles.clear()
             lootPods.clear()
+            solarFlares.clear()
+            meteorStreaks.clear()
             particles.clear()
+            currentNebulaName = null
+            currentHazardWarning = null
             lockedTargetId = null
             warpTimer = 0f
             pendingWarpSummary = null
@@ -244,6 +257,8 @@ class GameEngine(
         if (targetId == null) return null
         sys.stations.firstOrNull { it.id == targetId }?.let { return it.pos to 3_200.0 }
         sys.warpGates.firstOrNull { it.id == targetId }?.let { return it.pos to 4_200.0 }
+        sys.wormholes.firstOrNull { it.id == targetId }?.let { return it.pos to 4_500.0 }
+        sys.comets.firstOrNull { it.id == targetId }?.let { return it.pos to (it.nucleusRadiusMeters * 2.5 + 3_500.0) }
         sys.signalBeacons.firstOrNull { it.id == targetId && !it.salvaged }?.let { return it.pos to 2_200.0 }
         sys.enemies.firstOrNull { it.id == targetId && it.alive }?.let { return it.pos to 2_500.0 }
         for (p in sys.planets) {
@@ -268,7 +283,7 @@ class GameEngine(
 
             val sys = currentSystem()
 
-            // Companion star + real-scale planets & natural moons orbits
+            // Companion star + real-scale planets, natural moons & elliptical comets
             sys.companionStar?.let { comp ->
                 comp.orbitAngle += comp.orbitSpeed * dt
                 comp.pos = Vec3d(cos(comp.orbitAngle) * comp.orbitRadiusMeters, 0.0, sin(comp.orbitAngle) * comp.orbitRadiusMeters)
@@ -286,6 +301,10 @@ class GameEngine(
                     )
                 }
             }
+            for (c in sys.comets) {
+                c.orbitAngle += c.orbitSpeed * dt
+                c.pos = GalaxyGenerator.computeCometPosition(c)
+            }
             for (st in sys.stations) st.spinAngle += 0.12f * dt
             for (wg in sys.warpGates) wg.spinAngle += 0.35f * dt
             for (sb in sys.signalBeacons) sb.spinAngle += 0.65f * dt
@@ -294,6 +313,8 @@ class GameEngine(
                 ast.rotAngle += ast.rotSpeed * dt
                 if (ast.hitFlash > 0f) ast.hitFlash = (ast.hitFlash - dt * 5f).coerceAtLeast(0f)
             }
+
+            updateCosmicPhenomena(dt, sys)
 
             // Galactic Hyperdrive transition
             if (warpTimer > 0f) {
@@ -321,6 +342,146 @@ class GameEngine(
             updateEnemies(dt, sys)
             updateLootPods(dt)
             particles.update(dt)
+        }
+    }
+
+    private fun updateCosmicPhenomena(dt: Float, sys: StarSystem) {
+        // 1. Expanding CME Solar Flare Shockwaves
+        val flareIt = solarFlares.iterator()
+        while (flareIt.hasNext()) {
+            val f = flareIt.next()
+            f.life -= dt
+            f.radiusMeters += f.speedMps * dt
+            if (f.life <= 0f) flareIt.remove()
+        }
+        solarFlareTimer -= dt
+        val flareInterval = when (sys.starKind) {
+            StarKind.MAGNETAR, StarKind.WOLF_RAYET, StarKind.QUASAR -> 9f
+            StarKind.RED_SUPERGIANT, StarKind.PULSAR -> 13f
+            StarKind.BLACK_HOLE -> 999f
+            else -> 20f
+        }
+        if (solarFlareTimer <= 0f) {
+            solarFlareTimer = flareInterval
+            if (sys.starKind != StarKind.BLACK_HOLE) {
+                solarFlares.add(
+                    SolarFlareWave(
+                        radiusMeters = sys.sunRadiusMeters * 1.2,
+                        speedMps = AstronomicalUnits.AU_METERS * 0.08,
+                        life = 8f,
+                        maxLife = 8f,
+                        color = sys.starEdgeColor
+                    )
+                )
+            }
+        }
+
+        // 2. Ambient Shooting-Star Meteor Streaks across local space
+        val meteorIt = meteorStreaks.iterator()
+        while (meteorIt.hasNext()) {
+            val m = meteorIt.next()
+            m.life -= dt
+            m.pos = m.pos + m.vel * dt.toDouble()
+            if (m.life <= 0f) meteorIt.remove()
+        }
+        meteorStreakTimer -= dt
+        if (meteorStreakTimer <= 0f) {
+            meteorStreakTimer = 0.45f + Random.nextFloat() * 0.85f
+            if (meteorStreaks.size < 16) {
+                val angle = Random.nextDouble() * Math.PI * 2.0
+                val dist = 9_000.0 + Random.nextDouble() * 32_000.0
+                val start = player.pos + Vec3d(
+                    cos(angle) * dist,
+                    (Random.nextDouble() - 0.5) * 14_000.0,
+                    sin(angle) * dist
+                )
+                val vDir = Vec3d(
+                    Random.nextDouble() - 0.5,
+                    (Random.nextDouble() - 0.5) * 0.35,
+                    Random.nextDouble() - 0.5
+                ).normalized()
+                meteorStreaks.add(
+                    MeteorStreak(
+                        pos = start,
+                        vel = vDir * (12_000.0 + Random.nextDouble() * 14_000.0),
+                        life = 1.6f,
+                        maxLife = 1.6f,
+                        lengthMeters = 450f + Random.nextFloat() * 650f,
+                        color = if (Random.nextBoolean()) Vec3(0.55f, 0.88f, 1.0f) else Vec3(1.0f, 0.78f, 0.45f)
+                    )
+                )
+            }
+        }
+
+        // 3. Evaluate Local Nebula Clouds, Magnetar EMP & Planetary Radiation Belts
+        currentNebulaName = null
+        currentHazardWarning = null
+        val pDistSun = player.pos.length()
+
+        for (nc in sys.nebulaClouds) {
+            if (player.pos.distanceTo(nc.pos) <= nc.radiusMeters) {
+                currentNebulaName = Localization.text(language, nc.nameAr, nc.nameEn)
+                when (nc.kind) {
+                    NebulaCloudKind.IONIZED, NebulaCloudKind.PULSAR_WIND -> {
+                        if (player.shield < player.maxShield()) {
+                            player.shield = (player.shield + dt * 5f).coerceAtMost(player.maxShield())
+                        }
+                        if (player.fuel < player.maxFuel) {
+                            player.fuel = (player.fuel + dt * 2.2f).coerceAtMost(player.maxFuel)
+                        }
+                    }
+                    NebulaCloudKind.MOLECULAR -> {
+                        if (player.fuel < player.maxFuel) {
+                            player.fuel = (player.fuel + dt * 1.8f).coerceAtMost(player.maxFuel)
+                        }
+                    }
+                    NebulaCloudKind.DARK_DUST -> {
+                        currentHazardWarning = Localization.text(
+                            language,
+                            "غبار جزيئي كثيف — انخفاض الرؤية البصرية",
+                            "Dense Dark Dust Cloud — Low Visibility"
+                        )
+                    }
+                }
+                break
+            }
+        }
+
+        // Magnetar / Quasar intense electromagnetic hazard near star
+        if ((sys.starKind == StarKind.MAGNETAR || sys.starKind == StarKind.QUASAR) &&
+            pDistSun < AstronomicalUnits.AU_METERS * 0.95
+        ) {
+            val shieldMit = if (player.powerFocus == PowerFocus.SYS) 0.4f else 1.0f
+            player.heat = (player.heat + dt * 2.8f * shieldMit).coerceAtMost(100f)
+            currentHazardWarning = Localization.text(
+                language,
+                if (sys.starKind == StarKind.MAGNETAR) "تحذير: مجال مغناطيسي قاتل (مغناطير)!" else "تحذير: إشعاع كوازار فائق الطاقة!",
+                if (sys.starKind == StarKind.MAGNETAR) "HAZARD: Extreme Magnetar EMP Flux!" else "HAZARD: Intense Quasar Radiation!"
+            )
+        }
+
+        // Planetary Radiation Belts around magnetized Gas Giants
+        for (p in sys.planets) {
+            if (!p.hasRadiationBelt) continue
+            val dP = player.pos.distanceTo(p.pos)
+            if (dP in (p.radiusMeters * 1.45)..(p.radiusMeters * 2.85)) {
+                currentHazardWarning = Localization.text(
+                    language,
+                    "تحذير: حزام إشعاع كوكبي كثيف حول ${p.nameAr}",
+                    "RADIATION BELT: Van Allen Flux around ${p.nameEn}"
+                )
+                player.heat = (player.heat + dt * 1.8f).coerceAtMost(100f)
+                break
+            }
+        }
+
+        // Black Hole / Quasar Relativistic Gravity Well Pull (sublight close-in)
+        if ((sys.starKind == StarKind.BLACK_HOLE || sys.starKind == StarKind.QUASAR) &&
+            !player.supercruiseActive && pDistSun < sys.sunRadiusMeters * 9.0 && pDistSun > 1_000.0
+        ) {
+            val pullDir = (-player.pos / pDistSun)
+            val pullStrength = (sys.sunRadiusMeters / pDistSun).coerceIn(0.05, 1.0) * 140.0
+            player.vel = player.vel + pullDir * (pullStrength * dt.toDouble())
         }
     }
 
@@ -639,7 +800,7 @@ class GameEngine(
                 }
             }
 
-            // Moon scan
+            // Moon scan (with Cryo-Geyser / Volcanic bonus!)
             for (p in sys.planets) {
                 for (m in p.moons) {
                     if (m.pos.distanceTo(player.pos) <= m.orbitalScanRangeMeters()) {
@@ -648,9 +809,11 @@ class GameEngine(
                         if (!m.scanned) {
                             m.scanned = true
                             player.planetsScannedCount += 1
-                            val crReward = 220 + sys.dangerLevel * 75
+                            val cryoBonus = if (m.hasCryoGeysers || m.hasVolcanoes) 140 else 0
+                            val crReward = 220 + sys.dangerLevel * 75 + cryoBonus
                             player.credits += crReward
-                            gainXp(65)
+                            if (m.hasCryoGeysers) player.addCargo(ResourceType.PLASMA_CRYSTAL, 1)
+                            gainXp(65 + if (cryoBonus > 0) 35 else 0)
                             advanceMission(MissionType.SCAN_PLANET, 1)
                             soundEngine?.playScanComplete()
                             val mName = Localization.text(language, m.nameAr, m.nameEn)
@@ -658,6 +821,34 @@ class GameEngine(
                         }
                         return
                     }
+                }
+            }
+
+            // Active Comet Nucleus & Ion-Tail Scan!
+            for (c in sys.comets) {
+                if (c.pos.distanceTo(player.pos) <= c.scanRangeMeters()) {
+                    miningBeamTarget = c.pos
+                    if (!c.scanned) {
+                        c.scanned = true
+                        player.planetsScannedCount += 1
+                        player.cometsHarvestedCount += 1
+                        val crReward = 450 + sys.dangerLevel * 110
+                        player.credits += crReward
+                        val added = player.addCargo(ResourceType.PLASMA_CRYSTAL, 2)
+                        gainXp(130)
+                        advanceMission(MissionType.SCAN_PLANET, 1)
+                        soundEngine?.playScanComplete()
+                        val cName = Localization.text(language, c.nameAr, c.nameEn)
+                        showBanner(
+                            Localization.text(
+                                language,
+                                "تم مسح المذنب $cName! +$added بلورات و +$crReward CR",
+                                "Sampled Comet $cName! +$added Crystals & +$crReward CR"
+                            ),
+                            3.2f
+                        )
+                    }
+                    return
                 }
             }
 
@@ -1035,6 +1226,59 @@ class GameEngine(
         }
     }
 
+    fun nearestWormholeInRange(): NaturalWormhole? {
+        return currentSystem().wormholes.firstOrNull {
+            it.pos.distanceTo(player.pos) <= it.triggerRangeMeters
+        }
+    }
+
+    fun enterNearestWormhole(): Boolean = synchronized(stateLock) {
+        val wh = nearestWormholeInRange() ?: return false
+        if (warpTimer > 0f) return false
+        val summary = if (wh.targetSystemIndex in storySystems.indices) {
+            val s = storySystems[wh.targetSystemIndex]
+            StarSummary(
+                seed = s.seed, storyIndex = s.index,
+                nameAr = s.nameAr, nameEn = s.nameEn,
+                descAr = s.descAr, descEn = s.descEn,
+                spectralClass = s.spectralClass, starKind = s.starKind,
+                dangerLevel = s.dangerLevel, galPosLy = s.galPosLy,
+                sunRadiusMeters = s.sunRadiusMeters, starCoreColor = s.starCoreColor,
+                starEdgeColor = s.starEdgeColor, sunLightColor = s.sunLightColor,
+                nebulaA = s.nebulaA, nebulaB = s.nebulaB
+            )
+        } else {
+            // Procedural sector destination via deterministic Einstein-Rosen bridge
+            val rng = Random(wh.targetSystemSeed)
+            val galPos = Vec3d(
+                (rng.nextDouble() - 0.5) * 35_000.0,
+                (rng.nextDouble() - 0.5) * 800.0,
+                (rng.nextDouble() - 0.5) * 35_000.0
+            )
+            StarSummary(
+                seed = wh.targetSystemSeed,
+                storyIndex = -1,
+                nameAr = "قطاع دودي بعيد #${kotlin.math.abs(wh.targetSystemSeed % 999)}",
+                nameEn = "Wormhole Sector #${kotlin.math.abs(wh.targetSystemSeed % 999)}",
+                descAr = "نظام بعيد تم الوصول إليه عبر جسر أينشتاين-روزن",
+                descEn = "Remote star system reached via Einstein-Rosen bridge",
+                spectralClass = "QSO-WH",
+                starKind = StarKind.WOLF_RAYET,
+                dangerLevel = 4,
+                galPosLy = galPos,
+                sunRadiusMeters = AstronomicalUnits.SUN_RADIUS_METERS * 3.8,
+                starCoreColor = Vec3(0.75f, 0.96f, 1.0f),
+                starEdgeColor = Vec3(0.48f, 0.35f, 1.0f),
+                sunLightColor = Vec3(0.84f, 0.94f, 1.0f),
+                nebulaA = Vec3(0.18f, 0.08f, 0.38f),
+                nebulaB = Vec3(0.22f, 0.72f, 0.96f)
+            )
+        }
+        val started = triggerWarpToSummary(summary, freeJump = true)
+        if (started) player.wormholesTraversedCount += 1
+        return started
+    }
+
     fun nearestOrbitalPlanet(): Planet? {
         return currentSystem().planets.firstOrNull {
             it.pos.distanceTo(player.pos) <= it.orbitalScanRangeMeters()
@@ -1126,12 +1370,12 @@ class GameEngine(
         )
     }
 
-    fun triggerWarpToSummary(summary: StarSummary): Boolean = synchronized(stateLock) {
+    fun triggerWarpToSummary(summary: StarSummary, freeJump: Boolean = false): Boolean = synchronized(stateLock) {
         if (summary.seed == currentSystem().seed || warpTimer > 0f) {
             return false
         }
         val nearGate = nearestWarpGateInRange()
-        val fuelCost = if (nearGate != null && nearGate.targetSystemSeed == summary.seed) 0f else 18f
+        val fuelCost = if (freeJump || (nearGate != null && nearGate.targetSystemSeed == summary.seed)) 0f else 18f
         if (player.fuel < fuelCost) {
             showBanner(Localization.text(language, "وقود غير كافٍ للقفز الفائق!", "Insufficient fuel for Hyperjump!"), 2.5f)
             return false
@@ -1163,7 +1407,11 @@ class GameEngine(
         pendingWarpSummary = null
         projectiles.clear()
         lootPods.clear()
+        solarFlares.clear()
+        meteorStreaks.clear()
         particles.clear()
+        currentNebulaName = null
+        currentHazardWarning = null
         lockedTargetId = null
 
         player.pos = initialSpawnPos(nextSys)
@@ -1367,6 +1615,8 @@ class GameEngine(
         for (p in sys.planets) addBlip(p.pos, 0xFF38BDF8.toInt(), 5.5f, clampRim = true)
         for (st in sys.stations) addBlip(st.pos, 0xFF22C55E.toInt(), 6.0f, clampRim = true)
         for (wg in sys.warpGates) addBlip(wg.pos, 0xFFA855F7.toInt(), 5.5f, clampRim = true)
+        for (wh in sys.wormholes) addBlip(wh.pos, 0xFFEC4899.toInt(), 6.0f, clampRim = true)
+        for (c in sys.comets) addBlip(c.pos, 0xFF22D3EE.toInt(), 5.0f, clampRim = true)
         for (sb in sys.signalBeacons) {
             if (!sb.salvaged) addBlip(sb.pos, 0xFFF59E0B.toInt(), 5.0f, clampRim = true)
         }
@@ -1376,7 +1626,7 @@ class GameEngine(
         }
         for (pod in lootPods) addBlip(pod.pos, 0xFFFACC15.toInt(), 3.0f)
 
-        val markers = ArrayList<TargetMarker>(20)
+        val markers = ArrayList<TargetMarker>(24)
         var lockedLabel: String? = null
         fun addMarker(id: String, label: String, worldPos: Vec3d, color: Int, hpFrac: Float = -1f, locked: Boolean = false) {
             val rel = worldPos - lastCameraPos
@@ -1391,6 +1641,12 @@ class GameEngine(
         }
         for (wg in sys.warpGates) {
             addMarker(wg.id, Localization.text(language, wg.nameAr, wg.nameEn), wg.pos, 0xFFC084FC.toInt(), locked = wg.id == lockedTargetId)
+        }
+        for (wh in sys.wormholes) {
+            addMarker(wh.id, Localization.text(language, wh.nameAr, wh.nameEn), wh.pos, 0xFFEC4899.toInt(), locked = wh.id == lockedTargetId)
+        }
+        for (c in sys.comets) {
+            addMarker(c.id, Localization.text(language, c.nameAr, c.nameEn), c.pos, 0xFF22D3EE.toInt(), locked = c.id == lockedTargetId)
         }
         for (sb in sys.signalBeacons) {
             if (!sb.salvaged) {
@@ -1423,6 +1679,7 @@ class GameEngine(
 
         val nearStation = nearestStationInDockRange()
         val nearGate = nearestWarpGateInRange()
+        val nearWormhole = nearestWormholeInRange()
         val nearPlanet = nearestOrbitalPlanet()
         val nearSignal = nearestSignalBeaconInRange()
 
@@ -1439,6 +1696,7 @@ class GameEngine(
 
         val banner = statusBanner ?: when {
             player.heat >= 86f -> Localization.overheatMsg(language)
+            currentHazardWarning != null -> currentHazardWarning
             player.scoopingFuel -> Localization.fuelScoopMsg(language)
             nearPlanet != null -> Localization.orbitalZoneMsg(language, Localization.text(language, nearPlanet.nameAr, nearPlanet.nameEn))
             else -> null
@@ -1477,9 +1735,13 @@ class GameEngine(
             nearWarpGateName = nearGate?.let { Localization.text(language, it.nameAr, it.nameEn) },
             nearWarpTargetSeed = nearGate?.targetSystemSeed ?: -1L,
             nearWarpTargetIndex = nearGate?.targetSystemIndex ?: -1,
+            nearWormholeName = nearWormhole?.let { Localization.text(language, it.nameAr, it.nameEn) },
             nearOrbitalPlanetName = nearPlanet?.let { Localization.text(language, it.nameAr, it.nameEn) },
             nearOrbitalCanHarvest = nearPlanet != null && !nearPlanet.anomalyHarvested,
             nearSignalName = nearSignal?.let { Localization.text(language, it.nameAr, it.nameEn) },
+            activeNebulaHazard = currentNebulaName,
+            activeHazardWarning = currentHazardWarning,
+            discoveredPhenomenaCount = player.visitedSeeds.size + player.planetsScannedCount,
             miningActive = miningBeamTarget != null,
             miningProgress = miningBeamProgress,
             warpTimer = warpTimer,

@@ -117,7 +117,7 @@ class GameHudView(
     private var lastSnapshot: HudSnapshot? = null
 
     private enum class ContextMode {
-        NONE, DOCK, WARP, ORBITAL, SIGNAL
+        NONE, DOCK, WARP, WORMHOLE, ORBITAL, SIGNAL
     }
 
     private val frameInvalidateRunnable = object : Runnable {
@@ -258,7 +258,7 @@ class GameHudView(
                         fillPaint
                     )
                 }
-            } else if (m.isLocked || m.color == Color.rgb(34, 197, 94) || m.color == Color.rgb(192, 132, 252) || m.color == Color.rgb(245, 158, 11)) {
+            } else if (m.isLocked || m.color == Color.rgb(34, 197, 94) || m.color == Color.rgb(192, 132, 252) || m.color == Color.rgb(245, 158, 11) || m.color == Color.rgb(236, 72, 153)) {
                 val dx = proj.x - w * 0.5f
                 val dy = proj.y - h * 0.5f
                 val ang = atan2(dy, dx)
@@ -344,9 +344,14 @@ class GameHudView(
         )
 
         val bottomLine = snap.lockedTargetLabel?.let { "⌖ $it" }
+            ?: snap.activeNebulaHazard?.let { "☁ $it" }
             ?: snap.activeMissionText?.let { "◈ $it" }
         if (bottomLine != null) {
-            subTextPaint.color = Color.rgb(167, 243, 208)
+            subTextPaint.color = if (snap.activeNebulaHazard != null && snap.lockedTargetLabel == null) {
+                Color.rgb(103, 232, 249)
+            } else {
+                Color.rgb(167, 243, 208)
+            }
             canvas.drawText(bottomLine, 20f * d, 96f * d, subTextPaint)
         }
     }
@@ -495,7 +500,7 @@ class GameHudView(
         val rect = RectF(w * 0.5f - tw * 0.5f, 96f * d, w * 0.5f + tw * 0.5f, 126f * d)
         fillPaint.color = Color.argb(200, 15, 23, 42)
         canvas.drawRoundRect(rect, 8f * d, 8f * d, fillPaint)
-        borderPaint.color = if (snap.heat >= 86f) Color.rgb(239, 68, 68) else Color.rgb(250, 204, 21)
+        borderPaint.color = if (snap.heat >= 86f || snap.activeHazardWarning != null) Color.rgb(239, 68, 68) else Color.rgb(250, 204, 21)
         canvas.drawRoundRect(rect, 8f * d, 8f * d, borderPaint)
         borderPaint.color = Color.argb(200, 34, 211, 238)
         textPaint.color = Color.rgb(254, 240, 138)
@@ -517,6 +522,11 @@ class GameHudView(
                 contextMode = ContextMode.WARP
                 label = "${Localization.btnWarp(snap.language)}: ${snap.nearWarpGateName}"
                 color = Color.rgb(168, 85, 247)
+            }
+            snap.nearWormholeName != null -> {
+                contextMode = ContextMode.WORMHOLE
+                label = "${Localization.btnWormhole(snap.language)}: ${snap.nearWormholeName}"
+                color = Color.rgb(236, 72, 153)
             }
             snap.nearSignalName != null -> {
                 contextMode = ContextMode.SIGNAL
@@ -643,6 +653,9 @@ class GameHudView(
                     ContextMode.WARP -> {
                         val target = lastSnapshot?.nearWarpTargetIndex ?: -1
                         if (target >= 0) engine.triggerWarpToStorySystem(target)
+                    }
+                    ContextMode.WORMHOLE -> {
+                        engine.enterNearestWormhole()
                     }
                     ContextMode.SIGNAL -> engine.salvageNearestSignal()
                     ContextMode.ORBITAL -> engine.harvestOrbitalAnomaly()

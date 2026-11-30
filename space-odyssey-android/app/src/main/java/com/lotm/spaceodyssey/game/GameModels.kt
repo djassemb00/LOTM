@@ -16,7 +16,19 @@ enum class PowerFocus {
 enum class StarKind(val shaderMode: Int) {
     NORMAL(0),
     PULSAR(1),
-    BLACK_HOLE(2)
+    BLACK_HOLE(2),
+    MAGNETAR(3),
+    WHITE_DWARF(4),
+    RED_SUPERGIANT(5),
+    WOLF_RAYET(6),
+    BROWN_DWARF(7),
+    QUASAR(8)
+}
+
+enum class SupernovaShellType {
+    NONE,
+    CYGNUS_LOOP,
+    CHANDRA_G292
 }
 
 enum class ShipHullType(
@@ -160,7 +172,12 @@ enum class PlanetType(val shaderId: Int) {
     VOLCANIC(2),
     ICE(3),
     RUINS(4),
-    MOON(5)
+    MOON(5),
+    OCEAN(6),
+    DESERT(7),
+    CARBON_DIAMOND(8),
+    ROGUE(9),
+    SHATTERED(10)
 }
 
 class Moon(
@@ -176,7 +193,10 @@ class Moon(
     val colorA: Vec3,
     val colorB: Vec3,
     val atmoColor: Vec3,
-    var scanned: Boolean = false
+    var scanned: Boolean = false,
+    val hasCryoGeysers: Boolean = false,
+    val isShepherdMoon: Boolean = false,
+    val hasVolcanoes: Boolean = false
 ) {
     var pos: Vec3d = Vec3d.ZERO
 
@@ -192,7 +212,9 @@ class CompanionStar(
     var orbitAngle: Double,
     val radiusMeters: Double,
     val coreColor: Vec3,
-    val edgeColor: Vec3
+    val edgeColor: Vec3,
+    val kind: StarKind = StarKind.NORMAL,
+    val isContactBinary: Boolean = false
 ) {
     var pos: Vec3d = Vec3d.ZERO
 }
@@ -218,6 +240,9 @@ class Planet(
     var scanned: Boolean = false,
     var anomalyHarvested: Boolean = false,
     var axialSpin: Float = 0f,
+    val isTidallyLocked: Boolean = false,
+    val hasRadiationBelt: Boolean = false,
+    val hasRingGap: Boolean = false,
     val moons: MutableList<Moon> = mutableListOf()
 ) {
     var pos: Vec3d = Vec3d.ZERO
@@ -225,6 +250,71 @@ class Planet(
     fun minSafeDistanceMeters(): Double = radiusMeters + (radiusMeters * 0.004).coerceAtLeast(15_000.0)
     fun orbitalScanRangeMeters(): Double = radiusMeters * 1.18 + 30_000.0
 }
+
+class ActiveComet(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val semiMajorAxisMeters: Double,
+    val eccentricity: Double,
+    val orbitInclination: Double,
+    val orbitSpeed: Double,
+    var orbitAngle: Double,
+    val nucleusRadiusMeters: Double = 1_400.0,
+    var scanned: Boolean = false
+) {
+    var pos: Vec3d = Vec3d.ZERO
+
+    fun scanRangeMeters(): Double = nucleusRadiusMeters * 2.5 + 18_000.0
+}
+
+class NaturalWormhole(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    val targetSystemSeed: Long,
+    val targetSystemIndex: Int,
+    val radiusMeters: Double = 2_400_000.0,
+    val color: Vec3 = Vec3(0.45f, 0.78f, 1.0f)
+) {
+    val triggerRangeMeters: Double = 6_500.0
+}
+
+enum class NebulaCloudKind {
+    IONIZED,
+    DARK_DUST,
+    MOLECULAR,
+    PULSAR_WIND
+}
+
+class LocalNebulaCloud(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val pos: Vec3d,
+    val radiusMeters: Double,
+    val color: Vec3,
+    val kind: NebulaCloudKind,
+    val emissiveBoost: Float = 0.6f
+)
+
+class SolarFlareWave(
+    var radiusMeters: Double,
+    val speedMps: Double,
+    var life: Float,
+    val maxLife: Float,
+    val color: Vec3
+)
+
+class MeteorStreak(
+    var pos: Vec3d,
+    val vel: Vec3d,
+    var life: Float,
+    val maxLife: Float,
+    val lengthMeters: Float,
+    val color: Vec3
+)
 
 class SpaceStation(
     val id: String,
@@ -405,7 +495,15 @@ class StarSystem(
     val asteroids: MutableList<Asteroid>,
     val enemies: MutableList<EnemyShip>,
     val companionStar: CompanionStar? = null,
-    val signalBeacons: MutableList<SignalBeacon> = mutableListOf()
+    val signalBeacons: MutableList<SignalBeacon> = mutableListOf(),
+    val comets: MutableList<ActiveComet> = mutableListOf(),
+    val wormholes: MutableList<NaturalWormhole> = mutableListOf(),
+    val nebulaClouds: MutableList<LocalNebulaCloud> = mutableListOf(),
+    val supernovaShell: SupernovaShellType = SupernovaShellType.NONE,
+    val supernovaRadiusMeters: Double = 0.0,
+    val cepheidPeriodSec: Float = 0f,
+    val cepheidAmplitude: Float = 0f,
+    val hasDysonStructure: Boolean = false
 ) {
     val sunPos: Vec3d = Vec3d.ZERO
 }
@@ -454,6 +552,11 @@ class PlayerState {
     var planetsScannedCount: Int = 0
     var enemiesDefeatedCount: Int = 0
     var signalsRescuedCount: Int = 0
+    var cometsHarvestedCount: Int = 0
+    var wormholesTraversedCount: Int = 0
+    var insideIonCloud: Boolean = false
+    var radiationAlert: Boolean = false
+    var magnetarJamTimer: Float = 0f
 
     fun maxHull(): Float = hullType.baseHull + (upgrades[UpgradeType.HULL]!! - 1) * 45f
     fun maxShield(): Float = hullType.baseShield + (upgrades[UpgradeType.SHIELD]!! - 1) * 35f
@@ -558,6 +661,10 @@ data class HudSnapshot(
     val nearOrbitalPlanetName: String?,
     val nearOrbitalCanHarvest: Boolean,
     val nearSignalName: String?,
+    val nearWormholeName: String? = null,
+    val activeNebulaHazard: String? = null,
+    val activeHazardWarning: String? = null,
+    val discoveredPhenomenaCount: Int = 0,
     val miningActive: Boolean,
     val miningProgress: Float,
     val warpTimer: Float,

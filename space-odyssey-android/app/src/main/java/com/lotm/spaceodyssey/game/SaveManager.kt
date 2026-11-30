@@ -58,6 +58,8 @@ object SaveManager {
         root.put("scannedCount", player.planetsScannedCount)
         root.put("enemiesDefeated", player.enemiesDefeatedCount)
         root.put("signalsRescued", player.signalsRescuedCount)
+        root.put("cometsHarvested", player.cometsHarvestedCount)
+        root.put("wormholesTraversed", player.wormholesTraversedCount)
 
         val visitedArr = JSONArray()
         for (vs in player.visitedSeeds) visitedArr.put(vs)
@@ -81,15 +83,20 @@ object SaveManager {
 
         val scannedArr = JSONArray()
         val harvestedArr = JSONArray()
+        val cometArr = JSONArray()
         val allToSave = (storySystems + activeSystem).distinctBy { it.seed }
         for (sys in allToSave) {
             for (p in sys.planets) {
                 if (p.scanned) scannedArr.put(p.id)
                 if (p.anomalyHarvested) harvestedArr.put(p.id)
             }
+            for (c in sys.comets) {
+                if (c.scanned) cometArr.put(c.id)
+            }
         }
         root.put("scannedPlanets", scannedArr)
         root.put("harvestedPlanets", harvestedArr)
+        root.put("scannedComets", cometArr)
 
         val missArr = JSONArray()
         for (m in missions) {
@@ -160,6 +167,8 @@ object SaveManager {
         player.planetsScannedCount = root.optInt("scannedCount", 0).coerceAtLeast(0)
         player.enemiesDefeatedCount = root.optInt("enemiesDefeated", 0).coerceAtLeast(0)
         player.signalsRescuedCount = root.optInt("signalsRescued", 0).coerceAtLeast(0)
+        player.cometsHarvestedCount = root.optInt("cometsHarvested", 0).coerceAtLeast(0)
+        player.wormholesTraversedCount = root.optInt("wormholesTraversed", 0).coerceAtLeast(0)
 
         val visitedArr = root.optJSONArray("visitedSeeds")
         if (visitedArr != null) {
@@ -212,10 +221,18 @@ object SaveManager {
         if (harvestedArr != null) {
             for (i in 0 until harvestedArr.length()) harvestedSet.add(harvestedArr.optString(i))
         }
+        val cometSet = HashSet<String>()
+        val cometArr = root.optJSONArray("scannedComets")
+        if (cometArr != null) {
+            for (i in 0 until cometArr.length()) cometSet.add(cometArr.optString(i))
+        }
         for (sys in (systems + engine.currentSystem()).distinctBy { it.seed }) {
             for (p in sys.planets) {
                 p.scanned = scannedSet.contains(p.id)
                 p.anomalyHarvested = harvestedSet.contains(p.id)
+            }
+            for (c in sys.comets) {
+                c.scanned = cometSet.contains(c.id)
             }
         }
 

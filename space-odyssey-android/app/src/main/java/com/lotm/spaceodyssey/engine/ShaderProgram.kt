@@ -193,9 +193,19 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                 nebula *= (1.0 - dustRift * band * 0.42);
                 bg += nebula;
 
-                // Galactic core faint golden bloom
+                // Galactic core faint golden bloom + Zodiacal ecliptic dust band
                 float coreDir = max(dot(dir, normalize(vec3(0.1, 0.02, -1.0))), 0.0);
                 bg += vec3(0.95, 0.76, 0.48) * pow(coreDir, 6.0) * band * 0.14;
+                float zodiacal = exp(-abs(dir.y) * 9.5) * (0.5 + 0.5 * coreDir);
+                bg += vec3(0.32, 0.24, 0.16) * zodiacal * 0.08;
+
+                // Distant companion spiral galaxy (Andromeda-like smear in high northern sky)
+                vec3 androDir = normalize(vec3(-0.48, 0.62, -0.62));
+                vec3 deltaA = dir - androDir;
+                float androRot = dot(deltaA, normalize(vec3(0.75, 0.22, -0.62)));
+                float androPerp = length(deltaA - androRot * normalize(vec3(0.75, 0.22, -0.62)));
+                float androGlow = exp(-androRot * androRot * 180.0 - androPerp * androPerp * 1400.0);
+                bg += vec3(0.86, 0.80, 1.0) * androGlow * 0.32;
 
                 // Subtle solar scatter glow
                 float sunAlign = max(dot(dir, normalize(uSunDir)), 0.0);
@@ -334,6 +344,8 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
             uniform vec3 uAtmoColor;
             uniform vec3 uSunDir;
             uniform vec3 uSunColor;
+            uniform int uTidallyLocked;
+            uniform int uPolarAurora;
 
             float hash31(vec3 p) {
                 p = fract(p * vec3(443.897, 441.423, 437.195));
@@ -397,11 +409,14 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                     float clouds = smoothstep(0.52, 0.78, fbm(p * 4.2 + vec3(uTime * 0.02, 0.0, uTime * 0.015)));
                     surface = mix(surface, vec3(0.95, 0.97, 1.0), clouds * 0.62);
                 } else if (uPlanetType == 1) {
-                    // Gas Giant: Turbulent Bands + Storm Spots
+                    // Gas Giant: Turbulent Bands + Great Storm Vortex
                     float warp = fbm(p * 3.5) * 0.45;
                     float band = sin((vLocalPos.y * 12.0 + warp * 8.0) + uSeed) * 0.5 + 0.5;
                     float swirl = fbm(vec3(p.x * 6.0, p.y * 14.0, p.z * 6.0));
                     surface = mix(uColorA, uColorB, clamp(band * 0.75 + swirl * 0.35, 0.0, 1.0));
+                    float spotD = length(vLocalPos - normalize(vec3(0.75, -0.25, 0.6)));
+                    float greatStorm = 1.0 - smoothstep(0.08, 0.24, spotD);
+                    surface = mix(surface, vec3(0.96, 0.42, 0.22), greatStorm * 0.68);
                     specPower = 0.18;
                 } else if (uPlanetType == 2) {
                     // Volcanic: Dark Crust + Glowing Lava Veins
@@ -425,6 +440,45 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                     float grid = step(0.94, abs(sin(vLocalPos.x * 32.0))) + step(0.94, abs(sin(vLocalPos.z * 32.0)));
                     emissive = uAtmoColor * clamp(grid, 0.0, 1.0) * 0.65;
                     specPower = 0.25;
+                } else if (uPlanetType == 6) {
+                    // Ocean World: Deep Pelagic Seas + Bioluminescent Reefs + Cyclones
+                    float wave = fbm(p * 7.2 + vec3(uTime * 0.03, 0.0, -uTime * 0.02));
+                    surface = mix(uColorA, uColorB, smoothstep(0.32, 0.76, wave));
+                    float reef = smoothstep(0.68, 0.84, fbm(p * 11.0));
+                    emissive += vec3(0.08, 0.85, 0.92) * reef * 0.42;
+                    float clouds = smoothstep(0.56, 0.80, fbm(p * 4.8 + vec3(uTime * 0.025)));
+                    surface = mix(surface, vec3(0.94, 0.97, 1.0), clouds * 0.55);
+                    specPower = 0.82;
+                } else if (uPlanetType == 7) {
+                    // Desert World: Wind-Carved Sand Dunes & Arid Canyons
+                    float duneRipples = sin(p.x * 26.0 + fbm(p * 5.0) * 8.0) * 0.5 + 0.5;
+                    float basin = fbm(p * 3.8);
+                    surface = mix(uColorA, uColorB, clamp(basin * 0.7 + duneRipples * 0.3, 0.0, 1.0));
+                    specPower = 0.10;
+                } else if (uPlanetType == 8) {
+                    // Carbon / Diamond Planet: Obsidian Plates + Sparkling Crystal Facets
+                    float crust = fbm(p * 6.0);
+                    float facet = hash31(floor(p * 36.0));
+                    float sparkle = smoothstep(0.84, 0.99, facet);
+                    surface = mix(uColorA, vec3(0.22, 0.25, 0.34), smoothstep(0.3, 0.75, crust));
+                    surface = mix(surface, uColorB, sparkle * 0.85);
+                    emissive += vec3(0.45, 0.88, 1.0) * sparkle * (0.45 + 0.35 * sin(uTime * 3.5 + facet * 40.0));
+                    specPower = 0.95;
+                } else if (uPlanetType == 9) {
+                    // Rogue Planet: Dark Frozen Methane Crust + Subtle Geothermal Vents
+                    float crust = fbm(p * 5.2);
+                    float vent = smoothstep(0.76, 0.88, fbm(p * 12.0));
+                    surface = mix(uColorA, uColorB, crust);
+                    emissive += vec3(0.95, 0.35, 0.14) * vent * 0.35;
+                    specPower = 0.30;
+                } else if (uPlanetType == 10) {
+                    // Shattered Planet: Fractured Tectonic Shell + Blazing Magma Chasms
+                    float crack1 = abs(fbm(p * 4.2) - 0.5);
+                    float crack2 = abs(fbm(p * 8.5 + vec3(2.3)) - 0.5);
+                    float rift = 1.0 - smoothstep(0.015, 0.11, min(crack1, crack2));
+                    surface = mix(uColorA, vec3(0.18, 0.14, 0.18), fbm(p * 6.0));
+                    emissive += uColorB * (rift * 2.6);
+                    specPower = 0.22;
                 } else {
                     // Cratered Lunar / Rocky Moon Surface
                     float regolith = fbm(p * 5.5);
@@ -436,6 +490,14 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                 }
 
                 float ndotl = dot(N, L);
+                if (uTidallyLocked != 0) {
+                    // Subsolar blistered magma ocean vs deep glacial nightside!
+                    float hotZone = smoothstep(0.15, 0.65, ndotl);
+                    float coldZone = smoothstep(0.05, -0.35, ndotl);
+                    emissive += vec3(1.0, 0.36, 0.08) * hotZone * 1.15;
+                    surface = mix(surface, vec3(0.72, 0.88, 1.0), coldZone * 0.65);
+                }
+
                 float diff = smoothstep(-0.12, 0.85, ndotl);
                 vec3 H = normalize(L + V);
                 float spec = pow(max(dot(N, H), 0.0), 28.0) * specPower * max(ndotl, 0.0);
@@ -446,6 +508,16 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                     float land = smoothstep(0.50, 0.58, fbm(p * 3.4));
                     float city = step(0.84, hash31(floor(p * 42.0)));
                     emissive += vec3(1.0, 0.78, 0.35) * (nightMask * land * city * 0.9);
+                }
+
+                // Dynamic Polar Auroral Ovals (Terran, Ocean & Gas Giant worlds)
+                if (uPolarAurora != 0) {
+                    float lat = abs(vLocalPos.y);
+                    float oval = exp(-pow((lat - 0.78) * 9.0, 2.0));
+                    float lonAngle = atan(vLocalPos.z, vLocalPos.x);
+                    float curtain = 0.5 + 0.5 * sin(lonAngle * 7.0 + uTime * 2.2 + fbm(p * 4.0) * 6.0);
+                    vec3 auroraCol = mix(vec3(0.12, 1.0, 0.52), vec3(0.45, 0.65, 1.0), curtain);
+                    emissive += auroraCol * oval * curtain * 0.58;
                 }
 
                 // Atmosphere Fresnel rim glow
@@ -528,11 +600,14 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                 vec3 V = normalize(-vRelPos);
                 float limb = 1.0 - max(dot(N, V), 0.0);
 
-                if (uStarMode == 2) {
-                    // Black Hole Event Horizon + Photon Sphere Ring
-                    float photonRing = smoothstep(0.66, 0.96, limb);
+                if (uStarMode == 2 || uStarMode == 8) {
+                    // Black Hole (2) / Active Quasar (8) Event Horizon + Relativistic Doppler Photon Ring
+                    float photonRing = smoothstep(0.60, 0.96, limb);
+                    float doppler = 0.72 + 0.38 * N.x;
                     float swirl = noise3(vLocalPos * 10.0 + vec3(uTime * 1.4, uTime * 0.5, -uTime * 1.1));
-                    vec3 col = mix(vec3(0.01, 0.005, 0.02), uEdgeColor * (1.2 + swirl), photonRing * photonRing);
+                    float boost = (uStarMode == 8) ? 2.1 : 1.3;
+                    vec3 core = (uStarMode == 8) ? vec3(0.10, 0.16, 0.36) * (0.4 + swirl * 0.5) : vec3(0.01, 0.005, 0.02);
+                    vec3 col = mix(core, uEdgeColor * (boost + swirl) * doppler, photonRing * photonRing);
                     fragColor = vec4(col, 1.0);
                     return;
                 }
@@ -540,12 +615,48 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                 float plasma = noise3(vLocalPos * 6.5 + vec3(uTime * 0.25, -uTime * 0.18, uTime * 0.12));
                 float fine = noise3(vLocalPos * 14.0 - vec3(uTime * 0.4));
                 float flare = plasma * 0.65 + fine * 0.35;
+
                 if (uStarMode == 1) {
                     // Pulsar magnetic poles pulse brightly
                     float poles = pow(abs(vLocalPos.y), 4.0) * (0.8 + 0.5 * sin(uTime * 8.0));
                     flare += poles;
+                } else if (uStarMode == 3) {
+                    // Magnetar: intense twisted cyan lightning magnetic crust fractures!
+                    float crack = 1.0 - smoothstep(0.02, 0.14, abs(plasma - 0.5));
+                    float pulse = 0.65 + 0.45 * sin(uTime * 11.0);
+                    vec3 magCol = mix(uCoreColor * 1.3, vec3(0.45, 1.0, 1.0) * 2.2, crack * pulse);
+                    magCol = mix(magCol, uEdgeColor, limb * 0.7);
+                    fragColor = vec4(magCol, 1.0);
+                    return;
+                } else if (uStarMode == 4) {
+                    // White Dwarf: ultra-dense blinding white-cyan degenerate surface
+                    vec3 wdCol = mix(uCoreColor * 1.8, uEdgeColor * 1.3, limb * 0.8 + flare * 0.2);
+                    fragColor = vec4(wdCol, 1.0);
+                    return;
+                } else if (uStarMode == 5) {
+                    // Red Supergiant: slow giant convective granulation + deep crimson limb darkening
+                    float bigCell = noise3(vLocalPos * 3.0 + vec3(uTime * 0.08));
+                    vec3 rsgCol = mix(uCoreColor * 1.35, uEdgeColor * 0.72, clamp(bigCell * 0.55 + limb * 0.85, 0.0, 1.0));
+                    fragColor = vec4(rsgCol, 1.0);
+                    return;
+                } else if (uStarMode == 6) {
+                    // Wolf-Rayet: seething ionized blue-violet stellar wind shells
+                    float wind = noise3(vLocalPos * 9.0 + vec3(uTime * 0.9, -uTime * 0.7, 0.0));
+                    vec3 wrCol = mix(uCoreColor * 1.5, uEdgeColor * 1.4, clamp(wind * 0.5 + limb * 0.75, 0.0, 1.0));
+                    fragColor = vec4(wrCol, 1.0);
+                    return;
+                } else if (uStarMode == 7) {
+                    // Brown Dwarf: dark methane bands + dim glowing crimson thermal rifts
+                    float band = sin(vLocalPos.y * 16.0 + plasma * 4.0) * 0.5 + 0.5;
+                    vec3 bdCol = mix(uEdgeColor * 0.7, uCoreColor * 1.1, band * 0.7 + fine * 0.3);
+                    fragColor = vec4(bdCol, 1.0);
+                    return;
                 }
+
+                // Sunspots on normal main-sequence stars
+                float sunspot = smoothstep(0.76, 0.88, noise3(vLocalPos * 10.0 + vec3(uTime * 0.03)));
                 vec3 col = mix(uCoreColor * 1.45, uEdgeColor, clamp(flare * 0.65 + limb * 0.7, 0.0, 1.0));
+                col *= (1.0 - sunspot * 0.32);
                 fragColor = vec4(col, 1.0);
             }
         """.trimIndent()
@@ -590,33 +701,56 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
             uniform int uFxMode;
             uniform vec4 uFxColor;
             uniform float uTime;
+            uniform int uRingGap;
 
             void main() {
                 vec3 N = normalize(vNormal);
                 vec3 V = normalize(-vRelPos);
 
                 if (uFxMode == 1) {
-                    // Fresnel Energy Shield / Atmosphere Halo
+                    // Fresnel Energy Shield / Corona / Nebula Halo
                     float fresnel = pow(1.0 - abs(dot(N, V)), 2.4);
                     float pulse = 0.78 + 0.22 * sin(vLocalPos.y * 16.0 - uTime * 7.0);
                     float alpha = clamp(fresnel * pulse * uFxColor.a, 0.0, 0.92);
                     fragColor = vec4(uFxColor.rgb * 1.3, alpha);
                 } else if (uFxMode == 2) {
-                    // Planetary Ring Bands
+                    // Planetary Ring Bands (with optional Cassini Division Gap!)
                     float r = length(vLocalPos.xz);
                     float band = 0.5 + 0.5 * sin(r * 45.0) * cos(r * 19.0);
-                    float edgeFade = smoothstep(0.55, 0.65, r) * (1.0 - smoothstep(0.92, 1.0, r));
+                    float edgeFade = smoothstep(0.45, 0.55, r) * (1.0 - smoothstep(0.92, 1.0, r));
+                    float gapMask = (uRingGap != 0) ? (1.0 - smoothstep(0.715, 0.728, r) * (1.0 - smoothstep(0.768, 0.782, r))) : 1.0;
                     vec3 col = mix(uFxColor.rgb * 0.6, uFxColor.rgb * 1.2, band);
-                    fragColor = vec4(col, edgeFade * uFxColor.a * (0.45 + 0.55 * band));
+                    fragColor = vec4(col, edgeFade * gapMask * uFxColor.a * (0.45 + 0.55 * band));
                 } else if (uFxMode == 3) {
-                    // Relativistic Swirling Black Hole Accretion Disk
+                    // Relativistic Swirling Black Hole / Quasar Accretion Disk (with Doppler Beaming!)
                     float r = length(vLocalPos.xz);
                     float ang = atan(vLocalPos.z, vLocalPos.x);
                     float swirl = 0.5 + 0.5 * sin(ang * 5.0 + r * 28.0 - uTime * 4.5);
+                    float doppler = 0.75 + 0.35 * sin(ang);
                     float edgeFade = smoothstep(0.40, 0.52, r) * (1.0 - smoothstep(0.85, 1.0, r));
                     vec3 innerHot = vec3(1.0, 0.94, 0.75);
                     vec3 col = mix(uFxColor.rgb, innerHot, (1.0 - smoothstep(0.42, 0.80, r)) * 0.8 + swirl * 0.25);
-                    fragColor = vec4(col * (1.1 + swirl * 0.5), edgeFade * uFxColor.a);
+                    fragColor = vec4(col * (1.1 + swirl * 0.5) * doppler, edgeFade * uFxColor.a);
+                } else if (uFxMode == 4) {
+                    // Natural Einstein-Rosen Wormhole Gravitational Vortex
+                    float r = length(vLocalPos.xz);
+                    float ang = atan(vLocalPos.z, vLocalPos.x);
+                    float spiral = 0.5 + 0.5 * sin(ang * 6.0 - r * 30.0 + uTime * 7.0);
+                    float fresnel = pow(1.0 - abs(dot(N, V)), 1.6);
+                    vec3 col = mix(uFxColor.rgb, vec3(0.85, 0.96, 1.0), spiral * 0.65 + fresnel * 0.5);
+                    fragColor = vec4(col * 1.5, clamp((0.35 + spiral * 0.65) * uFxColor.a, 0.0, 0.95));
+                } else if (uFxMode == 5) {
+                    // Stellar Dyson Megastructure Energy-Collector Lattice
+                    float latGrid = step(0.84, abs(sin(vLocalPos.y * 28.0 + uTime * 0.4)));
+                    float lonGrid = step(0.86, abs(sin(atan(vLocalPos.z, vLocalPos.x) * 16.0 - uTime * 0.25)));
+                    float lattice = clamp(latGrid + lonGrid, 0.0, 1.0);
+                    if (lattice < 0.1) discard;
+                    fragColor = vec4(uFxColor.rgb * (1.1 + 0.3 * sin(uTime * 3.0)), uFxColor.a * 0.85);
+                } else if (uFxMode == 6) {
+                    // Expanding Solar Flare / CME Wavefront
+                    float r = length(vLocalPos.xz);
+                    float shock = smoothstep(0.44, 0.65, r) * (1.0 - smoothstep(0.82, 1.0, r));
+                    fragColor = vec4(uFxColor.rgb * 1.6, shock * uFxColor.a);
                 } else {
                     // Solid / Additive Glow (Lasers, Beams, Thrusters, Particles)
                     fragColor = vec4(vColor * uFxColor.rgb, uFxColor.a);

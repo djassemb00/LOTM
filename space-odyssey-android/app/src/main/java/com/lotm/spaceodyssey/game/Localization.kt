@@ -44,9 +44,36 @@ object Localization {
 
     fun btnDock(lang: Language) = text(lang, "رسو بالمحطة", "DOCK STATION")
     fun btnWarp(lang: Language) = text(lang, "قفز عبر البوابة", "WARP GATE")
+    fun btnWormhole(lang: Language) = text(lang, "عبور الثقب الدودي", "ENTER WORMHOLE")
     fun btnOrbitalHarvest(lang: Language) = text(lang, "جمع شذوذ الكوكب", "HARVEST ANOMALY")
     fun btnSalvageSignal(lang: Language) = text(lang, "إنقاذ/تفكيك الحطام", "SALVAGE BEACON")
     fun btnLockTarget(lang: Language) = text(lang, "تثبيت هدف", "LOCK")
+
+    fun starKindLabel(lang: Language, kind: StarKind): String = when (kind) {
+        StarKind.NORMAL -> text(lang, "☀ نجم تسلسل رئيسي", "☀ Main-Sequence Star")
+        StarKind.PULSAR -> text(lang, "⚡ نجم نابض", "⚡ Pulsar")
+        StarKind.BLACK_HOLE -> text(lang, "⚫ ثقب أسود", "⚫ Black Hole")
+        StarKind.MAGNETAR -> text(lang, "✦ مغناطير", "✦ Magnetar")
+        StarKind.WHITE_DWARF -> text(lang, "◇ قزم أبيض", "◇ White Dwarf")
+        StarKind.RED_SUPERGIANT -> text(lang, "🔴 عملاق أحمر فائق", "🔴 Red Supergiant")
+        StarKind.WOLF_RAYET -> text(lang, "💠 وولف-رايت", "💠 Wolf-Rayet")
+        StarKind.BROWN_DWARF -> text(lang, "🟤 قزم بني", "🟤 Brown Dwarf")
+        StarKind.QUASAR -> text(lang, "◈ كوازار نشط", "◈ Active Quasar")
+    }
+
+    fun planetTypeLabel(lang: Language, type: PlanetType): String = when (type) {
+        PlanetType.TERRAN -> text(lang, "أرضي", "Terran")
+        PlanetType.GAS_GIANT -> text(lang, "عملاق غازي", "Gas Giant")
+        PlanetType.VOLCANIC -> text(lang, "بركاني", "Volcanic")
+        PlanetType.ICE -> text(lang, "جليدي", "Ice World")
+        PlanetType.RUINS -> text(lang, "أطلال قديمة", "Ancient Ruins")
+        PlanetType.MOON -> text(lang, "قمر صخري", "Rocky Moon")
+        PlanetType.OCEAN -> text(lang, "محيطي", "Ocean World")
+        PlanetType.DESERT -> text(lang, "صحراوي", "Desert World")
+        PlanetType.CARBON_DIAMOND -> text(lang, "كربوني / ألماس", "Carbon Diamond")
+        PlanetType.ROGUE -> text(lang, "كوكب مارق", "Rogue World")
+        PlanetType.SHATTERED -> text(lang, "متشقق منصهر", "Shattered World")
+    }
     fun btnCamera(lang: Language) = text(lang, "كاميرا", "CAM")
     fun btnMap(lang: Language) = text(lang, "المجرة", "GALAXY")
     fun btnNav(lang: Language) = text(lang, "الكواكب", "NAV")

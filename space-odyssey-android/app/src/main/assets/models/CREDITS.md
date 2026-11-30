@@ -1,6 +1,6 @@
 # 3D Model Assets & Licenses (`Space Odyssey 3D`)
 
-All **47 ready-made 3D models** in `app/src/main/assets/models/` are open-licensed `.glb` (glTF 2.0) assets sourced from public repositories and optimized for mobile OpenGL ES 3.0 rendering (uncompressed standard GLB buffers + optimized PNG textures).
+All **54 ready-made 3D models** in `app/src/main/assets/models/` are open-licensed `.glb` (glTF 2.0) assets sourced from public repositories and optimized for mobile OpenGL ES 3.0 rendering (uncompressed standard GLB buffers + optimized PNG textures).
 
 ## Playable Starships (12)
 | Asset File | Original Model | Author / Source | License |
@@ -68,3 +68,14 @@ All **47 ready-made 3D models** in `app/src/main/assets/models/` are open-licens
 | `missile_heavy.glb` | *rocket-b* (Space Kit 2.0) | [Kenney](https://kenney.nl/assets/space-kit) (`Paumen/Taalei`) | CC0 1.0 Public Domain |
 | `loot_crate.glb` | *Pickup Crate* (Ultimate Space Kit) | [Quaternius](https://quaternius.com/packs/ultimatespacekit.html) (`Paumen/Taalei`) | CC0 1.0 Public Domain |
 | `loot_sphere.glb` | *Pickup Sphere* (Ultimate Space Kit) | [Quaternius](https://quaternius.com/packs/ultimatespacekit.html) (`Paumen/Taalei`) | CC0 1.0 Public Domain |
+
+## Section 1 Astronomical Phenomena & Celestial Models (7)
+| Asset File | Original Model | Author / Source | License |
+| --- | --- | --- | --- |
+| `supernova_cygnus.glb` | *Cygnus Loop Supernova Remnant* | [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources) | Public Domain (NASA) |
+| `supernova_g292.glb` | *G292.0+1.8 Supernova Remnant* | [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources) | Public Domain (NASA) |
+| `comet_ice_spiky.glb` | *planet-ice-spiky* (Space Kit Worlds) | [Quaternius](https://quaternius.com/) (`Paumen/Taalei`) | CC0 1.0 Public Domain |
+| `dwarf_molten.glb` | *planet-lava* (Space Kit Worlds) | [Quaternius](https://quaternius.com/) (`Paumen/Taalei`) | CC0 1.0 Public Domain |
+| `crystal_spiked.glb` | *planet-spiked* (Space Kit Worlds) | [Quaternius](https://quaternius.com/) (`Paumen/Taalei`) | CC0 1.0 Public Domain |
+| `meteoroid_c.glb` | *rock-c* (Space Kit Rocks) | [Quaternius](https://quaternius.com/) (`Paumen/Taalei`) | CC0 1.0 Public Domain |
+| `meteoroid_d.glb` | *rock-d* (Space Kit Rocks) | [Quaternius](https://quaternius.com/) (`Paumen/Taalei`) | CC0 1.0 Public Domain |
