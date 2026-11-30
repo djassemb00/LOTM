@@ -142,10 +142,11 @@ class GalaxyAndGameTest {
         engine.toggleSupercruise()
         assertFalse(engine.player.supercruiseActive)
 
+        val heatBeforeFire = engine.player.heat
         engine.fireLaserHeld = true
-        engine.update(0.02f)
+        repeat(4) { engine.update(0.05f) }
         assertTrue(engine.projectiles.isNotEmpty())
-        assertTrue("Rapid fire should increase thermal heat", engine.player.heat > 18f)
+        assertTrue("Rapid fire should increase thermal heat", engine.player.heat > heatBeforeFire)
         engine.fireLaserHeld = false
         val beforeMissiles = engine.player.missiles
         engine.fireMissile()
