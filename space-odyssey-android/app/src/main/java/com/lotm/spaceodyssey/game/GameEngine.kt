@@ -20297,14 +20297,14 @@ class GameEngine(
             val t = player.perfTelemetry
             val frameMs = dt * 1_000f
             t.frameTimeMs = t.frameTimeMs * 0.9f + frameMs * 0.1f
-            if (t.samples == 0) {
-                t.frameTimeMinMs = frameMs
-                t.frameTimeMaxMs = frameMs
-            } else {
-                t.frameTimeMinMs = minOf(t.frameTimeMinMs, frameMs)
-                t.frameTimeMaxMs = maxOf(t.frameTimeMaxMs, frameMs)
-            }
+            t.frameTimeMinMs = if (t.samples == 0) frameMs else minOf(t.frameTimeMinMs, frameMs)
             t.fps = if (t.frameTimeMs <= 0.01f) 60f else 1_000f / t.frameTimeMs
+            // (#221-#223) The software path feeds the same measured timeline the renderer
+            // uses, so jank is judged against the current target rather than 33 ms.
+            frameTimeline.record(frameMs, player.frameRate.effectiveFps)
+            t.jankFrames = frameTimeline.missedFrames
+            t.frameTimeMaxMs = frameTimeline.windowPeakMs()
+            t.p99Ms = frameTimeline.p99Ms()
             t.samples += 1
             player.perfFramesSampled += 1
             t.memoryUsedMb = (170f + player.netPilots.size * 4f + player.ghostBeacons.size * 0.5f).coerceAtMost(t.memoryTotalMb)
