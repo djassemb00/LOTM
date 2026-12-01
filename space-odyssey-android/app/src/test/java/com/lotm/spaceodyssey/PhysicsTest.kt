@@ -96,18 +96,18 @@ class PhysicsTest {
     fun timeWarpAdvancesOrbitalClock() {
         val engine = GameEngine(null)
         engine.resetNewGame()
-        val planet = engine.currentSystem().planets.firstOrNull()
-        assertNotNull("test system must have a planet", planet)
-        val before = planet!!.orbitAngle
+        val planets = engine.currentSystem().planets
+        assertTrue("test system must have a planet", planets.isNotEmpty())
+        val before = planets.map { it.orbitAngle }
 
         engine.setTimeWarp(1)
         repeat(10) { engine.update(0.016f) }
-        val slowAdvance = kotlin.math.abs(planet.orbitAngle - before)
+        val slowAdvance = kotlin.math.abs(planets[0].orbitAngle - before[0])
 
-        planet.orbitAngle = before
+        for ((i, p) in planets.withIndex()) p.orbitAngle = before[i]
         engine.setTimeWarp(4)
         repeat(10) { engine.update(0.016f) }
-        val fastAdvance = kotlin.math.abs(planet.orbitAngle - before)
+        val fastAdvance = kotlin.math.abs(planets[0].orbitAngle - before[0])
 
         // Warp 4 must advance the orbit roughly four times as far as warp 1.
         assertTrue("orbit must move during warp", fastAdvance > 0f)
@@ -123,13 +123,12 @@ class PhysicsTest {
         engine.resetNewGame()
         val sys = engine.currentSystem()
         val enemy = sys.enemies.firstOrNull()
-        if (enemy != null) {
-            enemy.pos = engine.player.pos + Vec3d(1_000.0, 0.0, 0.0)
-            enemy.alive = true
-            engine.setTimeWarp(4)
-            assertEquals(1, engine.player.timeWarpFactor)
-            assertTrue(engine.player.timeWarpDangerBlocked)
-        }
+        assertNotNull("test system must spawn a hostile to exercise this rule", enemy)
+        enemy!!.pos = engine.player.pos + Vec3d(1_000.0, 0.0, 0.0)
+        if (enemy.hp <= 0f) enemy.hp = enemy.maxHp
+        engine.setTimeWarp(4)
+        assertEquals("hostiles must refuse warp", 1, engine.player.timeWarpFactor)
+        assertTrue(engine.player.timeWarpDangerBlocked)
     }
 
     // ---- #134, #135, #136: jump validation ---------------------------------
