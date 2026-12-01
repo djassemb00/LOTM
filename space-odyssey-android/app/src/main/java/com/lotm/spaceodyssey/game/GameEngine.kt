@@ -11622,8 +11622,8 @@ class GameEngine(
                     dockingTrafficViolation -> Localization.text(language, "غرامة مرورية", "Traffic fine issued")
                     sys.emergencies.any { !it.resolved } -> Localization.text(language, "طوارئ في محطة!", "STATION EMERGENCY!")
                     else -> null
-                }
-            )
+                },
+            ),
             // Section 13 HUD: Navigation AI & Living Space Traffic (601-650)
             trafficHud = TrafficHudSnapshot(
                 vesselsInSystem = sys.trafficVessels.size,
