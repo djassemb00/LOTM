@@ -1,5 +1,9 @@
 package com.lotm.spaceodyssey.game
 
+import com.lotm.spaceodyssey.audio.AudioOutputMode
+import com.lotm.spaceodyssey.audio.MusicMood
+import com.lotm.spaceodyssey.audio.RadioSignalKind
+
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.OrbitPrediction
 import com.lotm.spaceodyssey.engine.OrbitalMechanics
@@ -1922,6 +1926,54 @@ class PlayerState {
     var encounterCount: Int = 0
     var ambushesSurvived: Int = 0
     var companionLoyaltyPoints: Int = 0
+    // Section 16: Audio, Music & Sound Mixing (751-800)
+    var musicVolumePct: Float = 75f
+    var sfxVolumePct: Float = 85f
+    var shipAiVolumePct: Float = 90f
+    var ambienceVolumePct: Float = 60f
+    var radioVolumePct: Float = 70f
+    var uiVolumePct: Float = 70f
+    var masterVolumePct: Float = 100f
+    var audioMuted: Boolean = false
+    var audioOutputMode: AudioOutputMode = AudioOutputMode.STEREO
+    var nightModeAudio: Boolean = false
+    var dynamicRangePct: Float = 60f
+    var vacuumRealismEnabled: Boolean = false
+    var vacuumMuffledActive: Boolean = false
+    var musicDirector: MusicDirectorState = MusicDirectorState()
+    var radioPlayerOpen: Boolean = false
+    var radioPlaying: Boolean = false
+    var radioStationIndex: Int = 0
+    var radioVolumeSweepPct: Float = 0f
+    var currentRadioTrackIndex: Int = 0
+    var radioStationsHeard: MutableList<String> = mutableListOf()
+    var radioTracksPlayed: Int = 0
+    var stationAcoustics: MutableList<StationAcoustics> = mutableListOf()
+    var signalIntercepts: MutableList<RadioSignalIntercept> = mutableListOf()
+    var signalsDecoded: Int = 0
+    var morseBurstsHeard: Int = 0
+    var hullCreaks: Int = 0
+    var hullCreaksEnabled: Boolean = true
+    var shieldCrackles: Int = 0
+    var dopplerFlyBys: Int = 0
+    var uiVoicesPlayed: Int = 0
+    var levelUpsCelebrated: Int = 0
+    var powerSequencesPlayed: Int = 0
+    var heatSinkEjects: Int = 0
+    var proximityBeeps: Int = 0
+    var lastProximityAlertPct: Float = 0f
+    var sonicBooms: Int = 0
+    var thundersHeard: Int = 0
+    var ionStormsHeard: Int = 0
+    var fuelScoopWhooshes: Int = 0
+    var dockingClampsPlayed: Int = 0
+    var airlockSeals: Int = 0
+    var engineVoiceChanges: Int = 0
+    var audioSync: AudioSyncState = AudioSyncState()
+    var radioSignalStrengthPct: Float = 0f
+    var cockpitPressurised: Boolean = true
+    var audioLogs: MutableList<String> = mutableListOf()
+
     // Section 15: Graphics, Visual Effects & Engine (701-750)
     var renderQuality: RenderQualityTier = RenderQualityTier.HIGH
     var laserColour: LaserColour = LaserColour.CYAN
@@ -2368,7 +2420,9 @@ data class HudSnapshot(
     // Section 14 HUD Snapshot Fields — Story, Narrative & Branching Missions (grouped)
     val storyHud: StoryHudSnapshot = StoryHudSnapshot(),
     // Section 15 HUD Snapshot Fields — Graphics, Visual Effects & Engine (grouped)
-    val graphicsHud: GraphicsHudSnapshot = GraphicsHudSnapshot()
+    val graphicsHud: GraphicsHudSnapshot = GraphicsHudSnapshot(),
+    // Section 16 HUD Snapshot Fields — Audio, Music & Sound Mixing (grouped)
+    val audioHud: AudioHudSnapshot = AudioHudSnapshot()
 )
 /** Section 12 HUD group: station docking, megastructures & living-station state. */
 data class StationHudSnapshot(
@@ -4508,4 +4562,127 @@ data class GraphicsHudSnapshot(
     val pilotVisible: Boolean = true,
     val starNameOnGlass: String? = null,
     val shockwaveAlert: Boolean = false
+)
+
+// =============================================================================
+// Section 16: Audio, Music & Sound Mixing (751-800)
+// =============================================================================
+
+/** (#758) Per-hull engine voice signature — 12 distinct ships. */
+data class HullAudioProfile(
+    val hull: ShipHullType,
+    val baseHz: Float,
+    val timbre: Float,
+    val nameAr: String,
+    val nameEn: String
+)
+
+/** (#779) Built-in galactic radio station. */
+data class RadioStation(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val genreAr: String,
+    val genreEn: String,
+    val mood: MusicMood,
+    val colourR: Float,
+    val colourG: Float,
+    val colourB: Float,
+    var listeners: Int = 0
+)
+
+/** (#779) Now-playing track entry on the built-in radio player. */
+class RadioTrack(
+    val id: String,
+    val titleAr: String,
+    val titleEn: String,
+    val artistAr: String,
+    val artistEn: String,
+    val durationSec: Float,
+    var elapsedSec: Float = 0f
+) {
+    val progressPct: Float get() = (elapsedSec / durationSec.coerceAtLeast(1f) * 100f).coerceIn(0f, 100f)
+}
+
+/** (#752, #772) Adaptive music director state. */
+class MusicDirectorState(
+    var mood: MusicMood = MusicMood.EXPLORATION,
+    var targetMood: MusicMood = MusicMood.EXPLORATION,
+    var crossfadePct: Float = 0f,
+    var intensityPct: Float = 25f,
+    var combatStemsActive: Boolean = false,
+    var explorationStemsActive: Boolean = true,
+    var beatsSinceTrackStart: Int = 0,
+    var bpm: Int = 76,
+    var lastMoodChangeDay: Int = 0,
+    var tracksPlayed: Int = 0,
+    var stingersTriggered: Int = 0,
+    var timeStretchPct: Float = 0f
+)
+
+/** (#769) A live radio signal the player is intercepting. */
+class RadioSignalIntercept(
+    val id: String,
+    val kind: RadioSignalKind,
+    val strengthPct: Float,
+    val pattern: String,
+    val sourceDescAr: String,
+    val sourceDescEn: String,
+    var decoded: Boolean = false,
+    var decodedChars: Int = 0
+)
+
+/** (#797) Station approach-announcement acoustics per station archetype. */
+class StationAcoustics(
+    val stationId: String,
+    val flavour: String,
+    val welcomePlayed: Boolean = false,
+    var announcementsPlayed: Int = 0,
+    var lastAnnouncementDay: Int = 0
+)
+
+/** (#800) Timing diagnostics proving audio stays in sync with the frame clock. */
+class AudioSyncState(
+    var frameMs: Float = 16.67f,
+    var latencyMs: Float = 0f,
+    var droppedVoices: Int = 0,
+    var mixedBuffers: Int = 0,
+    var totalMixMs: Float = 0f,
+    var sampleRate: Int = 22050
+) {
+    val averageMixMs: Float get() = if (mixedBuffers == 0) 0f else totalMixMs / mixedBuffers
+    val inSync: Boolean get() = latencyMs < frameMs * 2.5f
+}
+
+/** Section 16 HUD group: mixing, music, radio and latency telemetry. */
+data class AudioHudSnapshot(
+    val masterVolume: Float = 100f,
+    val musicVolume: Float = 75f,
+    val sfxVolume: Float = 85f,
+    val shipAiVolume: Float = 90f,
+    val ambienceVolume: Float = 60f,
+    val radioVolume: Float = 70f,
+    val muted: Boolean = false,
+    val outputMode: AudioOutputMode = AudioOutputMode.STEREO,
+    val musicMood: MusicMood = MusicMood.EXPLORATION,
+    val musicMoodLabel: String? = null,
+    val musicIntensityPct: Float = 25f,
+    val crossfadePct: Float = 0f,
+    val bpm: Int = 76,
+    val radioStationName: String? = null,
+    val radioTrackTitle: String? = null,
+    val radioProgressPct: Float = 0f,
+    val radioPlaying: Boolean = false,
+    val signalStrengthPct: Float = 0f,
+    val signalKind: RadioSignalKind = RadioSignalKind.SILENT,
+    val vacuumMuffled: Boolean = false,
+    val vacuumRealism: Boolean = false,
+    val nightMode: Boolean = false,
+    val voicesActive: Int = 0,
+    val voicesStolen: Int = 0,
+    val latencyMs: Float = 0f,
+    val audioInSync: Boolean = true,
+    val engineVoice: String? = null,
+    val hullCreaksEnabled: Boolean = true,
+    val proximityAlert: Boolean = false
 )

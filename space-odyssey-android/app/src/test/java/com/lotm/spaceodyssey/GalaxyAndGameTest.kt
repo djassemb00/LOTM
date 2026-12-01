@@ -1,5 +1,10 @@
 package com.lotm.spaceodyssey
 
+import com.lotm.spaceodyssey.audio.AudioBus
+import com.lotm.spaceodyssey.audio.AudioMixer
+import com.lotm.spaceodyssey.audio.AudioOutputMode
+import com.lotm.spaceodyssey.audio.AudioSynth
+import com.lotm.spaceodyssey.audio.MusicMood
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.Quat
 import com.lotm.spaceodyssey.engine.Vec3d
@@ -2506,6 +2511,181 @@ class GalaxyAndGameTest {
         assertEquals(engine.player.sparksEmitted, restored.player.sparksEmitted)
         assertTrue(restored.player.floatingDebris.isNotEmpty())
         assertTrue(restored.player.postProcess.bloomStrength > 0f)
+    }
+
+    @Test
+    fun testSection16AudioMusicAndMixing() {
+        val synth = AudioSynth()
+        val engine = GameEngine(soundEngine = null)
+        engine.player.pos = Vec3d(0.0, 0.0, 0.0)
+        engine.update(0.05f)
+
+        // 1. Independent mixer buses exist with sane defaults (#778)
+        val mixer = AudioMixer()
+        assertEquals(7, AudioBus.entries.size)
+        assertTrue(mixer.busVolume(AudioBus.MUSIC) > 0f)
+        mixer.setBusVolume(AudioBus.SFX, 40f)
+        assertEquals(0.4f, mixer.busVolume(AudioBus.SFX), 0.001f)
+        assertTrue(engine.setAudioBus("MUSIC", 55f).isNotEmpty())
+        assertEquals(55f, engine.audioBusPercent("MUSIC"), 0.001f)
+        assertTrue(engine.setAudioBus("AMBIENCE", 20f).isNotEmpty())
+
+        // 2. Physical-realism + night mode toggles (#793, #798)
+        assertTrue(engine.toggleVacuumRealism().isNotEmpty())
+        assertTrue(engine.player.vacuumRealismEnabled)
+        assertTrue(engine.toggleVacuumRealism().isNotEmpty())
+        assertTrue(engine.toggleNightModeAudio().isNotEmpty())
+        assertTrue(engine.player.nightModeAudio)
+        assertEquals(30f, engine.player.dynamicRangePct, 0.01f)
+        assertTrue(engine.cycleAudioOutputMode().isNotEmpty())
+        assertTrue(engine.player.audioOutputMode != AudioOutputMode.STEREO)
+
+        // 3. Adaptive music director (#751, #752, #753)
+        assertTrue(engine.setMusicMood(MusicMood.EXPLORATION).isNotEmpty())
+        assertEquals(MusicMood.EXPLORATION, engine.player.musicDirector.targetMood)
+        assertTrue(engine.rampMusicIntensity(95f).isNotEmpty())
+        assertEquals(MusicMood.COMBAT, engine.player.musicDirector.targetMood)
+        assertEquals(132, engine.player.musicDirector.bpm)
+        assertTrue(engine.rampMusicIntensity(10f).isNotEmpty())
+        assertEquals(MusicMood.EXPLORATION, engine.player.musicDirector.targetMood)
+        assertTrue(engine.setMusicMood(MusicMood.CORE).isNotEmpty())
+        assertTrue(engine.musicJumpTransition().isNotEmpty())
+        assertEquals(1, engine.player.musicDirector.stingersTriggered)
+
+        // 4. Music beds synthesise for every mood (#751-#753)
+        for (mood in MusicMood.entries) {
+            val bed = synth.musicBed(mood, 0.5f)
+            assertTrue(bed.isNotEmpty())
+        }
+
+        // 5. Galactic radio player (#779)
+        assertTrue(engine.radioStations.size >= 6)
+        assertTrue(engine.toggleRadioPlayer().isNotEmpty())
+        assertTrue(engine.tuneRadio(true).isNotEmpty())
+        assertTrue(engine.player.radioPlaying)
+        assertTrue(engine.nextRadioTrack().isNotEmpty())
+        val before = engine.player.radioStationIndex
+        assertTrue(engine.nextRadioStation().isNotEmpty())
+        assertNotEquals(before, engine.player.radioStationIndex)
+        assertTrue(engine.currentRadioTracks().isNotEmpty())
+        assertTrue(engine.player.radioStationsHeard.isNotEmpty())
+
+        // 6. Ship AI + station control voices (#756, #757, #787, #797)
+        val aiLine = engine.shipAiAnnounce("shields")
+        assertTrue(aiLine.isNotEmpty())
+        assertTrue(engine.player.audioLogs.isNotEmpty())
+        assertTrue(engine.stationControlAnnouncement(0, "approach").isNotEmpty())
+        assertTrue(engine.stationControlAnnouncement(0, "dock").isNotEmpty())
+        assertTrue(engine.wingmanCallout("engaging").isNotEmpty())
+
+        // 7. Per-hull engine voices (#758, #759)
+        val profiles = ShipHullType.entries.map { engine.hullAudioProfile(it) }
+        assertEquals(ShipHullType.entries.size, profiles.size)
+        assertEquals(profiles.size, profiles.map { it.baseHz }.distinct().size)
+        assertTrue(engine.engineVoiceReport(70f).isNotEmpty())
+        assertTrue(synth.engineDrone(0.2f, 90f, 0.4f, 0.8f).isNotEmpty())
+
+        // 8. Spatial panning, doppler and creaks (#760, #761, #776)
+        assertTrue(engine.dopplerFlyBy(700f).isNotEmpty())
+        assertTrue(engine.player.dopplerFlyBys >= 1)
+        assertTrue(engine.hullCreak(5.1f).isNotEmpty())
+        assertTrue(engine.player.hullCreaks >= 1)
+        assertTrue(engine.spatialAudioReport().isNotEmpty())
+        val pan = mixer.panFor(0.9f, 0f, 0f)
+        assertTrue(pan > 0.5f)
+
+        // 9. Shields, canopy breach and re-pressurisation (#762, #763)
+        assertTrue(engine.shieldAudio(true).isNotEmpty())
+        assertTrue(engine.breachCanopy().isNotEmpty())
+        assertTrue(engine.player.vacuumMuffledActive)
+        assertTrue(engine.vacuumSilenceReport().isNotEmpty())
+        assertTrue(engine.recompressCabin().isNotEmpty())
+        assertFalse(engine.player.vacuumMuffledActive)
+        assertTrue(engine.player.cockpitPressurised)
+
+        // 10. Weapon / mining / rock voices (#764, #766, #783)
+        for (kind in listOf("railgun", "plasma", "autocannon", "beam")) {
+            assertTrue(engine.weaponVoice(kind).isNotEmpty())
+        }
+        assertTrue(engine.rockFractureAudio(true).isNotEmpty())
+        assertTrue(engine.miningLaserAudio(true).isNotEmpty())
+
+        // 11. Environment beds (#754, #755, #765, #777, #784, #794)
+        assertTrue(engine.listenPulsarRadio().isNotEmpty())
+        assertTrue(engine.feelGravityRumble().isNotEmpty())
+        assertTrue(engine.stationInteriorAmbience().isNotEmpty())
+        assertTrue(engine.ruinsAmbience().isNotEmpty())
+        assertTrue(engine.nebulaStormAudio().isNotEmpty())
+        assertTrue(engine.planetaryThunderAudio().isNotEmpty())
+        assertTrue(engine.fuelScoopAudio().isNotEmpty())
+        assertTrue(synth.pulsarClicks(6f).isNotEmpty())
+        assertTrue(synth.gravityRumble(0.3f).isNotEmpty())
+
+        // 12. Alerts, signals and Morse (#768, #769, #786, #795)
+        for (level in 0..2) assertTrue(engine.severityAlert(level).isNotEmpty())
+        assertTrue(engine.interceptRadioSignal().isNotEmpty())
+        assertTrue(engine.player.signalIntercepts.isNotEmpty())
+        assertTrue(engine.decodeRadioSignal().isNotEmpty())
+        assertEquals(1, engine.player.signalsDecoded)
+        assertTrue(engine.impactShudderAudio().isNotEmpty())
+        assertTrue(engine.proximityAlertAudio(92f).isNotEmpty())
+        assertTrue(engine.player.proximityBeeps >= 1)
+        assertTrue(synth.morseBurst(".-.-").isNotEmpty())
+
+        // 13. Ops confirmations (#765, #774, #780-782, #785, #789-791, #799)
+        assertTrue(engine.airlockLandingSequence().isNotEmpty())
+        assertTrue(engine.heatSinkEjectAudio().isNotEmpty())
+        assertTrue(engine.dockingAudioConfirm().isNotEmpty())
+        assertTrue(engine.shieldsOnlineAudio().isNotEmpty())
+        assertTrue(engine.thermalProtectionAudio().isNotEmpty())
+        assertTrue(engine.stealthPowerSequence(true).isNotEmpty())
+        assertTrue(engine.stealthPowerSequence(false).isNotEmpty())
+        assertTrue(engine.levelUpAudio().isNotEmpty())
+        assertTrue(engine.shipPurchaseAudio().isNotEmpty())
+        assertTrue(engine.spectrumScanAudio(4).isNotEmpty())
+        assertTrue(engine.atmosphericEntryAudio().isNotEmpty())
+        assertTrue(engine.player.levelUpsCelebrated >= 1)
+        assertTrue(engine.player.sonicBooms >= 1)
+
+        // 14. Mixing diagnostics & frame sync (#770, #788, #792, #796, #800)
+        for (ui in listOf("confirm", "cancel", "error", "tab", "buy")) {
+            assertTrue(engine.uiVoice(ui).isNotEmpty())
+        }
+        assertTrue(engine.audioMixingReport().isNotEmpty())
+        assertTrue(engine.mapHoverTone("pulsar").isNotEmpty())
+        assertTrue(engine.audioSyncReport(16.67f).isNotEmpty())
+        assertTrue(engine.player.audioSync.mixedBuffers >= 1)
+        assertTrue(engine.player.audioSync.sampleRate == 22050)
+        assertTrue(synth.fitsInFrame(synth.uiClick("tab"), 16.67f))
+
+        // 15. Per-frame director keeps music and radio clocks alive (#752, #779, #800)
+        repeat(10) { engine.update(0.05f) }
+        assertTrue(engine.player.musicDirector.intensityPct >= 0f)
+        val snap = engine.createHudSnapshot()
+        assertTrue(snap.audioHud.musicVolume > 0f)
+        assertNotNull(snap.audioHud.musicMoodLabel)
+        assertTrue(snap.audioHud.bpm > 0)
+        assertTrue(snap.audioHud.engineVoice != null)
+
+        // 16. Save/load round-trip keeps the entire audio configuration
+        val json = SaveManager.serializeState(
+            engine.player,
+            engine.missions,
+            engine.storySystems,
+            engine.currentSystem(),
+            engine.wingman,
+            LoadedSettings(Language.EN, gyroEnabled = false, flightAssist = true, muted = true)
+        )
+        val restored = GameEngine(soundEngine = null)
+        SaveManager.deserializeState(json, restored)
+        assertEquals(engine.player.musicVolumePct, restored.player.musicVolumePct, 0.01f)
+        assertEquals(engine.player.ambienceVolumePct, restored.player.ambienceVolumePct, 0.01f)
+        assertEquals(engine.player.audioOutputMode, restored.player.audioOutputMode)
+        assertEquals(engine.player.musicDirector.targetMood, restored.player.musicDirector.targetMood)
+        assertEquals(engine.player.radioStationIndex, restored.player.radioStationIndex)
+        assertEquals(engine.player.signalsDecoded, restored.player.signalsDecoded)
+        assertTrue(restored.player.signalIntercepts.isNotEmpty())
+        assertEquals(engine.player.vacuumMuffledActive, restored.player.vacuumMuffledActive)
     }
 
 }

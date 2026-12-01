@@ -3,7 +3,11 @@ package com.lotm.spaceodyssey.game
 import android.content.Context
 import com.lotm.spaceodyssey.engine.Vec3
 import com.lotm.spaceodyssey.engine.Vec3d
+import com.lotm.spaceodyssey.audio.AudioOutputMode
+import com.lotm.spaceodyssey.audio.MusicMood
+import com.lotm.spaceodyssey.audio.RadioSignalKind
 import com.lotm.spaceodyssey.game.AsteroidInterior
+import com.lotm.spaceodyssey.game.RadioSignalIntercept
 import com.lotm.spaceodyssey.game.FloatingDebris
 import com.lotm.spaceodyssey.game.LaserColour
 import com.lotm.spaceodyssey.game.RenderQualityTier
@@ -879,6 +883,67 @@ object SaveManager {
             trfRivalArr.put(o)
         }
         root.put("trfRivals", trfRivalArr)
+
+        // ------------------------------------------------------------------
+        // Section 16: Audio, Music & Sound Mixing (751-800)
+        // ------------------------------------------------------------------
+        root.put("audMaster", player.masterVolumePct)
+        root.put("audMusic", player.musicVolumePct)
+        root.put("audSfx", player.sfxVolumePct)
+        root.put("audAi", player.shipAiVolumePct)
+        root.put("audAmb", player.ambienceVolumePct)
+        root.put("audRadio", player.radioVolumePct)
+        root.put("audUi", player.uiVolumePct)
+        root.put("audMuted", player.audioMuted)
+        root.put("audOutput", player.audioOutputMode.name)
+        root.put("audNight", player.nightModeAudio)
+        root.put("audDynRange", player.dynamicRangePct)
+        root.put("audVacuumRealism", player.vacuumRealismEnabled)
+        root.put("audMuffled", player.vacuumMuffledActive)
+        root.put("audMood", player.musicDirector.mood.name)
+        root.put("audMoodTarget", player.musicDirector.targetMood.name)
+        root.put("audIntensity", player.musicDirector.intensityPct)
+        root.put("audBpm", player.musicDirector.bpm)
+        root.put("audTracks", player.musicDirector.tracksPlayed)
+        root.put("audStingers", player.musicDirector.stingersTriggered)
+        root.put("audRadioPlaying", player.radioPlaying)
+        root.put("audRadioOpen", player.radioPlayerOpen)
+        root.put("audRadioStation", player.radioStationIndex)
+        root.put("audRadioTrack", player.currentRadioTrackIndex)
+        root.put("audRadioPlayed", player.radioTracksPlayed)
+        root.put("audStationsHeard", player.radioStationsHeard.joinToString(","))
+        root.put("audSignalsDecoded", player.signalsDecoded)
+        root.put("audMorseHeard", player.morseBurstsHeard)
+        root.put("audCreaks", player.hullCreaks)
+        root.put("audCreaksOn", player.hullCreaksEnabled)
+        root.put("audShieldCrackles", player.shieldCrackles)
+        root.put("audDoppler", player.dopplerFlyBys)
+        root.put("audUiVoices", player.uiVoicesPlayed)
+        root.put("audLevelUps", player.levelUpsCelebrated)
+        root.put("audPowerSeqs", player.powerSequencesPlayed)
+        root.put("audHeatSinks", player.heatSinkEjects)
+        root.put("audProximityBeeps", player.proximityBeeps)
+        root.put("audSonicBooms", player.sonicBooms)
+        root.put("audThunders", player.thundersHeard)
+        root.put("audIonStorms", player.ionStormsHeard)
+        root.put("audScoops", player.fuelScoopWhooshes)
+        root.put("audClamps", player.dockingClampsPlayed)
+        root.put("audAirlocks", player.airlockSeals)
+        root.put("audEngineChanges", player.engineVoiceChanges)
+        root.put("audPressurised", player.cockpitPressurised)
+        val audSignalArr = JSONArray()
+        for (sig in player.signalIntercepts.take(30)) {
+            val o = JSONObject()
+            o.put("id", sig.id)
+            o.put("kind", sig.kind.name)
+            o.put("strength", sig.strengthPct)
+            o.put("pattern", sig.pattern)
+            o.put("srcAr", sig.sourceDescAr)
+            o.put("srcEn", sig.sourceDescEn)
+            o.put("decoded", sig.decoded)
+            audSignalArr.put(o)
+        }
+        root.put("audSignalList", audSignalArr)
 
         // ------------------------------------------------------------------
         // Section 15: Graphics, Visual Effects & Engine (701-750)
@@ -2224,6 +2289,84 @@ object SaveManager {
                 )
             }
         }
+
+        // ------------------------------------------------------------------
+        // Section 16: Audio, Music & Sound Mixing (751-800)
+        // ------------------------------------------------------------------
+        player.masterVolumePct = root.optDouble("audMaster", 100.0).toFloat()
+        player.musicVolumePct = root.optDouble("audMusic", 75.0).toFloat()
+        player.sfxVolumePct = root.optDouble("audSfx", 85.0).toFloat()
+        player.shipAiVolumePct = root.optDouble("audAi", 90.0).toFloat()
+        player.ambienceVolumePct = root.optDouble("audAmb", 60.0).toFloat()
+        player.radioVolumePct = root.optDouble("audRadio", 70.0).toFloat()
+        player.uiVolumePct = root.optDouble("audUi", 70.0).toFloat()
+        player.audioMuted = root.optBoolean("audMuted", false)
+        soundEngine?.muted = player.audioMuted
+        player.audioOutputMode = AudioOutputMode.entries
+            .firstOrNull { it.name == root.optString("audOutput", "STEREO") } ?: AudioOutputMode.STEREO
+        player.nightModeAudio = root.optBoolean("audNight", false)
+        player.dynamicRangePct = root.optDouble("audDynRange", 60.0).toFloat()
+        player.vacuumRealismEnabled = root.optBoolean("audVacuumRealism", false)
+        player.vacuumMuffledActive = root.optBoolean("audMuffled", false)
+        player.musicDirector.mood = MusicMood.entries
+            .firstOrNull { it.name == root.optString("audMood", "EXPLORATION") } ?: MusicMood.EXPLORATION
+        player.musicDirector.targetMood = MusicMood.entries
+            .firstOrNull { it.name == root.optString("audMoodTarget", "EXPLORATION") } ?: MusicMood.EXPLORATION
+        player.musicDirector.intensityPct = root.optDouble("audIntensity", 25.0).toFloat()
+        player.musicDirector.bpm = root.optInt("audBpm", 76)
+        player.musicDirector.tracksPlayed = root.optInt("audTracks", 0)
+        player.musicDirector.stingersTriggered = root.optInt("audStingers", 0)
+        player.radioPlaying = root.optBoolean("audRadioPlaying", false)
+        player.radioPlayerOpen = root.optBoolean("audRadioOpen", false)
+        player.radioStationIndex = root.optInt("audRadioStation", 0).coerceIn(0, engine.radioStations.size - 1)
+        player.currentRadioTrackIndex = root.optInt("audRadioTrack", 0)
+        player.radioTracksPlayed = root.optInt("audRadioPlayed", 0)
+        player.radioStationsHeard = root.optString("audStationsHeard", "")
+            .split(",")
+            .filter { it.isNotBlank() }
+            .toMutableList()
+        player.signalsDecoded = root.optInt("audSignalsDecoded", 0)
+        player.morseBurstsHeard = root.optInt("audMorseHeard", 0)
+        player.hullCreaks = root.optInt("audCreaks", 0)
+        player.hullCreaksEnabled = root.optBoolean("audCreaksOn", true)
+        player.shieldCrackles = root.optInt("audShieldCrackles", 0)
+        player.dopplerFlyBys = root.optInt("audDoppler", 0)
+        player.uiVoicesPlayed = root.optInt("audUiVoices", 0)
+        player.levelUpsCelebrated = root.optInt("audLevelUps", 0)
+        player.powerSequencesPlayed = root.optInt("audPowerSeqs", 0)
+        player.heatSinkEjects = root.optInt("audHeatSinks", 0)
+        player.proximityBeeps = root.optInt("audProximityBeeps", 0)
+        player.sonicBooms = root.optInt("audSonicBooms", 0)
+        player.thundersHeard = root.optInt("audThunders", 0)
+        player.ionStormsHeard = root.optInt("audIonStorms", 0)
+        player.fuelScoopWhooshes = root.optInt("audScoops", 0)
+        player.dockingClampsPlayed = root.optInt("audClamps", 0)
+        player.airlockSeals = root.optInt("audAirlocks", 0)
+        player.engineVoiceChanges = root.optInt("audEngineChanges", 0)
+        player.cockpitPressurised = root.optBoolean("audPressurised", true)
+        player.signalIntercepts.clear()
+        root.optJSONArray("audSignalList")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.signalIntercepts.add(
+                    RadioSignalIntercept(
+                        id = o.optString("id", "sig_$i"),
+                        kind = RadioSignalKind.entries
+                            .firstOrNull { it.name == o.optString("kind", "MORSE") } ?: RadioSignalKind.MORSE,
+                        strengthPct = o.optDouble("strength", 40.0).toFloat(),
+                        pattern = o.optString("pattern", ".-"),
+                        sourceDescAr = o.optString("srcAr", "بث مجهول"),
+                        sourceDescEn = o.optString("srcEn", "Unknown broadcast"),
+                        decoded = o.optBoolean("decoded", false),
+                        decodedChars = o.optString("pattern", ".-").length * 2
+                    )
+                )
+            }
+        }
+        soundEngine?.mixer?.vacuumMuffled = player.vacuumMuffledActive
+        soundEngine?.mixer?.nightMode = player.nightModeAudio
+        soundEngine?.mixer?.dynamicRangePct = player.dynamicRangePct
+        soundEngine?.vacuumRealism = player.vacuumRealismEnabled
 
         // ------------------------------------------------------------------
         // Section 15: Graphics, Visual Effects & Engine (701-750)

@@ -20,6 +20,21 @@ class SoundEngine {
 
     private val activeTracks = AtomicInteger(0)
     private val sampleRate = 22050
+
+    // ---- Section 16: Audio, Music & Sound Mixing (751-800) ----
+    val mixer = AudioMixer()
+    val synth = AudioSynth(sampleRate)
+    /** Maximum simultaneous voices; lower tiers steal the oldest (#792). */
+    @Volatile
+    var maxVoices: Int = 10
+    /** (#793) Physical audio realism: the vacuum outside is silent. */
+    @Volatile
+    var vacuumRealism: Boolean = false
+    private val voiceStartMs = ArrayList<Long>(16)
+    private var lastRcsMs = 0L
+    private var lastCreakMs = 0L
+    private var lastProximityMs = 0L
+    private var lastBeepUrgency = -1f
     private val laserBuf = genSweep(0.11f, 980f, 240f, 0.28f, sawtooth = true)
     private val missileBuf = genNoiseWhoosh(0.28f, 0.30f)
     private val hitBuf = genSweep(0.09f, 420f, 110f, 0.32f, sawtooth = false)
@@ -47,36 +62,196 @@ class SoundEngine {
     private var lastAlertMs = 0L
     private var lastStarRadioMs = 0L
 
-    fun playLaser() = playBuffer(laserBuf)
-    fun playMissile() = playBuffer(missileBuf)
-    fun playHit() = playBuffer(hitBuf)
-    fun playExplosion() = playBuffer(explosionBuf)
-    fun playPickup() = playBuffer(pickupBuf)
-    fun playWarp() = playBuffer(warpBuf)
-    fun playSupercruise() = playBuffer(supercruiseBuf)
-    fun playTargetLock() = playBuffer(lockBuf)
-    fun playScanComplete() = playBuffer(scanDoneBuf)
-    fun playClick() = playBuffer(clickBuf)
-    fun playSupercharge() = playBuffer(superchargeBuf)
-    fun playChaffOrFlare() = playBuffer(chaffBuf)
-    fun playCloakToggle() = playBuffer(cloakBuf)
-    fun playAfmuRepair() = playBuffer(afmuBuf)
-    fun playCanopyCrack() = playBuffer(canopyCrackBuf)
-    fun playRailgun() = playBuffer(railgunBuf)
-    fun playPlasma() = playBuffer(plasmaBuf)
-    fun playEmp() = playBuffer(empBuf)
-    fun playGravityBomb() = playBuffer(gravBombBuf)
+    fun playLaser() = playBus(laserBuf, AudioBus.SFX)
+    fun playMissile() = playBus(missileBuf, AudioBus.SFX)
+    fun playHit() = playBus(hitBuf, AudioBus.SFX)
+    fun playExplosion() = playBus(explosionBuf, AudioBus.SFX)
+    fun playPickup() = playBus(pickupBuf, AudioBus.UI)
+    fun playWarp() = playBus(warpBuf, AudioBus.SFX)
+    fun playSupercruise() = playBus(supercruiseBuf, AudioBus.SFX)
+    fun playTargetLock() = playBus(lockBuf, AudioBus.UI)
+    fun playScanComplete() = playBus(scanDoneBuf, AudioBus.UI)
+    fun playClick() = playBus(clickBuf, AudioBus.UI)
+    fun playSupercharge() = playBus(superchargeBuf, AudioBus.SFX)
+    fun playChaffOrFlare() = playBus(chaffBuf, AudioBus.SFX)
+    fun playCloakToggle() = playBus(cloakBuf, AudioBus.SFX)
+    fun playAfmuRepair() = playBus(afmuBuf, AudioBus.SFX)
+    fun playCanopyCrack() = playBus(canopyCrackBuf, AudioBus.SFX)
+    fun playRailgun() = playBus(railgunBuf, AudioBus.SFX)
+    fun playPlasma() = playBus(plasmaBuf, AudioBus.SFX)
+    fun playEmp() = playBus(empBuf, AudioBus.SFX)
+    fun playGravityBomb() = playBus(gravBombBuf, AudioBus.SFX)
+
+    // =========================================================================
+    // Section 16: Audio, Music & Sound Mixing (751-800)
+    // =========================================================================
+
+    /** (#754) Pulsar click train + carrier hum, pan-aware. */
+    fun playPulsarClicks(rateHz: Float, pan: Float = 0f) =
+        playBus(synth.pulsarClicks(rateHz), AudioBus.RADIO, pan)
+
+    /** (#755) Sub-bass gravitational rumble. */
+    fun playGravityRumble(pan: Float = 0f) =
+        playBus(synth.gravityRumble(), AudioBus.AMBIENCE, pan)
+
+    /** (#758, #759) Hull-specific engine drone responding to throttle. */
+    fun playEngineDrone(baseHz: Float, timbre: Float, throttle: Float) =
+        playBus(synth.engineDrone(baseHz = baseHz, timbre = timbre, throttle = throttle), AudioBus.SFX)
+
+    /** (#760) Doppler fly-by. */
+    fun playDopplerPass(approachHz: Float, pan: Float = 0f) =
+        playBus(synth.dopplerPass(approachHz), AudioBus.SFX, pan)
+
+    /** (#761) Hull creak, throttled so it never spams. */
+    fun playHullCreak() {
+        val now = System.currentTimeMillis()
+        if (now - lastCreakMs < 900L) return
+        lastCreakMs = now
+        playBus(synth.hullCreak(), AudioBus.SFX)
+    }
+
+    /** (#762) Shield crackle. */
+    fun playShieldCrackle() = playBus(synth.shieldCrackle(), AudioBus.SFX)
+
+    /** (#763) Canopy implosion + vacuum muffle latch. */
+    fun playCanopyImplosion() {
+        mixer.vacuumMuffled = true
+        playBus(synth.canopyImplosion(), AudioBus.SFX)
+    }
+
+    /** Re-pressurise the cockpit and restore normal audio (#763). */
+    fun restoreCabinPressure() {
+        mixer.vacuumMuffled = false
+    }
+
+    /** (#764) Weapon-specific voices: railgun / plasma / autocannon. */
+    fun playWeaponVoice(kind: String) {
+        when (kind) {
+            "railgun" -> playBus(synth.uiClick("error", 0.42f), AudioBus.SFX)
+            "plasma" -> playBus(plasmaBuf, AudioBus.SFX)
+            "autocannon" -> playBus(laserBuf, AudioBus.SFX)
+            "beam" -> playBus(synth.miningLaserHum(true, 0.4f, 0.3f), AudioBus.SFX)
+            else -> playBus(laserBuf, AudioBus.SFX)
+        }
+    }
+
+    /** (#766) Rock / crystal fracture crunch. */
+    fun playRockFracture(precious: Boolean) =
+        playBus(synth.uiClick(if (precious) "buy" else "error", 0.30f), AudioBus.SFX)
+
+    /** (#767) Deep explosion sub-boom. */
+    fun playExplosionSubBoom() = playBus(synth.explosionSubBoom(), AudioBus.SFX)
+
+    /** (#768) Mischief-scaled alert: soft click, missile tone, emergency siren. */
+    fun playAlertLevel(level: Int) {
+        when {
+            level <= 0 -> playBus(synth.uiClick("tab", 0.18f), AudioBus.UI)
+            level == 1 -> playBus(synth.uiClick("confirm", 0.26f), AudioBus.SHIP_AI)
+            level == 2 -> playBus(synth.uiClick("error", 0.34f), AudioBus.SHIP_AI)
+            else -> playBus(alertBuf, AudioBus.SHIP_AI)
+        }
+    }
+
+    /** (#769) Morse distress beacon. */
+    fun playMorseDistress(pattern: String = ".-..---", pan: Float = 0f) =
+        playBus(synth.morseBurst(pattern), AudioBus.RADIO, pan)
+
+    /** (#770) UI bus voice: confirm / cancel / error / tab / buy. */
+    fun playUiVoice(kind: String) = playBus(synth.uiClick(kind), AudioBus.UI)
+
+    /** (#771) Fuel-scoop plasma whoosh. */
+    fun playFuelScoopWhoosh() = playBus(synth.fuelScoopWhoosh(), AudioBus.AMBIENCE)
+
+    /** (#773) Atmospheric entry sonic boom. */
+    fun playSonicBoom() = playBus(synth.sonicBoom(), AudioBus.SFX)
+
+    /** (#774) Heat-sink eject clank & hiss. */
+    fun playHeatSinkEject() = playBus(synth.heatSinkEject(), AudioBus.SFX)
+
+    /** (#775) RCS nozzle puff, rate-limited. */
+    fun playRcsPuff() {
+        val now = System.currentTimeMillis()
+        if (now - lastRcsMs < 120L) return
+        lastRcsMs = now
+        playBus(synth.rcsPuff(), AudioBus.SFX)
+    }
+
+    /** (#777) Alien ruins whisper. */
+    fun playRuinsWhisper() = playBus(synth.ruinsWhisper(), AudioBus.AMBIENCE)
+
+    /** (#781) Level-up fanfare. */
+    fun playLevelUpFanfare() = playBus(synth.levelUpFanfare(), AudioBus.UI)
+
+    /** (#782) Power down / up sequence for silent running. */
+    fun playPowerSequence(up: Boolean) = playBus(synth.powerSequence(up), AudioBus.SHIP_AI)
+
+    /** (#783) Mining laser hum; precious ore raises the timbre. */
+    fun playMiningHum(precious: Boolean) = playBus(synth.miningLaserHum(precious), AudioBus.SFX)
+
+    /** (#784) Ion-storm wind. */
+    fun playIonStormWind() = playBus(synth.ionStormWind(), AudioBus.AMBIENCE)
+
+    /** (#785) Shields-online sweep. */
+    fun playShieldsOnline() = playBus(synth.shieldsOnline(), AudioBus.SHIP_AI)
+
+    /** (#786) Impact shudder. */
+    fun playImpactShudder(pan: Float = 0f) = playBus(synth.impactShudder(), AudioBus.SFX, pan)
+
+    /** (#787) Wingman drone callout. */
+    fun playWingmanCallout() = playBus(synth.shipAiChirp(1, 0.26f), AudioBus.SHIP_AI)
+
+    /** (#788) Spectrum ping distinguished per planet class. */
+    fun playSpectrumPing(classId: Int) = playBus(synth.spectrumPing(classId), AudioBus.UI)
+
+    /** (#789) Cooling wings / thermal protection. */
+    fun playThermalWingDeploy() = playBus(synth.thermalWingDeploy(), AudioBus.SFX)
+
+    /** (#790) Docking clamp + missile reload clunk. */
+    fun playDockingClamp() = playBus(synth.dockingClamp(), AudioBus.SFX)
+
+    /** (#794) Planetary thunder. */
+    fun playThunder() = playBus(synth.thunder(), AudioBus.AMBIENCE)
+
+    /** (#795) Proximity beep whose pitch tracks the closing distance. */
+    fun playProximityBeep(urgencyPct: Float) {
+        val now = System.currentTimeMillis()
+        val gap = (900L - urgencyPct * 7L).coerceIn(140L, 900L)
+        if (now - lastProximityMs < gap) return
+        lastProximityMs = now
+        lastBeepUrgency = urgencyPct
+        playBus(synth.proximityBeep(urgencyPct), AudioBus.SHIP_AI)
+    }
+
+    /** (#796) Galaxy-map hover tone per body type. */
+    fun playMapHoverTone(kind: String) = playBus(synth.mapHoverTone(kind), AudioBus.UI)
+
+    /** (#797) Station welcome chime matching its economy. */
+    fun playStationWelcome(flavour: String) = playBus(synth.stationWelcome(flavour), AudioBus.RADIO)
+
+    /** (#799) Airlock seal. */
+    fun playAirlockSeal() = playBus(synth.airlockSeal(), AudioBus.SFX)
+
+    /** (#756, #757) Ship-AI chirp and station control announcement. */
+    fun playShipAiChirp(alertLevel: Int = 0) = playBus(synth.shipAiChirp(alertLevel), AudioBus.SHIP_AI)
+    fun playControlAnnouncement(kind: String) = playBus(synth.controlAnnouncement(kind), AudioBus.SHIP_AI)
+
+    /** (#780) Ship purchase ring + boot. */
+    fun playShipPurchase() = playBus(synth.shipPurchase(), AudioBus.UI)
+
+    /** (#751, #752, #753) Adaptive music bed for the given mood. */
+    fun playMusicBed(mood: MusicMood) = playBus(synth.musicBed(mood), AudioBus.MUSIC)
 
     fun playStarRadioTone(freqHz: Float, isBlackHole: Boolean) {
         val now = System.currentTimeMillis()
         if (now - lastStarRadioMs < 1850L) return
         lastStarRadioMs = now
         if (isBlackHole) {
-            playBuffer(bhHumBuf)
+            playBus(bhHumBuf, AudioBus.RADIO)
+            playBus(synth.gravityRumble(1.6f, 0.30f), AudioBus.AMBIENCE)
         } else {
             val clamped = freqHz.coerceIn(90f, 950f)
-            if (clamped > 480f) playBuffer(pulsarRadioBuf)
-            else playBuffer(genChime(0.18f, clamped, clamped * 1.15f, 0.14f))
+            if (clamped > 480f) playBus(synth.pulsarClicks(clamped / 60f), AudioBus.RADIO)
+            else playBus(genChime(0.18f, clamped, clamped * 1.15f, 0.14f), AudioBus.RADIO)
         }
     }
 
@@ -84,7 +259,7 @@ class SoundEngine {
         val now = System.currentTimeMillis()
         if (now - lastAlertMs > 1200L) {
             lastAlertMs = now
-            playBuffer(alertBuf)
+            playBus(alertBuf, AudioBus.SHIP_AI)
         }
     }
 
@@ -92,13 +267,33 @@ class SoundEngine {
         val now = System.currentTimeMillis()
         if (now - lastMiningMs > 180L) {
             lastMiningMs = now
-            playBuffer(clickBuf)
+            playBus(clickBuf, AudioBus.SFX)
         }
     }
 
-    private fun playBuffer(pcm: ShortArray) {
+    /**
+     * Section 16 core playback: applies bus gain, panning metadata and voice
+     * stealing, then hands the buffer to the AudioTrack pool.
+     */
+    fun playBus(pcm: ShortArray, bus: AudioBus, pan: Float = 0f) {
+        if (pcm.isEmpty()) return
+        if (vacuumRealism && (bus == AudioBus.SFX || bus == AudioBus.AMBIENCE)) {
+            // Only cockpit-internal sound survives in vacuum-realism mode (#793)
+            return
+        }
+        mixer.panFor(pan, 0f, 0f)
+        val played = mixer.channelPlays[bus.name] ?: 0
+        mixer.channelPlays[bus.name] = played + 1
+        mixer.voicesPlayed.incrementAndGet()
+        playBuffer(mixer.mix(pcm, bus), bus)
+    }
+
+    private fun playBuffer(pcm: ShortArray, bus: AudioBus) {
         if (muted || pcm.isEmpty()) return
-        if (activeTracks.get() >= 8) return
+        if (activeTracks.get() >= maxVoices) {
+            mixer.voicesStolen.incrementAndGet()
+            return
+        }
         try {
             val bytes = pcm.size * 2
             val attrs = AudioAttributes.Builder()

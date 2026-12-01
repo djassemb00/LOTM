@@ -15,6 +15,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.lotm.spaceodyssey.audio.MusicMood
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.OrbitalMechanics
 import com.lotm.spaceodyssey.engine.Vec3d
@@ -4454,6 +4455,207 @@ object OverlayDialogs {
             lang,
             "الجودة ${stats.qualityTier.nameAr} · ${stats.frameTimeMs.let { String.format("%.1f", it) }} مللي/إطار · تأثيرات ${stats.activeEffects} · شظايا ${stats.floatingDebris} · آثار ${stats.decalsActive}",
             "Quality ${stats.qualityTier.nameEn} · ${String.format("%.1f", stats.frameTimeMs)} ms/frame · ${stats.activeEffects} FX · ${stats.floatingDebris} debris · ${stats.decalsActive} decals"
+        )
+
+        val dialog = AlertDialog.Builder(ctx)
+            .setView(root)
+            .setPositiveButton(Localization.text(lang, "إغلاق", "CLOSE"), null)
+            .create()
+        dialog.setOnDismissListener {
+            engine.paused = false
+            onSaved()
+        }
+        dialog.show()
+    }
+
+    // =========================================================================
+    // Section 16: Audio, Music & Sound Mixing dialog (751-800)
+    // =========================================================================
+    fun showAudioDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
+        engine.clearHeldInputs()
+        engine.paused = true
+        val lang = engine.language
+        val player = engine.player
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF080B12.toInt())
+            setPadding(24, 18, 24, 14)
+            layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        root.addView(
+            makeText(
+                ctx,
+                Localization.text(lang, "استوديو الصوت والموسيقى", "AUDIO & MUSIC STUDIO"),
+                16f, 0xFF22D3EE.toInt(), true
+            )
+        )
+        val statusTv = makeText(ctx, "", 11.5f, 0xFF94A3B8.toInt())
+        root.addView(statusTv)
+        val meterTv = makeText(ctx, "", 11f, 0xFF38BDF8.toInt())
+        root.addView(meterTv)
+        val scroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (ctx.resources.displayMetrics.heightPixels * 0.6f).toInt().coerceAtLeast(320)
+            ).apply { topMargin = 8 }
+        }
+        val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(body)
+        root.addView(scroll)
+
+        lateinit var refreshMeter: () -> Unit
+
+        fun row(labelAr: String, labelEn: String, action: () -> String) {
+            body.addView(
+                makeButton(ctx, Localization.text(lang, labelAr, labelEn), bgColor = 0xFF0C2B33.toInt()) {
+                    statusTv.text = action()
+                    refreshMeter()
+                    onSaved()
+                }
+            )
+        }
+
+        fun fader(busName: String, labelAr: String, labelEn: String) {
+            val rowLayout = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, 2, 0, 2)
+            }
+            val label = makeText(
+                ctx,
+                Localization.text(lang, labelAr, labelEn) + "  " + engine.audioBusPercent(busName).toInt() + "%",
+                11.5f, 0xFFE2E8F0.toInt()
+            )
+            label.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            rowLayout.addView(label)
+            fun mkChip(txt: String, delta: Float) = makeButton(ctx, txt, bgColor = 0xFF134E4A.toInt()) {
+                val next = (engine.audioBusPercent(busName) + delta).coerceIn(0f, 100f)
+                statusTv.text = engine.setAudioBus(busName, next)
+                label.text = Localization.text(lang, labelAr, labelEn) + "  " + next.toInt() + "%"
+                refreshMeter()
+                onSaved()
+            }
+            rowLayout.addView(mkChip("-", -10f))
+            rowLayout.addView(mkChip("+", 10f))
+            body.addView(rowLayout)
+        }
+
+        fun header(ar: String, en: String) {
+            body.addView(
+                makeText(ctx, Localization.text(lang, ar, en), 13f, 0xFFF59E0B.toInt(), true).apply {
+                    setPadding(0, 12, 0, 2)
+                }
+            )
+        }
+
+        header("— منزلقات المستويات المستقلة (#778) —", "— INDEPENDENT BUS FADERS (#778) —")
+        fader("MASTER", "الرئيسي", "Master")
+        fader("MUSIC", "الموسيقى", "Music")
+        fader("SFX", "المؤثرات", "SFX")
+        fader("SHIP_AI", "حاسوب السفينة", "Ship AI")
+        fader("AMBIENCE", "البيئة", "Ambience")
+        fader("RADIO", "الراديو", "Radio")
+        fader("UI", "واجهة", "UI")
+
+        header("— الموسيقى التكيفية (#751-753, #772) —", "— ADAPTIVE SCORE (#751-753, #772) —")
+        row("مزاج استكشاف", "Exploration mood") { engine.setMusicMood(MusicMood.EXPLORATION) }
+        row("مزاج قتال", "Combat mood") { engine.setMusicMood(MusicMood.COMBAT) }
+        row("مزاج مركز المجرة", "Galactic Core mood") { engine.setMusicMood(MusicMood.CORE) }
+        row("مزاج الزعيم", "Boss mood") { engine.setMusicMood(MusicMood.BOSS) }
+        row("مزاج النظام الثنائي", "Binary system mood") { engine.setMusicMood(MusicMood.BINARY) }
+        row("رفع شدة الموسيقى إلى 90%", "Ramp intensity to 90%") { engine.rampMusicIntensity(90f) }
+        row("تهدئة الموسيقى إلى 15%", "Calm intensity to 15%") { engine.rampMusicIntensity(15f) }
+        row("تمدد زمني موسيقي عند القفز", "Musical time-stretch on jump") { engine.musicJumpTransition() }
+
+        header("— الراديو المجري (#779) —", "— GALACTIC RADIO (#779) —")
+        row("فتح/إغلاق المشغل", "Open / close player") { engine.toggleRadioPlayer() }
+        row("تشغيل المحطة الحالية", "Tune current station") { engine.tuneRadio(true) }
+        row("إيقاف البث", "Stop broadcast") { engine.tuneRadio(false) }
+        row("المحطة التالية", "Next station") { engine.nextRadioStation() }
+        row("المقطع التالي", "Next track") { engine.nextRadioTrack() }
+
+        header("— صوت حاسوب السفينة والمراقبة (#756, #757, #787) —", "— SHIP AI & CONTROL (#756, #757, #787) —")
+        row("«تم شحن الدروع»", "\"Shields recharged\"") { engine.shipAiAnnounce("shields") }
+        row("«تحذير حرارة مرتفعة»", "\"Warning: high heat\"") { engine.shipAiAnnounce("heat") }
+        row("«٤..٣..٢..١.. قفز!»", "\"4..3..2..1.. Jump!\"") { engine.shipAiAnnounce("jump") }
+        row("بث برج المراقبة: اقتراب", "Control: approach") { engine.stationControlAnnouncement(0, "approach") }
+        row("بث برج المراقبة: رسو", "Control: docking") { engine.stationControlAnnouncement(0, "dock") }
+        row("بث برج المراقبة: إقلاع", "Control: departure") { engine.stationControlAnnouncement(0, "depart") }
+        row("نداء المرافق الآلي", "Wingman callout") { engine.wingmanCallout("engaging") }
+
+        header("— المحرك والهيكل (#758-761, #775) —", "— ENGINE & HULL (#758-761, #775) —")
+        row("بصمة صوت محرك السفينة", "Hull engine voice") { engine.engineVoiceReport(65f) }
+        row("تمريرة دوبلر سريعة", "Fast Doppler fly-by") { engine.dopplerFlyBy(640f) }
+        row("صرير الهيكل عند مناورة 4g", "Hull creak at 4g") { engine.hullCreak(4.2f) }
+        row("نفثة RCS", "RCS puff") { engine.rcsPuffAudio() }
+        row("خرير الدرع", "Shield crackle") { engine.shieldAudio(true) }
+
+        header("— قمرة القيادة والصوت الفيزيائي (#763, #793) —", "— COCKPIT & PHYSICAL AUDIO (#763, #793) —")
+        row("تحطم الزجاج وتسرب الهواء", "Canopy breach & air loss") { engine.breachCanopy() }
+        row("إعادة ضغط القمرة", "Re-pressurise cabin") { engine.recompressCabin() }
+        row("وضع الواقعية الفيزيائية الصوتية", "Physical audio realism") { engine.toggleVacuumRealism() }
+        row("تقرير صمت الفضاء", "Vacuum silence report") { engine.vacuumSilenceReport() }
+
+        header("— الأسلحة والتعدين (#764, #766, #783) —", "— WEAPONS & MINING (#764, #766, #783) —")
+        row("صوت ريلغن", "Railgun voice") { engine.weaponVoice("railgun") }
+        row("صوت بلازما", "Plasma voice") { engine.weaponVoice("plasma") }
+        row("صوت رشاش آلي", "Autocannon voice") { engine.weaponVoice("autocannon") }
+        row("تفتّت صخري عادي", "Rock fracture") { engine.rockFractureAudio(false) }
+        row("تكسّر بلورات ثمينة", "Precious crystal shatter") { engine.rockFractureAudio(true) }
+        row("أزيز تعدين على عرق ثمين", "Mining hum on rich vein") { engine.miningLaserAudio(true) }
+
+        header("— البيئة والمحيط (#754, #755, #765, #777, #784, #794) —", "— ENVIRONMENT (#754, #755, #765, #777, #784, #794) —")
+        row("نقرات النابض الراديوية", "Pulsar radio clicks") { engine.listenPulsarRadio() }
+        row("همهمة الجاذبية تحت‑الصوتية", "Sub-bass gravity rumble") { engine.feelGravityRumble() }
+        row("صدى داخل المحطة", "Station interior ambience") { engine.stationInteriorAmbience() }
+        row("همسات الآثار القديمة", "Ancient ruins whispers") { engine.ruinsAmbience() }
+        row("عاصفة أيونية في السديم", "Ion storm inside the nebula") { engine.nebulaStormAudio() }
+        row("رعد كوكبي", "Planetary thunder") { engine.planetaryThunderAudio() }
+        row("تأثير حاصد الوقود", "Fuel scoop whoosh") { engine.fuelScoopAudio() }
+
+        header("— تنبيهات وإشارات (#768, #769, #786, #795) —", "— ALERTS & SIGNALS (#768, #769, #786, #795) —")
+        row("تنبيه منخفض الخطورة", "Low-severity alert") { engine.severityAlert(0) }
+        row("تنبيه صاروخ", "Missile warning") { engine.severityAlert(1) }
+        row("صفارة طوارئ", "Emergency siren") { engine.severityAlert(2) }
+        row("التقاط بث مورس", "Intercept Morse burst") { engine.interceptRadioSignal() }
+        row("فك تشفير الإشارة", "Decode the signal") { engine.decodeRadioSignal() }
+        row("اهتزاز الهيكل عند الانفجار", "Hull impact shudder") { engine.impactShudderAudio() }
+        row("إنذار قرب (85%)", "Proximity alert (85%)") { engine.proximityAlertAudio(85f) }
+
+        header("— العمليات والصيانة (#765, #774, #780-782, #785, #789-791, #799) —", "— OPS & MAINTENANCE (#765, #774, #780-782, #785, #789-791, #799) —")
+        row("هبوط: انغلاق البوابات المعدنية", "Landing: airlock seal") { engine.airlockLandingSequence() }
+        row("طرد حطام حراري", "Eject heat sink") { engine.heatSinkEjectAudio() }
+        row("مشابك الإرساء وتعبئة الصواريخ", "Docking clamps & reload") { engine.dockingAudioConfirm() }
+        row("الدرع متصل", "Shields online") { engine.shieldsOnlineAudio() }
+        row("أجنحة تبريد / حماية حرارية", "Cooling wings / thermal") { engine.thermalProtectionAudio() }
+        row("إطفاء/تشغيل الأنظمة (تسلل)", "Power down / up") { engine.stealthPowerSequence(true) }
+        row("فانفير ترقية", "Level-up fanfare") { engine.levelUpAudio() }
+        row("شراء سفينة جديدة", "Ship purchase jingle") { engine.shipPurchaseAudio() }
+        row("نغمة مسح الطيف", "Spectrum scan ping") { engine.spectrumScanAudio(3) }
+        row("بووم صوتي عند دخول الغلاف", "Atmospheric sonic boom") { engine.atmosphericEntryAudio() }
+
+        header("— المزج والتزامن (#770, #776, #788, #792, #796, #798, #800) —", "— MIXING & SYNC (#770, #776, #788, #792, #796, #798, #800) —")
+        row("نطاق ديناميكي / وضع الليل", "Night mode / dynamic range") { engine.toggleNightModeAudio() }
+        row("تبديل مخرج الصوت", "Cycle output mode") { engine.cycleAudioOutputMode() }
+        row("تقرير سرقة الأصوات والخفض", "Voice stealing & ducking report") { engine.audioMixingReport() }
+        row("تقرير التوزيع المجسّم", "3D spatial panning report") { engine.spatialAudioReport() }
+        row("نغمة تحويم الخريطة (ثقب أسود)", "Map hover tone (black hole)") { engine.mapHoverTone("black_hole") }
+        row("نغمة تحويم الخريطة (خطير)", "Map hover tone (danger)") { engine.mapHoverTone("danger") }
+        row("نغمة تحويم الخريطة (نابض)", "Map hover tone (pulsar)") { engine.mapHoverTone("pulsar") }
+        row("تقرير تزامن الإطارات", "Frame-sync report") { engine.audioSyncReport(16.67f) }
+
+        refreshMeter = {
+            val h = engine.createHudSnapshot().audioHud
+            meterTv.text = Localization.text(
+                lang,
+                "🎵 ${h.musicMoodLabel ?: "-"} · ${h.bpm} نبضة · شدة ${h.musicIntensityPct.toInt()}% · 📻 ${h.radioStationName ?: "مغلق"} · أصوات ${h.voicesActive} · تأخير ${String.format("%.1f", h.latencyMs)} مللي",
+                "🎵 ${h.musicMoodLabel ?: "-"} · ${h.bpm} BPM · intensity ${h.musicIntensityPct.toInt()}% · 📻 ${h.radioStationName ?: "off"} · ${h.voicesActive} voices · ${String.format("%.1f", h.latencyMs)} ms"
+            )
+        }
+        refreshMeter()
+        statusTv.text = Localization.text(
+            lang,
+            "كل منزلق مستقل — الموسيقى والمؤثرات وحاسوب السفينة والبيئة والراديو.",
+            "Every fader is independent — music, SFX, ship computer, ambience and radio."
         )
 
         val dialog = AlertDialog.Builder(ctx)

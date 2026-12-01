@@ -1,5 +1,7 @@
 package com.lotm.spaceodyssey.game
 
+import com.lotm.spaceodyssey.audio.AudioBus
+import com.lotm.spaceodyssey.audio.MusicMood
 import com.lotm.spaceodyssey.audio.SoundEngine
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.Mat4
@@ -656,6 +658,7 @@ class GameEngine(
             updateSection13Traffic(dt, sys)
             updateSection14Story(dt, sys)
             updateSection15Graphics(dt, sys)
+            updateSection16Audio(dt, sys)
             updateWingman(dt, sys)
             updateProbesAndDebris(dt, sys)
             updateWeaponsAndMining(dt, sys)
@@ -13067,6 +13070,1032 @@ class GameEngine(
         }
     }
 
+    // =========================================================================
+    // Section 16: Audio, Music & Sound Mixing (751-800)
+    // =========================================================================
+
+    /** (#779) Built-in galactic radio station roster. */
+    val radioStations: List<RadioStation> = listOf(
+        RadioStation(
+            "radio_lave", "راديو ليف", "Lave Radio", "أخبار وتجارة", "News & Trade",
+            MusicMood.TRADING, 0.95f, 0.72f, 0.30f
+        ),
+        RadioStation(
+            "radio_deep", "إذاعة الفضاء العميق", "Deep Space FM", "إلكتروني فضائي", "Deep Space Electronic",
+            MusicMood.EXPLORATION, 0.30f, 0.55f, 1.0f
+        ),
+        RadioStation(
+            "radio_core", "صوت مركز المجرة", "Core Voice", "أوركسترالي مهيب", "Epic Orchestral",
+            MusicMood.CORE, 0.72f, 0.42f, 1.0f
+        ),
+        RadioStation(
+            "radio_combat", "موجة المعركة", "Battlewave", "قتالي حاد", "Hard Combat",
+            MusicMood.COMBAT, 1.0f, 0.32f, 0.28f
+        ),
+        RadioStation(
+            "radio_pirate", "قراصنة الأثير", "Aether Pirates", "قرصنة وأخبار سوداء", "Pirate & Black Market",
+            MusicMood.DANGER, 0.82f, 0.55f, 0.16f
+        ),
+        RadioStation(
+            "radio_ruins", "همسات الآثار", "Ruins Whisper", "غموض وقديم", "Ancient Mystery",
+            MusicMood.MYSTERY, 0.42f, 0.88f, 0.62f
+        )
+    )
+
+    /** (#779) Track list per radio station, generated deterministically. */
+    private fun tracksForStation(station: RadioStation, sys: StarSystem): MutableList<RadioTrack> {
+        val titles = listOf(
+            Triple("مدار بلا نهاية", "Endless Orbit", 214f),
+            Triple("نبض الكوازار", "Quasar Pulse", 187f),
+            Triple("ظل ساجيتاريوس", "Sagittarius Shadow", 246f),
+            Triple("أغنية الحزام", "Belt Ballad", 165f),
+            Triple("رياح أيونية", "Ion Winds", 198f)
+        )
+        val list = mutableListOf<RadioTrack>()
+        for ((i, t) in titles.withIndex()) {
+            list.add(
+                RadioTrack(
+                    id = "${station.id}_track_$i",
+                    titleAr = t.first,
+                    titleEn = t.second,
+                    artistAr = station.nameAr,
+                    artistEn = station.nameEn,
+                    durationSec = t.third
+                )
+            )
+        }
+        return list
+    }
+
+    private val stationTrackCache = HashMap<String, MutableList<RadioTrack>>()
+
+    fun currentRadioStation(): RadioStation =
+        radioStations[player.radioStationIndex.mod(radioStations.size)]
+
+    fun currentRadioTracks(): MutableList<RadioTrack> {
+        val st = currentRadioStation()
+        return stationTrackCache.getOrPut(st.id) { tracksForStation(st, currentSystem()) }
+    }
+
+    /** (#758) Twelve distinct hull engine voices. */
+    fun hullAudioProfile(hull: ShipHullType = player.hullType): HullAudioProfile = when (hull) {
+        ShipHullType.RACER -> HullAudioProfile(hull, 260f, 0.85f, "زعيق حاد خفيف", "Sharp light whine")
+        ShipHullType.COURIER -> HullAudioProfile(hull, 240f, 0.75f, "أزيز سريع", "Fast buzz")
+        ShipHullType.VANGUARD -> HullAudioProfile(hull, 180f, 0.62f, "هدير كشافة متوازن", "Balanced scout hum")
+        ShipHullType.DISPATCHER -> HullAudioProfile(hull, 165f, 0.55f, "خرخرة مراسلة", "Courier purr")
+        ShipHullType.PHANTOM -> HullAudioProfile(hull, 140f, 0.48f, "همس شبح خافت", "Faint phantom whisper")
+        ShipHullType.OMEN -> HullAudioProfile(hull, 125f, 0.52f, "رنين نذير عميق", "Deep omen resonance")
+        ShipHullType.VALKYRIE -> HullAudioProfile(hull, 155f, 0.58f, "زئير فالكيري", "Valkyrie roar")
+        ShipHullType.CHALLENGER -> HullAudioProfile(hull, 150f, 0.66f, "قعقعة متحدية", "Challenger rattle")
+        ShipHullType.CARGO_TUG -> HullAudioProfile(hull, 96f, 0.40f, "دمدمة ساحبة ثقيلة", "Heavy tug drone")
+        ShipHullType.TITAN -> HullAudioProfile(hull, 78f, 0.32f, "هدير تايتان عميق", "Deep titan rumble")
+        ShipHullType.ZENITH -> HullAudioProfile(hull, 64f, 0.28f, "زلزال زينيث", "Zenith earthquake")
+        ShipHullType.SAUCER -> HullAudioProfile(hull, 210f, 0.70f, "رنين طبق غامض", "Eerie saucer ring")
+    }
+
+    /** (#778) Set one mix bus fader from the settings dialog. */
+    fun setAudioBus(busName: String, pct: Float): String {
+        synchronized(stateLock) {
+            val bus = AudioBus.entries.firstOrNull { it.name == busName } ?: AudioBus.MASTER
+            val v = pct.coerceIn(0f, 100f)
+            when (bus) {
+                AudioBus.MASTER -> player.masterVolumePct = v
+                AudioBus.MUSIC -> player.musicVolumePct = v
+                AudioBus.SFX -> player.sfxVolumePct = v
+                AudioBus.SHIP_AI -> player.shipAiVolumePct = v
+                AudioBus.AMBIENCE -> player.ambienceVolumePct = v
+                AudioBus.RADIO -> player.radioVolumePct = v
+                AudioBus.UI -> player.uiVolumePct = v
+            }
+            soundEngine?.mixer?.setBusVolume(bus, v)
+            soundEngine?.playUiVoice("tab")
+            return Localization.text(
+                language,
+                "مستوى ${bus.nameAr}: ${v.toInt()}%",
+                "${bus.nameEn} volume: ${v.toInt()}%"
+            )
+        }
+    }
+
+    /** (#778) Read back one bus fader. */
+    fun audioBusPercent(busName: String): Float {
+        val bus = AudioBus.entries.firstOrNull { it.name == busName } ?: AudioBus.MASTER
+        return when (bus) {
+            AudioBus.MASTER -> player.masterVolumePct
+            AudioBus.MUSIC -> player.musicVolumePct
+            AudioBus.SFX -> player.sfxVolumePct
+            AudioBus.SHIP_AI -> player.shipAiVolumePct
+            AudioBus.AMBIENCE -> player.ambienceVolumePct
+            AudioBus.RADIO -> player.radioVolumePct
+            AudioBus.UI -> player.uiVolumePct
+        }
+    }
+
+    /** (#793) Toggle physical audio realism (vacuum silence). */
+    fun toggleVacuumRealism(): String {
+        synchronized(stateLock) {
+            player.vacuumRealismEnabled = !player.vacuumRealismEnabled
+            soundEngine?.vacuumRealism = player.vacuumRealismEnabled
+            soundEngine?.mixer?.vacuumRealism = player.vacuumRealismEnabled
+            soundEngine?.playUiVoice("confirm")
+            return Localization.text(
+                language,
+                if (player.vacuumRealismEnabled)
+                    "واقعية فيزيائية صوتية: الفضاء صامت تماماً — تسمع فقط ما يرتد داخل القمرة"
+                else "الواقعية الفيزيائية الصوتية مطفأة — المؤثرات الخارجية مسموعة",
+                if (player.vacuumRealismEnabled)
+                    "Physical audio realism: the vacuum is silent — only cockpit-borne sound reaches you"
+                else "Physical audio realism off — exterior effects audible"
+            )
+        }
+    }
+
+    /** (#798) Night mode / dynamic range compression. */
+    fun toggleNightModeAudio(): String {
+        synchronized(stateLock) {
+            player.nightModeAudio = !player.nightModeAudio
+            soundEngine?.mixer?.nightMode = player.nightModeAudio
+            player.dynamicRangePct = if (player.nightModeAudio) 30f else 60f
+            soundEngine?.mixer?.dynamicRangePct = player.dynamicRangePct
+            soundEngine?.playUiVoice("tab")
+            return Localization.text(
+                language,
+                if (player.nightModeAudio) "وضع الليل: نطاق ديناميكي مضغوط لسماعات الأذن"
+                else "نطاق ديناميكي عادي لمكبر الصوت",
+                if (player.nightModeAudio) "Night mode: compressed dynamic range for headphones"
+                else "Normal dynamic range for speakers"
+            )
+        }
+    }
+
+    /** (#798) Cycle the output configuration. */
+    fun cycleAudioOutputMode(): String {
+        synchronized(stateLock) {
+            val all = AudioOutputMode.entries
+            player.audioOutputMode = all[(all.indexOf(player.audioOutputMode) + 1) % all.size]
+            soundEngine?.mixer?.outputMode = player.audioOutputMode
+            soundEngine?.playUiVoice("tab")
+            return Localization.text(
+                language,
+                "مخرج الصوت: ${player.audioOutputMode.nameAr}",
+                "Audio output: ${player.audioOutputMode.nameEn}"
+            )
+        }
+    }
+
+    /** (#752, #753) Force a music mood and start the crossfade. */
+    fun setMusicMood(mood: MusicMood): String {
+        synchronized(stateLock) {
+            val d = player.musicDirector
+            if (d.mood != mood) {
+                d.targetMood = mood
+                d.crossfadePct = 100f
+                d.lastMoodChangeDay = player.campaignDay
+                d.tracksPlayed += 1
+            }
+            d.bpm = when (mood) {
+                MusicMood.COMBAT, MusicMood.BOSS -> 132
+                MusicMood.TRADING, MusicMood.VICTORY -> 104
+                else -> 76
+            }
+            d.combatStemsActive = mood == MusicMood.COMBAT || mood == MusicMood.BOSS || mood == MusicMood.DANGER
+            d.explorationStemsActive = !d.combatStemsActive
+            soundEngine?.playMusicBed(mood)
+            return Localization.text(
+                language,
+                "الموسيقى: ${mood.nameAr} (${d.bpm} نبضة/دقيقة · انتقال ${d.crossfadePct.toInt()}%)",
+                "Music: ${mood.nameEn} (${d.bpm} BPM · crossfade ${d.crossfadePct.toInt()}%)"
+            )
+        }
+    }
+
+    /** (#752) Music intensity ramp used by combat. */
+    fun rampMusicIntensity(targetPct: Float): String {
+        synchronized(stateLock) {
+            val d = player.musicDirector
+            d.intensityPct = targetPct.coerceIn(0f, 100f)
+            if (d.intensityPct > 70f && d.targetMood != MusicMood.COMBAT) {
+                d.targetMood = MusicMood.COMBAT
+                d.crossfadePct = 100f
+                d.combatStemsActive = true
+                d.explorationStemsActive = false
+                d.bpm = 132
+                d.tracksPlayed += 1
+                soundEngine?.playMusicBed(MusicMood.COMBAT)
+            } else if (d.intensityPct < 20f && d.targetMood == MusicMood.COMBAT) {
+                d.targetMood = MusicMood.EXPLORATION
+                d.crossfadePct = 100f
+                d.combatStemsActive = false
+                d.explorationStemsActive = true
+                d.bpm = 76
+                d.tracksPlayed += 1
+                soundEngine?.playMusicBed(MusicMood.EXPLORATION)
+            }
+            return Localization.text(
+                language,
+                "شدة الموسيقى التكيفية: ${d.intensityPct.toInt()}% → ${d.targetMood.nameAr}",
+                "Adaptive music intensity: ${d.intensityPct.toInt()}% → ${d.targetMood.nameEn}"
+            )
+        }
+    }
+
+    /** (#772) Musical time-stretch effect during a jump transit. */
+    fun musicJumpTransition(): String {
+        synchronized(stateLock) {
+            val d = player.musicDirector
+            d.timeStretchPct = 100f
+            d.stingersTriggered += 1
+            soundEngine?.playWarp()
+            soundEngine?.playMusicBed(MusicMood.EXPLORATION)
+            return Localization.text(
+                language,
+                "تمدد زمني موسيقي لحظة عبور البوابة (${d.stingersTriggered} انتقال)",
+                "Musical time-stretch across the gate transit (${d.stingersTriggered} transitions)"
+            )
+        }
+    }
+
+    /** (#779) Open / close the built-in galactic radio player. */
+    fun toggleRadioPlayer(): String {
+        synchronized(stateLock) {
+            player.radioPlayerOpen = !player.radioPlayerOpen
+            if (player.radioPlayerOpen && !player.radioPlaying) {
+                return tuneRadio(true)
+            }
+            return Localization.text(
+                language,
+                if (player.radioPlayerOpen) "مشغل الراديو المجري مفتوح" else "أُغلق مشغل الراديو",
+                if (player.radioPlayerOpen) "Galactic radio player open" else "Radio player closed"
+            )
+        }
+    }
+
+    /** (#779) Tune to a station and start playback. */
+    fun tuneRadio(play: Boolean): String {
+        synchronized(stateLock) {
+            val st = currentRadioStation()
+            player.radioPlaying = play
+            if (play) {
+                player.radioPlayerOpen = true
+                if (!player.radioStationsHeard.contains(st.id)) player.radioStationsHeard.add(st.id)
+                st.listeners += 1
+                soundEngine?.playStationWelcome(st.id.substringAfter("radio_"))
+                soundEngine?.playMusicBed(st.mood)
+                player.musicDirector.targetMood = st.mood
+                player.musicDirector.crossfadePct = 100f
+            }
+            return Localization.text(
+                language,
+                "${if (play) "يُبث الآن" else "أُوقف"}: ${st.nameAr} — ${st.genreAr}",
+                "${if (play) "Now broadcasting" else "Stopped"}: ${st.nameEn} — ${st.genreEn}"
+            )
+        }
+    }
+
+    /** (#779) Next station on the dial. */
+    fun nextRadioStation(): String {
+        synchronized(stateLock) {
+            player.radioStationIndex = (player.radioStationIndex + 1) % radioStations.size
+            player.currentRadioTrackIndex = 0
+            return tuneRadio(true)
+        }
+    }
+
+    /** (#779) Advance the now-playing track. */
+    fun nextRadioTrack(): String {
+        synchronized(stateLock) {
+            val tracks = currentRadioTracks()
+            player.currentRadioTrackIndex = (player.currentRadioTrackIndex + 1) % tracks.size
+            player.radioTracksPlayed += 1
+            soundEngine?.playUiVoice("tab")
+            val t = tracks[player.currentRadioTrackIndex]
+            return Localization.text(
+                language,
+                "المقطع التالي: ${t.titleAr} — ${t.artistAr} (${t.durationSec.toInt()} ثانية)",
+                "Next track: ${t.titleEn} — ${t.artistEn} (${t.durationSec.toInt()}s)"
+            )
+        }
+    }
+
+    /** (#796) Galaxy-map hover tone per body kind. */
+    fun mapHoverTone(kind: String): String {
+        synchronized(stateLock) {
+            soundEngine?.playMapHoverTone(kind)
+            val label = when (kind) {
+                "black_hole" -> Localization.text(language, "همهمة ثقب أسود منخفضة", "Low black-hole hum")
+                "danger" -> Localization.text(language, "نغمة نظام خطير", "Danger-system tone")
+                "pulsar" -> Localization.text(language, "نقرة نابض حادة", "Sharp pulsar click")
+                "nebula" -> Localization.text(language, "دفء سديمي", "Nebula warmth")
+                else -> Localization.text(language, "نغمة نجم عادي", "Ordinary star tone")
+            }
+            return Localization.text(language, "تنقّل الخريطة: $label", "Map hover: $label")
+        }
+    }
+
+    /** (#754) Pulsar radio reception near a pulsar — spatial panning included. */
+    fun listenPulsarRadio(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val isPulsar = sys.starKind == StarKind.PULSAR || sys.starKind == StarKind.MAGNETAR
+            val distKm = (player.pos.length() / 1000.0).toInt()
+            val pan = (player.pos.x / 50_000.0).toFloat().coerceIn(-1f, 1f)
+            soundEngine?.playPulsarClicks(if (isPulsar) 6.4f else 2.2f, pan)
+            return Localization.text(
+                language,
+                if (isPulsar) "نقرات نابضة حقيقية على ${pan.let { if (it < -0.15f) "يسارك" else if (it > 0.15f) "يمينك" else "أمامك" }} على بعد $distKm كم"
+                else "همهمة راديوية خافتة (لا نابض في هذا النظام)",
+                if (isPulsar) "Real pulsar clicks from your ${if (pan < -0.15f) "left" else if (pan > 0.15f) "right" else "front"} at $distKm km"
+                else "Faint radio hum (no pulsar in this system)"
+            )
+        }
+    }
+
+    /** (#755) Sub-bass rumble around a black hole. */
+    fun feelGravityRumble(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val distKm = (player.pos.length() / 1000.0).toInt()
+            val isHole = sys.starKind == StarKind.BLACK_HOLE || sys.starKind == StarKind.QUASAR
+            soundEngine?.playGravityRumble()
+            if (isHole && distKm < 400_000) soundEngine?.playProximityBeep(70f)
+            return Localization.text(
+                language,
+                if (isHole) "همهمة تحت‑صوتية عميقة تهز القمرة (${distKm} كم من الأفق)"
+                else "همهمة جاذبية خافتة فقط",
+                if (isHole) "Deep sub-bass rumble shaking the cockpit (${distKm} km from the horizon)"
+                else "Only a faint gravitational hum here"
+            )
+        }
+    }
+
+    /** (#756) Ship-AI spoken line with a chirp and ducking. */
+    fun shipAiAnnounce(kind: String): String {
+        synchronized(stateLock) {
+            val (ar, en, level) = when (kind) {
+                "shields" -> Triple("تم شحن الدروع بنسبة ${player.shield.toInt()}%", "Shields recharged to ${player.shield.toInt()}%", 0)
+                "heat" -> Triple("تحذير: حرارة مرتفعة ${player.heat.toInt()}%", "Warning: high heat ${player.heat.toInt()}%", 2)
+                "fuel" -> Triple("مستوى الوقود منخفض", "Fuel level low", 1)
+                "jump" -> Triple("٤.. ٣.. ٢.. ١.. قفز!", "4.. 3.. 2.. 1.. Jump!", 1)
+                "cargo" -> Triple("تم فتح حجرة الشحن", "Cargo scoop deployed", 0)
+                else -> Triple("جميع الأنظمة طبيعية", "All systems nominal", 0)
+            }
+            soundEngine?.playShipAiChirp(level)
+            soundEngine?.mixer?.duckFactor(true)
+            player.audioLogs.add(Localization.text(language, ar, en))
+            while (player.audioLogs.size > 40) player.audioLogs.removeAt(0)
+            return Localization.text(language, "حاسوب السفينة: $ar", "Ship computer: $en")
+        }
+    }
+
+    /** (#757, #797) Station control announcement on approach / dock / departure. */
+    fun stationControlAnnouncement(stationIndex: Int = 0, kind: String = "approach"): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val st = sys.stations.getOrNull(stationIndex)
+                ?: return Localization.text(language, "لا محطة قريبة لبث الإعلان", "No station nearby to broadcast")
+            val flavour = st.nameEn.lowercase().let {
+                when {
+                    it.contains("industr") || it.contains("refin") -> "industrial"
+                    it.contains("observ") || it.contains("science") || it.contains("lab") -> "science"
+                    it.contains("nav") || it.contains("milit") || it.contains("fort") -> "military"
+                    it.contains("black") || it.contains("pirate") || it.contains("den") -> "pirate"
+                    else -> "civilian"
+                }
+            }
+            val existing = player.stationAcoustics.firstOrNull { it.stationId == st.id }
+            if (existing == null) {
+                player.stationAcoustics.add(StationAcoustics(st.id, flavour))
+            } else {
+                existing.announcementsPlayed += 1
+                existing.lastAnnouncementDay = player.campaignDay
+            }
+            soundEngine?.playStationWelcome(flavour)
+            soundEngine?.playControlAnnouncement(kind)
+            val line = when (kind) {
+                "dock" -> Localization.text(language, "برج المراقبة: «مرحباً بك في ${st.nameAr}، الرصيف جاهز»", "Control: \"Welcome to ${st.nameEn}, berth is ready\"")
+                "depart" -> Localization.text(language, "برج المراقبة: «إقلاع آمن، أيها القبطان»", "Control: \"Safe departure, Captain\"")
+                "warning" -> Localization.text(language, "برج المراقبة: «تحذير، منطقة مناورة مزدحمة»", "Control: \"Warning, congested manoeuvring zone\"")
+                else -> Localization.text(language, "برج المراقبة: «${st.nameAr}، مسار الاقتراب مسموح»", "Control: \"${st.nameEn}, approach corridor cleared\"")
+            }
+            return line
+        }
+    }
+
+    /** (#758, #759) Engine voice check with throttle response. */
+    fun engineVoiceReport(throttlePct: Float = 60f): String {
+        synchronized(stateLock) {
+            val prof = hullAudioProfile()
+            val thr = (throttlePct / 100f).coerceIn(0f, 1f)
+            soundEngine?.playEngineDrone(prof.baseHz, prof.timbre, thr)
+            player.engineVoiceChanges += 1
+            return Localization.text(
+                language,
+                "صوت ${player.hullType.nameAr}: ${prof.nameAr} (${prof.baseHz.toInt()} هرتز · خانة ENG ${throttlePct.toInt()}%)",
+                "${player.hullType.nameEn} voice: ${prof.nameEn} (${prof.baseHz.toInt()} Hz · ENG at ${throttlePct.toInt()}%)"
+            )
+        }
+    }
+
+    /** (#760) Doppler fly-by of a fast passing craft. */
+    fun dopplerFlyBy(craftSpeedMs: Float = 620f): String {
+        synchronized(stateLock) {
+            val pan = if (player.pos.x >= 0) 0.7f else -0.7f
+            soundEngine?.playDopplerPass(180f + craftSpeedMs * 0.25f, pan)
+            player.dopplerFlyBys += 1
+            return Localization.text(
+                language,
+                "مرور بسرعة ${craftSpeedMs.toInt()} م/ث — انزياح دوبلري من ${if (pan < 0) "اليسار" else "اليمين"} (${player.dopplerFlyBys})",
+                "Pass at ${craftSpeedMs.toInt()} m/s — Doppler shift from the ${if (pan < 0) "left" else "right"} (${player.dopplerFlyBys})"
+            )
+        }
+    }
+
+    /** (#761) Hull creak under stress. */
+    fun hullCreak(manoeuvreG: Float = 4.2f): String {
+        synchronized(stateLock) {
+            if (!player.hullCreaksEnabled) {
+                return Localization.text(language, "صرير الهيكل مطفي في الإعدادات", "Hull creaks disabled in settings")
+            }
+            soundEngine?.playHullCreak()
+            player.hullCreaks += 1
+            return Localization.text(
+                language,
+                "صرير معدني وإجهاد هيكلي عند ${String.format("%.1f", manoeuvreG)}g (${player.hullCreaks})",
+                "Metal creak and hull stress at ${String.format("%.1f", manoeuvreG)}g (${player.hullCreaks})"
+            )
+        }
+    }
+
+    /** (#762) Shield recharge crackle or impact bubble. */
+    fun shieldAudio(recharging: Boolean): String {
+        synchronized(stateLock) {
+            soundEngine?.playShieldCrackle()
+            player.shieldCrackles += 1
+            return Localization.text(
+                language,
+                if (recharging) "فقاعات تطقطق على الدرع أثناء إعادة الشحن"
+                else "طلقات الليزر تتردد كفقاعات على واجهة الدرع",
+                if (recharging) "Bubbling crackle as the shields recharge"
+                else "Laser hits ripple as bubbles across the shield"
+            )
+        }
+    }
+
+    /** (#763) Canopy breach — audio collapses into muffled vacuum. */
+    fun breachCanopy(): String {
+        synchronized(stateLock) {
+            soundEngine?.playCanopyImplosion()
+            player.vacuumMuffledActive = true
+            player.cockpitPressurised = false
+            soundEngine?.mixer?.vacuumMuffled = true
+            return Localization.text(
+                language,
+                "تحطم الزجاج! تسرب هواء — كل الأصوات الخارجية أصبحت مكتومة وعميقة",
+                "Canopy shattered! Air escaping — all exterior sound is now muffled and deep"
+            )
+        }
+    }
+
+    /** (#763, #799) Re-pressurise in the airlock. */
+    fun recompressCabin(): String {
+        synchronized(stateLock) {
+            soundEngine?.playAirlockSeal()
+            player.vacuumMuffledActive = false
+            player.cockpitPressurised = true
+            soundEngine?.mixer?.vacuumMuffled = false
+            soundEngine?.restoreCabinPressure()
+            player.airlockSeals += 1
+            return Localization.text(
+                language,
+                "أُعيد ضغط القمرة — الأصوات الطبيعية عادت (${player.airlockSeals})",
+                "Cabin re-pressurised — normal audio restored (${player.airlockSeals})"
+            )
+        }
+    }
+
+    /** (#764) Weapon-specific voices. */
+    fun weaponVoice(kind: String): String {
+        synchronized(stateLock) {
+            soundEngine?.playWeaponVoice(kind)
+            val label = when (kind) {
+                "railgun" -> Localization.text(language, "ريلغن معدني رنان", "Resonant metal railgun")
+                "plasma" -> Localization.text(language, "مدفع بلازما غليظ", "Thick plasma cannon")
+                "autocannon" -> Localization.text(language, "رشاش آلي سريع", "Rapid autocannon")
+                "beam" -> Localization.text(language, "شعاع مستمر", "Sustained beam")
+                else -> Localization.text(language, "ليزر قياسي", "Standard laser")
+            }
+            return Localization.text(language, "صوت السلاح: $label", "Weapon voice: $label")
+        }
+    }
+
+    /** (#765) Station interior ambience bed. */
+    fun stationInteriorAmbience(): String {
+        synchronized(stateLock) {
+            soundEngine?.playIonStormWind()
+            soundEngine?.playControlAnnouncement("dock")
+            soundEngine?.playUiVoice("tab")
+            return Localization.text(
+                language,
+                "داخل المحطة: أصوات لحام ورافعات وثرثرة بعيدة وموسيقى خلفية هادئة",
+                "Inside the station: welding, cranes, distant chatter and quiet background music"
+            )
+        }
+    }
+
+    /** (#766) Rock / crystal fracture crunch on asteroid blasts. */
+    fun rockFractureAudio(precious: Boolean = false): String {
+        synchronized(stateLock) {
+            soundEngine?.playRockFracture(precious)
+            return Localization.text(
+                language,
+                if (precious) "تكسّر بلورات ثمينة مع رنين حاد"
+                else "تفتّت صخري كثيف عند تفجير الكويكب",
+                if (precious) "Precious crystal shatter with a sharp ring"
+                else "Dense rock crumble as the asteroid breaks"
+            )
+        }
+    }
+
+    /** (#767) Deep explosion sub-boom through the hull. */
+    fun explosionSubBoom(): String {
+        synchronized(stateLock) {
+            soundEngine?.playExplosionSubBoom()
+            soundEngine?.playImpactShudder()
+            return Localization.text(
+                language,
+                "ذبذبة انفجار عميقة تنتقل عبر الهيكل إلى صدرك",
+                "Deep explosion vibration travelling through the hull into your chest"
+            )
+        }
+    }
+
+    /** (#768) Severity-tiered alert voices. */
+    fun severityAlert(level: Int): String {
+        synchronized(stateLock) {
+            soundEngine?.playAlertLevel(level)
+            val label = when {
+                level <= 0 -> Localization.text(language, "نقرة لطيفة لرسالة جديدة", "Soft click for a new message")
+                level == 1 -> Localization.text(language, "نغمة تحذيرية لصاروخ مقترب", "Warning tone for an incoming missile")
+                else -> Localization.text(language, "صفارة إنذار طارئة — الدروع انهارت", "Emergency siren — shields down")
+            }
+            return label
+        }
+    }
+
+    /** (#769) Intercept a distress radio signal and decode the Morse burst. */
+    fun interceptRadioSignal(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val beacon = sys.signalBeacons.firstOrNull()
+            val pattern = when (player.signalIntercepts.size % 3) {
+                0 -> ".-..---"
+                1 -> "...---..."
+                else -> "--.-.-."
+            }
+            val pan = if (player.pos.x >= 0) 0.55f else -0.55f
+            soundEngine?.playMorseDistress(pattern, pan)
+            player.morseBurstsHeard += 1
+            val strength = if (beacon != null) {
+                (100f - (beacon.pos.distanceTo(player.pos) / 4_000.0).toFloat()).coerceIn(8f, 100f)
+            } else 24f
+            player.radioSignalStrengthPct = strength
+            val intercept = RadioSignalIntercept(
+                id = "sig_${player.signalIntercepts.size}_${player.campaignDay}",
+                kind = if (beacon != null) RadioSignalKind.DISTRESS else RadioSignalKind.MORSE,
+                strengthPct = strength,
+                pattern = pattern,
+                sourceDescAr = if (beacon != null) "منارة استغاثة قريبة" else "بث مورس مجهول بعيد",
+                sourceDescEn = if (beacon != null) "Nearby distress beacon" else "Distant unknown Morse broadcast"
+            )
+            player.signalIntercepts.add(intercept)
+            while (player.signalIntercepts.size > 40) player.signalIntercepts.removeAt(0)
+            return Localization.text(
+                language,
+                "تم التقاط بث مورس ($pattern) بقوة ${strength.toInt()}% — ${intercept.sourceDescAr}",
+                "Morse burst intercepted ($pattern) at ${strength.toInt()}% strength — ${intercept.sourceDescEn}"
+            )
+        }
+    }
+
+    /** Decode the strongest intercepted signal. */
+    fun decodeRadioSignal(): String {
+        synchronized(stateLock) {
+            val target = player.signalIntercepts.lastOrNull { !it.decoded }
+                ?: return Localization.text(language, "لا إشارة جديدة لفك تشفيرها", "No new signal to decode")
+            target.decoded = true
+            target.decodedChars = target.pattern.length * 2
+            player.signalsDecoded += 1
+            soundEngine?.playUiVoice("confirm")
+            return Localization.text(
+                language,
+                "فُكّ تشفير الإشارة: ${target.decodedChars} رمزاً — إحداثيات في سجل الرحلات",
+                "Signal decoded: ${target.decodedChars} characters — coordinates added to the log"
+            )
+        }
+    }
+
+    /** (#770) UI voice for confirm / cancel / error / tab / buy. */
+    fun uiVoice(kind: String): String {
+        synchronized(stateLock) {
+            soundEngine?.playUiVoice(kind)
+            player.uiVoicesPlayed += 1
+            return Localization.text(language, "نغمة واجهة: $kind", "UI voice: $kind")
+        }
+    }
+
+    /** (#771) Fuel-scoop plasma whoosh. */
+    fun fuelScoopAudio(): String {
+        synchronized(stateLock) {
+            soundEngine?.playFuelScoopWhoosh()
+            player.fuelScoopWhooshes += 1
+            return Localization.text(
+                language,
+                "همهمة بلازما متوهجة ومهدئة أثناء حصد الوقود (${player.fuelScoopWhooshes})",
+                "Glowing, calming plasma flow while scooping (${player.fuelScoopWhooshes})"
+            )
+        }
+    }
+
+    /** (#773) Atmospheric entry sonic boom. */
+    fun atmosphericEntryAudio(): String {
+        synchronized(stateLock) {
+            soundEngine?.playSonicBoom()
+            player.sonicBooms += 1
+            return Localization.text(
+                language,
+                "فرقعة صوتية (Sonic Boom) واحتكاك هوائي عند اختراق الغلاف (${player.sonicBooms})",
+                "Sonic boom and air friction as you pierce the atmosphere (${player.sonicBooms})"
+            )
+        }
+    }
+
+    /** (#774) Heat-sink eject clank and hiss. */
+    fun heatSinkEjectAudio(): String {
+        synchronized(stateLock) {
+            soundEngine?.playHeatSinkEject()
+            player.heatSinkEjects += 1
+            return Localization.text(
+                language,
+                "طرد حطام حراري: رنّة معدنية ثم هسيس تبريد (${player.heatSinkEjects})",
+                "Heat sink ejected: metal clank then venting hiss (${player.heatSinkEjects})"
+            )
+        }
+    }
+
+    /** (#775) RCS puff on rotation. */
+    fun rcsPuffAudio(): String {
+        synchronized(stateLock) {
+            soundEngine?.playRcsPuff()
+            return Localization.text(language, "نفثة RCS قصيرة عند التدوير", "Short RCS puff on rotation")
+        }
+    }
+
+    /** (#776) Spatial panning report for the nearest threat. */
+    fun spatialAudioReport(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val nearest = sys.enemies.minByOrNull { it.pos.distanceTo(player.pos) }
+                ?: return Localization.text(language, "لا مصادر صوتية قريبة — الفضاء صامت", "No nearby sources — space is quiet")
+            val rel = (nearest.pos - player.pos)
+            val pan = (rel.x / rel.length().coerceAtLeast(1.0)).toFloat()
+            val side = when {
+                pan < -0.25f -> Localization.text(language, "على يسارك", "to your left")
+                pan > 0.25f -> Localization.text(language, "على يمينك", "to your right")
+                else -> Localization.text(language, "أمامك أو خلفك تماماً", "dead ahead or behind")
+            }
+            soundEngine?.mixer?.panFor(pan, 0f, 0f)
+            return Localization.text(
+                language,
+                "توزيع مجسّم: ${nearest.nameAr} يُسمَع $side (pan ${String.format("%.2f", pan)})",
+                "3D panning: ${nearest.nameEn} heard $side (pan ${String.format("%.2f", pan)})"
+            )
+        }
+    }
+
+    /** (#777) Creepy ruins whispers near ancient sites. */
+    fun ruinsAmbience(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val ruins = sys.planets.firstOrNull { it.type == PlanetType.RUINS }
+                ?: return Localization.text(language, "لا آثار قديمة في هذا النظام", "No ancient ruins in this system")
+            soundEngine?.playRuinsWhisper()
+            return Localization.text(
+                language,
+                "همسات غامضة بأصداء بعيدة من آثار ${ruins.nameAr}",
+                "Mysterious whispers with distant echoes from the ruins of ${ruins.nameEn}"
+            )
+        }
+    }
+
+    /** (#780) Ship purchase jingle. */
+    fun shipPurchaseAudio(): String {
+        synchronized(stateLock) {
+            soundEngine?.playShipPurchase()
+            return Localization.text(
+                language,
+                "رنين رصيد وتفعيل أنظمة ${player.hullType.nameAr} الجديدة",
+                "Credit chime and boot-up of the new ${player.hullType.nameEn} systems"
+            )
+        }
+    }
+
+    /** (#781) Level-up fanfare. */
+    fun levelUpAudio(): String {
+        synchronized(stateLock) {
+            soundEngine?.playLevelUpFanfare()
+            player.levelUpsCelebrated += 1
+            return Localization.text(
+                language,
+                "فانفير ترقية مهيب! (الترقية رقم ${player.levelUpsCelebrated})",
+                "Majestic level-up fanfare! (celebration #${player.levelUpsCelebrated})"
+            )
+        }
+    }
+
+    /** (#782) Silent-running power sequence. */
+    fun stealthPowerSequence(engage: Boolean): String {
+        synchronized(stateLock) {
+            soundEngine?.playPowerSequence(engage)
+            player.powerSequencesPlayed += 1
+            return Localization.text(
+                language,
+                if (engage) "إطفاء الأنظمة: انخفاض نغمة الطاقة (${player.powerSequencesPlayed})"
+                else "إعادة تشغيل الأنظمة: صعود نغمة الطاقة (${player.powerSequencesPlayed})",
+                if (engage) "Powering down: energy tone descending (${player.powerSequencesPlayed})"
+                else "Powering up: energy tone rising (${player.powerSequencesPlayed})"
+            )
+        }
+    }
+
+    /** (#783) Mining hum that changes on a precious vein. */
+    fun miningLaserAudio(precious: Boolean): String {
+        synchronized(stateLock) {
+            soundEngine?.playMiningHum(precious)
+            return Localization.text(
+                language,
+                if (precious) "أزيز التعدين يعلو: عرق معادن ثمين!"
+                else "أزيز تعدين عادي على صخر بليد",
+                if (precious) "Mining hum rises: precious ore vein!" else "Ordinary mining hum on plain rock"
+            )
+        }
+    }
+
+    /** (#784) Ion-storm ambience inside dense nebulae. */
+    fun nebulaStormAudio(): String {
+        synchronized(stateLock) {
+            soundEngine?.playIonStormWind()
+            player.ionStormsHeard += 1
+            return Localization.text(
+                language,
+                "رياح أيونية عاتية وسحب غازية تلف السفينة (${player.ionStormsHeard})",
+                "Violent ion winds and gas clouds churning around the ship (${player.ionStormsHeard})"
+            )
+        }
+    }
+
+    /** (#785) Shields-online confirmation. */
+    fun shieldsOnlineAudio(): String {
+        synchronized(stateLock) {
+            soundEngine?.playShieldsOnline()
+            return Localization.text(
+                language,
+                "الدرع متصل ومستقر — إعادة تشغيل كاملة",
+                "Shields online and stabilised — full restart"
+            )
+        }
+    }
+
+    /** (#786) Impact shudder felt through the hull. */
+    fun impactShudderAudio(): String {
+        synchronized(stateLock) {
+            soundEngine?.playImpactShudder(-0.3f)
+            return Localization.text(
+                language,
+                "اهتزاز الصوت عبر الهيكل عند اقتراب موجة انفجار",
+                "Sound shuddering through the hull as a blast wave nears"
+            )
+        }
+    }
+
+    /** (#787) Wingman drone callout. */
+    fun wingmanCallout(kind: String = "engaging"): String {
+        synchronized(stateLock) {
+            soundEngine?.playWingmanCallout()
+            val line = when (kind) {
+                "engaging" -> Localization.text(language, "المرافق الآلي: «أشتبك الآن، غطّني»", "Wingman: \"Engaging now, cover me\"")
+                "covering" -> Localization.text(language, "المرافق الآلي: «تغطية مفعّلة، ابقَ خلفي»", "Wingman: \"Covering you, stay on my wing\"")
+                else -> Localization.text(language, "المرافق الآلي: «أنا معك»", "Wingman: \"I'm with you\"")
+            }
+            return line
+        }
+    }
+
+    /** (#788) Spectrum-scan ping distinct per planet class. */
+    fun spectrumScanAudio(classId: Int): String {
+        synchronized(stateLock) {
+            soundEngine?.playSpectrumPing(classId)
+            val label = when (classId % 8) {
+                0 -> Localization.text(language, "صخري", "Rocky")
+                1 -> Localization.text(language, "غازي", "Gas giant")
+                2 -> Localization.text(language, "بركاني", "Volcanic")
+                3 -> Localization.text(language, "جليدي", "Icy")
+                4 -> Localization.text(language, "آثار", "Ruins")
+                5 -> Localization.text(language, "قمر", "Moon")
+                6 -> Localization.text(language, "محيطي", "Ocean")
+                else -> Localization.text(language, "صحراوي", "Desert")
+            }
+            return Localization.text(language, "نغمة مسح الطيف: كوكب $label", "Spectrum ping: $label world")
+        }
+    }
+
+    /** (#789) Thermal protection / cooling wings above 85% heat. */
+    fun thermalProtectionAudio(): String {
+        synchronized(stateLock) {
+            soundEngine?.playThermalWingDeploy()
+            return Localization.text(
+                language,
+                "الحماية الحرارية مفعّلة وأجنحة التبريد مفتوحة (الحرارة ${player.heat.toInt()}%)",
+                "Thermal protection engaged and cooling wings open (heat ${player.heat.toInt()}%)"
+            )
+        }
+    }
+
+    /** (#790) Docking, repair and missile-reload confirmations. */
+    fun dockingAudioConfirm(): String {
+        synchronized(stateLock) {
+            soundEngine?.playDockingClamp()
+            player.dockingClampsPlayed += 1
+            return Localization.text(
+                language,
+                "مشابك الإرساء أُغلقت وتُعيد تعبئة الصواريخ (${player.dockingClampsPlayed})",
+                "Docking clamps sealed and missiles reloading (${player.dockingClampsPlayed})"
+            )
+        }
+    }
+
+    /** (#792) Voice-stealing / ducking diagnostics. */
+    fun audioMixingReport(): String {
+        synchronized(stateLock) {
+            val mixer = soundEngine?.mixer
+            val played = mixer?.voicesPlayed?.get() ?: 0
+            val stolen = mixer?.voicesStolen?.get() ?: 0
+            player.audioSync.droppedVoices = stolen
+            return Localization.text(
+                language,
+                "المزج: $played صوتاً مشغّلاً · $stolen مسروقاً · حد الأصوات ${soundEngine?.maxVoices ?: 0} · خفض ${String.format("%.2f", mixer?.lastDuckFactor ?: 1f)}",
+                "Mixing: $played voices played · $stolen stolen · voice cap ${soundEngine?.maxVoices ?: 0} · duck ${String.format("%.2f", mixer?.lastDuckFactor ?: 1f)}"
+            )
+        }
+    }
+
+    /** (#793) Ambient-silence check under physical realism. */
+    fun vacuumSilenceReport(): String {
+        synchronized(stateLock) {
+            val muted = player.vacuumRealismEnabled
+            return Localization.text(
+                language,
+                if (muted) "الفضاء صامت: لا شرر ولا انفجارات خارجية — فقط أنظمة القمرة"
+                else "الصوت السينمائي مفعّل: الانفجارات مسموعة خارج القمرة",
+                if (muted) "Space is silent: no exterior sparks or explosions — only cockpit systems"
+                else "Cinematic audio on: exterior explosions audible"
+            )
+        }
+    }
+
+    /** (#794) Gas-giant lightning thunder. */
+    fun planetaryThunderAudio(): String {
+        synchronized(stateLock) {
+            soundEngine?.playThunder()
+            player.thundersHeard += 1
+            return Localization.text(
+                language,
+                "رعد برق كوكبي يهز الغلاف (${player.thundersHeard})",
+                "Planetary lightning thunder rolling through the clouds (${player.thundersHeard})"
+            )
+        }
+    }
+
+    /** (#795) Proximity alert whose pulse accelerates with closeness. */
+    fun proximityAlertAudio(urgencyPct: Float = 80f): String {
+        synchronized(stateLock) {
+            val u = urgencyPct.coerceIn(0f, 100f)
+            soundEngine?.playProximityBeep(u)
+            player.proximityBeeps += 1
+            player.lastProximityAlertPct = u
+            return Localization.text(
+                language,
+                "إنذار قرب: نبض ${(900 - u * 7).toInt()} مللي بين النغمات (إلحاح ${u.toInt()}%)",
+                "Proximity alert: ${(900 - u * 7).toInt()} ms between beeps (urgency ${u.toInt()}%)"
+            )
+        }
+    }
+
+    /** (#799) Airlock landing sequence. */
+    fun airlockLandingSequence(): String {
+        synchronized(stateLock) {
+            soundEngine?.playAirlockSeal()
+            player.airlockSeals += 1
+            return Localization.text(
+                language,
+                "ضغط هواء متساوٍ وانغلاق بوابات معدنية عند الهبوط على الرصيف",
+                "Pressure equalising and metal gates sealing as you settle onto the pad"
+            )
+        }
+    }
+
+    /** (#800) Latency / frame-sync diagnostics and correction. */
+    fun audioSyncReport(frameMs: Float = 16.67f): String {
+        synchronized(stateLock) {
+            val sync = player.audioSync
+            sync.frameMs = frameMs
+            sync.mixedBuffers += 1
+            sync.latencyMs = (soundEngine?.mixer?.voicesPlayed?.get() ?: 0) * 0.02f + frameMs * 0.35f
+            sync.sampleRate = 22050
+            return Localization.text(
+                language,
+                "تزامن الصوت: ${String.format("%.1f", sync.latencyMs)} مللي مقابل إطار ${String.format("%.1f", frameMs)} مللي — ${if (sync.inSync) "متزامن" else "تأخير"}",
+                "Audio sync: ${String.format("%.1f", sync.latencyMs)} ms vs ${String.format("%.1f", frameMs)} ms frame — ${if (sync.inSync) "in sync" else "lagging"}"
+            )
+        }
+    }
+
+    /** Section 16 per-frame director: adapts music, ambience and mixers to the world. */
+    private fun updateSection16Audio(dt: Float, sys: StarSystem) {
+        val d = player.musicDirector
+        // Combat detection drives the adaptive score (#752)
+        val nearbyThreat = sys.enemies.any { it.pos.distanceTo(player.pos) < 60_000.0 }
+        val targetIntensity = when {
+            nearbyThreat -> 90f
+            sys.starKind == StarKind.BLACK_HOLE -> 65f
+            sys.planets.any { it.type == PlanetType.RUINS } -> 45f
+            else -> 25f
+        }
+        d.intensityPct += (targetIntensity - d.intensityPct) * (dt * 0.8f).coerceIn(0f, 1f)
+        if (d.crossfadePct > 0f) {
+            d.crossfadePct = (d.crossfadePct - dt * 40f).coerceAtLeast(0f)
+            if (d.crossfadePct <= 0f) d.mood = d.targetMood
+        }
+        if (d.timeStretchPct > 0f) d.timeStretchPct = (d.timeStretchPct - dt * 44f).coerceAtLeast(0f)
+
+        // Radio playback clock (#779)
+        if (player.radioPlaying) {
+            val tracks = currentRadioTracks()
+            val track = tracks[player.currentRadioTrackIndex % tracks.size]
+            track.elapsedSec += dt
+            if (track.elapsedSec >= track.durationSec) {
+                track.elapsedSec = 0f
+                player.currentRadioTrackIndex = (player.currentRadioTrackIndex + 1) % tracks.size
+                player.radioTracksPlayed += 1
+            }
+            player.radioSignalStrengthPct = 85f + (kotlin.math.sin(totalTime * 0.7f) * 10f).toFloat()
+        }
+
+        // Proximity alerts (#795)
+        val nearestRock = sys.asteroids.minOfOrNull { (it.pos.distanceTo(player.pos) - it.radiusMeters).toDouble() }
+        if (nearestRock != null && nearestRock < 3_000.0) {
+            val urgency = (100f - nearestRock / 30.0).toFloat().coerceIn(0f, 100f)
+            player.lastProximityAlertPct = urgency
+            if (urgency > 55f && player.frameTimeMsEma < 40f) {
+                soundEngine?.playProximityBeep(urgency)
+                player.proximityBeeps += 1
+            }
+        }
+
+        // Frame-clock audio sync (#800)
+        player.audioSync.frameMs = player.frameTimeMsEma
+        player.audioSync.droppedVoices = soundEngine?.mixer?.voicesStolen?.get() ?: 0
+        player.audioSync.latencyMs = player.frameTimeMsEma * 0.35f
+        val mixer = soundEngine?.mixer
+        if (mixer != null) {
+            mixer.setBusVolume(AudioBus.MASTER, player.masterVolumePct)
+            mixer.setBusVolume(AudioBus.MUSIC, player.musicVolumePct)
+            mixer.setBusVolume(AudioBus.SFX, player.sfxVolumePct)
+            mixer.setBusVolume(AudioBus.SHIP_AI, player.shipAiVolumePct)
+            mixer.setBusVolume(AudioBus.AMBIENCE, player.ambienceVolumePct)
+            mixer.setBusVolume(AudioBus.RADIO, player.radioVolumePct)
+            mixer.setBusVolume(AudioBus.UI, player.uiVolumePct)
+            mixer.vacuumMuffled = player.vacuumMuffledActive
+            mixer.nightMode = player.nightModeAudio
+            mixer.dynamicRangePct = player.dynamicRangePct
+            mixer.outputMode = player.audioOutputMode
+            mixer.vacuumRealism = player.vacuumRealismEnabled
+        }
+        soundEngine?.maxVoices = when {
+            d.intensityPct > 70f -> 12
+            player.frameTimeMsEma > 34f -> 6
+            else -> 10
+        }
+        // Doppler fly-by for fast passing hostiles (#760)
+        if (nearbyThreat && player.dopplerFlyBys < 400) {
+            val fast = sys.enemies.firstOrNull { it.vel.length() > 250f && it.pos.distanceTo(player.pos) < 12_000.0 }
+            if (fast != null) {
+                player.dopplerFlyBys += 1
+                soundEngine?.playDopplerPass(240f, (fast.pos.x - player.pos.x).toFloat().coerceIn(-1f, 1f))
+            }
+        }
+    }
+
+
     fun createHudSnapshot(): HudSnapshot = synchronized(stateLock) {
         val nearTraffic = nearestTrafficVessel()
         val hostilesIncoming = currentSystem().trafficIncidents.any { !it.resolved && it.kindEn.contains("skirmish") }
@@ -13836,6 +14865,48 @@ class GameEngine(
                 pilotVisible = player.cockpitPresentation.pilotVisible,
                 starNameOnGlass = player.cockpitPresentation.diegeticStarName.ifBlank { null },
                 shockwaveAlert = player.visualEffects.any { it.kind == VisualEffectKind.SHOCKWAVE_RING && it.alive }
+            ),
+            audioHud = AudioHudSnapshot(
+                masterVolume = player.masterVolumePct,
+                musicVolume = player.musicVolumePct,
+                sfxVolume = player.sfxVolumePct,
+                shipAiVolume = player.shipAiVolumePct,
+                ambienceVolume = player.ambienceVolumePct,
+                radioVolume = player.radioVolumePct,
+                muted = soundEngine?.muted ?: player.audioMuted,
+                outputMode = player.audioOutputMode,
+                musicMood = player.musicDirector.targetMood,
+                musicMoodLabel = Localization.text(
+                    language,
+                    player.musicDirector.targetMood.nameAr,
+                    player.musicDirector.targetMood.nameEn
+                ),
+                musicIntensityPct = player.musicDirector.intensityPct,
+                crossfadePct = player.musicDirector.crossfadePct,
+                bpm = player.musicDirector.bpm,
+                radioStationName = if (player.radioPlayerOpen) Localization.text(language, currentRadioStation().nameAr, currentRadioStation().nameEn) else null,
+                radioTrackTitle = if (player.radioPlaying) {
+                    val tracks = currentRadioTracks()
+                    val tr = tracks[player.currentRadioTrackIndex % tracks.size]
+                    Localization.text(language, tr.titleAr, tr.titleEn)
+                } else null,
+                radioProgressPct = if (player.radioPlaying) {
+                    val tracks = currentRadioTracks()
+                    tracks[player.currentRadioTrackIndex % tracks.size].progressPct
+                } else 0f,
+                radioPlaying = player.radioPlaying,
+                signalStrengthPct = player.radioSignalStrengthPct,
+                signalKind = if (player.morseBurstsHeard > 0) RadioSignalKind.MORSE else RadioSignalKind.SILENT,
+                vacuumMuffled = player.vacuumMuffledActive,
+                vacuumRealism = player.vacuumRealismEnabled,
+                nightMode = player.nightModeAudio,
+                voicesActive = soundEngine?.mixer?.voicesPlayed?.get() ?: 0,
+                voicesStolen = soundEngine?.mixer?.voicesStolen?.get() ?: 0,
+                latencyMs = player.audioSync.latencyMs,
+                audioInSync = player.audioSync.inSync,
+                engineVoice = Localization.text(language, hullAudioProfile().nameAr, hullAudioProfile().nameEn),
+                hullCreaksEnabled = player.hullCreaksEnabled,
+                proximityAlert = player.lastProximityAlertPct > 55f
             )
         )
     }

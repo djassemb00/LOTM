@@ -33,6 +33,7 @@ interface HudCallbacks {
     fun onTrafficClicked()
     fun onStoryClicked()
     fun onGraphicsClicked()
+    fun onAudioClicked()
     fun onMenuClicked()
 }
 
@@ -150,6 +151,7 @@ class GameHudView(
     private val btnTraffic = RectF()
     private val btnStory = RectF()
     private val btnGraphics = RectF()
+    private val btnAudio = RectF()
     private val btnMenu = RectF()
 
     // Context action button
@@ -267,6 +269,8 @@ class GameHudView(
         btnStory.set(btnTraffic.left, btnTraffic.top - 5f * d - 23f * d, btnTraffic.right, btnTraffic.top - 5f * d)
         // Section 15: Graphics & Visual FX dialog button.
         btnGraphics.set(btnStory.left, btnStory.top - 5f * d - 23f * d, btnStory.right, btnStory.top - 5f * d)
+        // Section 16: Audio & Music studio button.
+        btnAudio.set(btnGraphics.left, btnGraphics.top - 5f * d - 23f * d, btnGraphics.right, btnGraphics.top - 5f * d)
         btnMap.set(btnQuests.left - 6f * d - topBtnW, topY, btnQuests.left - 6f * d, topY + topBtnH)
         btnNav.set(btnMap.left - 6f * d - topBtnW, topY, btnMap.left - 6f * d, topY + topBtnH)
         btnCam.set(btnNav.left - 6f * d - topBtnW, topY, btnNav.left - 6f * d, topY + topBtnH)
@@ -865,6 +869,7 @@ class GameHudView(
         drawMiniBtn(btnTraffic, Localization.btnTrafficDialog(snap.language), snap.trafficHud.nearVesselHostile)
         drawMiniBtn(btnStory, Localization.btnStoryDialog(snap.language), snap.storyHud.crisisActive)
         drawMiniBtn(btnGraphics, Localization.btnGraphicsDialog(snap.language), snap.graphicsHud.hyperspaceActive)
+        drawMiniBtn(btnAudio, Localization.btnAudioDialog(snap.language), snap.audioHud.proximityAlert)
         drawMiniBtn(btnMenu, Localization.btnPause(snap.language))
         textPaint.textAlign = Paint.Align.LEFT
     }
@@ -1099,6 +1104,7 @@ class GameHudView(
             btnTraffic.contains(x, y) -> { callbacks.onTrafficClicked(); return }
             btnStory.contains(x, y) -> { callbacks.onStoryClicked(); return }
             btnGraphics.contains(x, y) -> { callbacks.onGraphicsClicked(); return }
+            btnAudio.contains(x, y) -> { callbacks.onAudioClicked(); return }
             btnMenu.contains(x, y) -> { callbacks.onMenuClicked(); return }
             btnPwr.contains(x, y) -> { engine.cyclePowerFocus(); return }
             btnAuto.contains(x, y) -> { engine.toggleAutopilot(); return }
