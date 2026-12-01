@@ -1,14 +1,24 @@
 package com.lotm.spaceodyssey
 
 import android.content.Context
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.opengl.GLSurfaceView
+import android.os.BatteryManager
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.content.ComponentCallbacks2
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -32,7 +42,41 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
 
     private var sensorManager: SensorManager? = null
     private var gyroSensor: Sensor? = null
+    private var accelSensor: Sensor? = null
     private var lastGyroNs: Long = 0L
+    private var lastAccelUp: Float = 1f
+
+    /** (#175) Latest real battery reading, refreshed by a sticky broadcast. */
+    private var batteryPct: Int = 100
+    private var batteryCharging: Boolean = false
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent == null) return
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            if (level >= 0 && scale > 0) batteryPct = (level * 100 / scale)
+            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            batteryCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
+            engine.updateDeviceState(batteryPct, batteryCharging)
+        }
+    }
+
+    /** (#177) Thermal status from the platform, fed into the same governor the HUD reads. */
+    private fun currentThermalC(): Float {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return 0f
+        return when (powerManager?.currentThermalStatus) {
+            PowerManager.THERMAL_STATUS_SEVERE, PowerManager.THERMAL_STATUS_CRITICAL,
+            PowerManager.THERMAL_STATUS_EMERGENCY, PowerManager.THERMAL_STATUS_SHUTDOWN -> 58f
+            PowerManager.THERMAL_STATUS_MODERATE -> 47f
+            PowerManager.THERMAL_STATUS_LIGHT -> 42f
+            else -> 36f
+        }
+    }
+
+    private var powerManager: PowerManager? = null
+    private var vibrator: Vibrator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,6 +107,31 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
 
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         gyroSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        accelSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+
+        // (#170) Real haptics: the engine hands us an amplitude and a duration, we hand
+        // it to the platform vibrator. VIBRATE is declared in the manifest.
+        vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+        engine.player.haptics.supportsVibration = vibrator?.hasVibrator() == true
+        engine.hapticSink = { amplitude, durationMs ->
+            val v = vibrator
+            if (v != null && v.hasVibrator()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    v.vibrate(VibrationEffect.createOneShot(durationMs.coerceIn(8, 400), amplitude.coerceIn(1, 255)))
+                }
+            }
+        }
+
+        // (#175) A sticky broadcast gives the current level immediately, then updates.
+        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        // (#185) Tell the engine up front whether this device can even do gyro flight.
+        engine.updateGyroHealth(gyroSensor != null, 0f, engine.gyroEnabled)
 
         glSurfaceView = GLSurfaceView(this).apply {
             setEGLContextClientVersion(3)
@@ -105,31 +174,73 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         super.onPause()
     }
 
+    /** (#178, #179) The platform's memory-pressure callbacks, honoured for the first time. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            engine.updateDeviceState(batteryPct, batteryCharging, currentThermalC(), lowMemory = true)
+        }
+    }
+
+    @Deprecated("Required for API < 24 targets, and still called on some OEM firmwares")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        engine.updateDeviceState(batteryPct, batteryCharging, currentThermalC(), lowMemory = true)
+    }
+
+    override fun onDestroy() {
+        // (#86) Without this the receiver holds the Activity alive across rotations.
+        runCatching { unregisterReceiver(batteryReceiver) }
+        super.onDestroy()
+    }
+
     private fun updateGyroListener(enable: Boolean) {
         val sm = sensorManager ?: return
         sm.unregisterListener(this)
         lastGyroNs = 0L
+        // (#183) Only register when the setting is on AND the hardware exists.
         if (enable && gyroSensor != null) {
             sm.registerListener(this, gyroSensor, SensorManager.SENSOR_DELAY_GAME)
+            accelSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         }
+        engine.updateGyroHealth(gyroSensor != null, 0f, enable)
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
         if (event == null || !engine.gyroEnabled || engine.paused) return
-        if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
-            if (lastGyroNs != 0L) {
-                val dt = ((event.timestamp - lastGyroNs) * 1e-9f).coerceIn(0f, 0.05f)
-                val yawRate = event.values[0] * 0.75f
-                val pitchRate = -event.values[1] * 0.75f
-                if (kotlin.math.abs(yawRate) > 0.03f || kotlin.math.abs(pitchRate) > 0.03f) {
-                    engine.addLookDelta(yawRate * dt, pitchRate * dt)
+        when (event.sensor.type) {
+            Sensor.TYPE_GYROSCOPE -> {
+                if (lastGyroNs != 0L) {
+                    val dt = ((event.timestamp - lastGyroNs) * 1e-9f).coerceIn(0f, 0.05f)
+                    val yawRate = event.values[0] * 0.75f
+                    val pitchRate = -event.values[1] * 0.75f
+                    if (kotlin.math.abs(yawRate) > 0.03f || kotlin.math.abs(pitchRate) > 0.03f) {
+                        // (#184) Fused with the accelerometer's gravity estimate below.
+                        engine.fuseAttitudeInput(yawRate, pitchRate, lastAccelUp, dt)
+                    }
+                    // (#186) Feed the observed drift back so the engine can recalibrate.
+                    engine.updateGyroHealth(true, kotlin.math.abs(event.values[2]) * 57.2958f, true)
                 }
+                lastGyroNs = event.timestamp
             }
-            lastGyroNs = event.timestamp
+            Sensor.TYPE_ACCELEROMETER -> {
+                // Normalised vertical component of gravity, used as the drift reference.
+                val mag = kotlin.math.sqrt(
+                    event.values[0] * event.values[0] +
+                        event.values[1] * event.values[1] +
+                        event.values[2] * event.values[2]
+                ).coerceAtLeast(0.001f)
+                lastAccelUp = (event.values[2] / mag).coerceIn(-1f, 1f)
+            }
         }
     }
 
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+        // (#185) A lost accuracy flag means the gyro needs calibration before it is trusted.
+        if (sensor?.type == Sensor.TYPE_GYROSCOPE && accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE) {
+            engine.updateGyroHealth(true, 99f, engine.gyroEnabled)
+        }
+    }
 
     private fun saveProgress() {
         synchronized(engine.stateLock) {

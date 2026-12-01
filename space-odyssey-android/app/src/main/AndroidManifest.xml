@@ -9,6 +9,12 @@
         android:name="android.hardware.sensor.gyroscope"
         android:required="false" />
 
+    <!-- (#175, #177) Real battery level drives the low-battery pause and the saver
+         frame governor; both previously ran on invented numbers. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- (#170) Haptics were described in the UI but this permission was never declared. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <application
         android:name=".SpaceOdysseyApp"
         android:allowBackup="true"

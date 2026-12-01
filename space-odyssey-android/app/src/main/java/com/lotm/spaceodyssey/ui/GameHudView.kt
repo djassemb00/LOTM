@@ -1508,6 +1508,27 @@ class GameHudView(
             )
             y += 14f * d
         }
+        // (#104, #111, #136, #137) Physics and device state, shown when the overlay is on
+        // or when something is genuinely wrong (high g, radiation, FSD cooldown).
+        val showPhysics = perf.telemetryOverlay || perf.gForceBand >= 2 ||
+            perf.radiationDosePct > 40f || perf.fsdCooldownRemaining > 0f
+        if (showPhysics) {
+            val bandColor = when (perf.gForceBand) {
+                3 -> Color.argb(240, 248, 113, 113)
+                2 -> Color.argb(235, 251, 191, 36)
+                else -> Color.argb(215, 148, 163, 184)
+            }
+            subTextPaint.color = bandColor
+            canvas.drawText(
+                Localization.text(
+                    snap.language,
+                    "⚖ ${String.format("%.1f", perf.gForce)}g · ☢ ${perf.radiationDosePct.toInt()}% · 🧭 FSD ${String.format("%.0f", perf.fsdCooldownRemaining)}s · 🔋 ${perf.batteryPct}%${if (perf.batteryCharging) "⚡" else ""}",
+                    "⚖ ${String.format("%.1f", perf.gForce)}g · ☢ ${perf.radiationDosePct.toInt()}% · 🧭 FSD ${String.format("%.0f", perf.fsdCooldownRemaining)}s · 🔋 ${perf.batteryPct}%${if (perf.batteryCharging) "⚡" else ""}"
+                ),
+                left, y, subTextPaint
+            )
+            y += 14f * d
+        }
         if (perf.telemetryOverlay) {
             subTextPaint.color = Color.argb(225, 226, 232, 240)
             canvas.drawText(

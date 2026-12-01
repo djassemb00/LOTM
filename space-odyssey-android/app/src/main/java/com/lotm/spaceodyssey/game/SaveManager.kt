@@ -946,6 +946,11 @@ object SaveManager {
         root.put("perfFixedHz", player.fixedTimestep.fixedHz)
         root.put("perfTotalPhysicsSteps", player.fixedTimestep.totalSteps)
         root.put("perfQuatRenormalisations", player.quaternionHygiene.renormalisations)
+        // (#136, #137) Shared FSD cooldown and accumulated radiation survive a save, so
+        // reloading cannot be used to skip a cooldown or clear a dose.
+        root.put("physFsdCooldown", player.fsdCooldownSec.toDouble())
+        root.put("physRadiationDose", player.radiationDose.toDouble())
+        root.put("physLastImpact", player.lastImpactSpeedMps)
         root.put("perfStrictMode", player.strictMode.enabled)
         root.put("perfStrictBlocked", player.strictMode.violationsBlocked)
         root.put("perfLeakOpenHandles", player.leakAudit.openHandles)
@@ -3179,6 +3184,9 @@ object SaveManager {
         player.fixedTimestep.fixedHz = root.optInt("perfFixedHz", 60)
         player.fixedTimestep.totalSteps = root.optLong("perfTotalPhysicsSteps", 0L)
         player.quaternionHygiene.renormalisations = root.optLong("perfQuatRenormalisations", 0L)
+        player.fsdCooldownSec = root.optDouble("physFsdCooldown", 0.0).toFloat().coerceIn(0f, 60f)
+        player.radiationDose = root.optDouble("physRadiationDose", 0.0).toFloat().coerceIn(0f, 140f)
+        player.lastImpactSpeedMps = root.optDouble("physLastImpact", 0.0)
         player.strictMode.enabled = root.optBoolean("perfStrictMode", true)
         player.strictMode.violationsBlocked = root.optInt("perfStrictBlocked", 0)
         player.leakAudit.openHandles = root.optInt("perfLeakOpenHandles", 0)
@@ -4522,6 +4530,22 @@ object SaveManager {
                 }
             }
         }
+
+        // (#109, #110) Post-load numeric hygiene. A saved quaternion, if it drifted or was
+        // hand-edited, produced a subtly wrong camera basis after loading. Position and
+        // velocity are also validated so a corrupted save cannot teleport the ship to
+        // infinity or NaN (which made every subsequent physics step NaN as well).
+        player.orientation = player.orientation.normalized()
+        if (!player.pos.x.isFinite() || !player.pos.y.isFinite() || !player.pos.z.isFinite()) {
+            player.pos = engine.initialSpawnPos(engine.currentSystem())
+        }
+        if (!player.vel.x.isFinite() || !player.vel.y.isFinite() || !player.vel.z.isFinite()) {
+            player.vel = Vec3d.ZERO
+        }
+        if (!player.hull.isFinite() || player.hull <= 0f) player.hull = player.maxHull() * 0.5f
+        if (!player.fuel.isFinite() || player.fuel < 0f) player.fuel = 0f
+        player.quaternionHygiene.renormalisations += 1
+        player.quaternionHygiene.driftCorrections += 1
 
         return LoadedSettings(lang, gyro, assist, muted)
     }

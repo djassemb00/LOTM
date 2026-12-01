@@ -10,6 +10,7 @@ import com.lotm.spaceodyssey.engine.FramePolicy
 import com.lotm.spaceodyssey.engine.Mat4
 import com.lotm.spaceodyssey.engine.OrbitalMechanics
 import com.lotm.spaceodyssey.engine.ParticleSystem
+import com.lotm.spaceodyssey.engine.PhysicsModel
 import com.lotm.spaceodyssey.engine.Quat
 import com.lotm.spaceodyssey.engine.ScreenProjection
 import com.lotm.spaceodyssey.engine.Vec3
@@ -25,6 +26,13 @@ class GameEngine(
     val soundEngine: SoundEngine? = null
 ) {
     val stateLock = Any()
+
+    /**
+     * (#170) Platform hook for vibration. The Activity installs `(amplitude, durationMs) ->
+     * vibrator.vibrate(...)`; the engine stays free of Android imports, which is what lets
+     * the whole simulation run as a plain JVM unit test.
+     */
+    var hapticSink: ((Int, Long) -> Unit)? = null
 
     val storySystems: List<StarSystem> = GalaxyGenerator.generateGalaxy()
     private var activeSystem: StarSystem = storySystems[0]
@@ -579,6 +587,8 @@ class GameEngine(
                 if (statusBannerTimer <= 0f) statusBanner = null
             }
             if (player.fuelPurgeCooldown > 0f) player.fuelPurgeCooldown = (player.fuelPurgeCooldown - dt).coerceAtLeast(0f)
+            // (#136) One cooldown for every kind of transit.
+            if (player.fsdCooldownSec > 0f) player.fsdCooldownSec = (player.fsdCooldownSec - dt).coerceAtLeast(0f)
             if (player.probeCooldown > 0f) player.probeCooldown = (player.probeCooldown - dt).coerceAtLeast(0f)
             if (player.heatSinkCooldown > 0f) player.heatSinkCooldown = (player.heatSinkCooldown - dt).coerceAtLeast(0f)
             if (player.chaffActiveTimer > 0f) player.chaffActiveTimer = (player.chaffActiveTimer - dt).coerceAtLeast(0f)
@@ -611,9 +621,15 @@ class GameEngine(
                 sail.pos = Vec3d(cos(sail.orbitAngle) * sail.orbitRadiusMeters, 0.0, sin(sail.orbitAngle) * sail.orbitRadiusMeters)
             }
 
+            // (#128, #129, #130, #133) Time warp now advances the celestial clock too.
+            // Before this, warp multiplied only the player's own timers: planets, moons,
+            // comets and Lagrange points kept moving at 1x, so "waiting out" an orbital
+            // window was impossible. `orbitalDt` is the time the sky actually advances.
+            val orbitalDt = dt * player.timeWarpFactor.toFloat()
+
             // Companion star + Keplerian elliptical planets, moons, Lagrange points & comets
             sys.companionStar?.let { comp ->
-                comp.orbitAngle += comp.orbitSpeed * dt
+                comp.orbitAngle += comp.orbitSpeed * orbitalDt
                 comp.pos = Vec3d(cos(comp.orbitAngle) * comp.orbitRadiusMeters, 0.0, sin(comp.orbitAngle) * comp.orbitRadiusMeters)
             }
             for (p in sys.planets) {
@@ -621,11 +637,11 @@ class GameEngine(
                     val rRatio = (1.0 - p.eccentricity * p.eccentricity) / (1.0 + p.eccentricity * cos(p.orbitAngle)).coerceAtLeast(0.1)
                     (1.0 / (rRatio * rRatio)).coerceIn(0.4, 3.0)
                 } else 1.0
-                p.orbitAngle += p.orbitSpeed * eFactor * dt
-                p.axialSpin += p.effectiveSpinSpeed() * dt
+                p.orbitAngle += p.orbitSpeed * eFactor * orbitalDt
+                p.axialSpin += p.effectiveSpinSpeed() * orbitalDt
                 p.pos = OrbitalMechanics.computeKeplerPosition(p.orbitRadiusMeters, p.eccentricity, p.orbitalInclination, p.orbitAngle)
                 for (m in p.moons) {
-                    m.orbitAngle += m.orbitSpeed * dt
+                    m.orbitAngle += m.orbitSpeed * orbitalDt
                     m.pos = p.pos + OrbitalMechanics.computeKeplerPosition(m.orbitRadiusFromParentMeters, m.eccentricity, m.orbitalInclination, m.orbitAngle)
                 }
             }
@@ -638,7 +654,7 @@ class GameEngine(
             }
             for (c in sys.comets) {
                 val oldCometPos = c.pos
-                c.orbitAngle += c.orbitSpeed * dt
+                c.orbitAngle += c.orbitSpeed * orbitalDt
                 c.pos = GalaxyGenerator.computeCometPosition(c)
                 if (!player.supercruiseActive && player.pos.distanceTo(oldCometPos) <= c.scanRangeMeters()) {
                     player.pos = player.pos + (c.pos - oldCometPos)
@@ -1238,10 +1254,36 @@ class GameEngine(
             player.fuel = (player.fuel + dt * 1.4f * proxFactor).coerceAtMost(player.maxFuelCapacity())
         }
 
-        // Radiative Cooling (#85) + Eclipse Cooling (#230) + Silent Running Heat Trap (#255) + Overclock (#294)
+        // (#137, #139, #140) Ionising radiation from pulsars, magnetars, nova remnants.
+        // These hazards used to be purely cosmetic; now they actually dose the hull.
+        val dose = PhysicsModel.radiationDosePerSec(distFromSun, sys.sunRadiusMeters, sys.starKind)
+        if (dose > 0.0) {
+            val shielding = 1.0f - (
+                (player.armorComposite.heatResist - 1f).coerceIn(0f, 0.5f) +
+                    (if (player.eclipseShielded) 0.35f else 0f) +
+                    (if (player.silentRunning) 0.1f else 0f)
+                ).coerceIn(0f, 0.85f)
+            player.radiationDose += (dose * shielding * dt).toFloat()
+            // Sustained exposure degrades shields first, then the hull, never instantly.
+            if (player.radiationDose > 60f && player.shieldsPowered) {
+                player.shield = (player.shield - dt * 3.4f).coerceAtLeast(0f)
+            }
+            if (player.radiationDose > 140f) {
+                player.hull = (player.hull - dt * 1.6f).coerceAtLeast(1f)
+                player.radiationDose = 140f
+            }
+        } else if (player.radiationDose > 0f) {
+            // Out of the beam, the dose decays slowly.
+            player.radiationDose = (player.radiationDose - dt * 2.2f).coerceAtLeast(0f)
+        }
+
+        // (#141) Cooling depends on how much stellar flux the hull is actually receiving:
+        // radiators dump heat efficiently in the dark and barely at all next to the star.
+        val flux = PhysicsModel.stellarFluxFactor(distFromSun, sys.sunRadiusMeters).toFloat()
+        val fluxEfficiency = (1.0f / (0.35f + flux)).coerceIn(0.18f, 1.0f)
         val coldBonus = if (player.coldBatteryPenalty) 4.0f else 0f
         val eclipseCool = if (player.eclipseShielded) 12.0f else 0f
-        val baseCool = (if (player.powerFocus == PowerFocus.WEP) 16f else 11.5f) + coldBonus + eclipseCool
+        val baseCool = ((if (player.powerFocus == PowerFocus.WEP) 16f else 11.5f) + coldBonus + eclipseCool) * fluxEfficiency
         val coolRate = if (player.silentRunning) 0f else baseCool
         if (player.silentRunning) {
             player.heat = (player.heat + dt * 5.8f).coerceAtMost(155f)
@@ -1270,6 +1312,12 @@ class GameEngine(
         val gravAcc = computeNewtonianGravityAccel(player.pos, sys)
         player.currentGravityAccel = gravAcc
         player.gForceStrain = (gravAcc.length() / 9.81).toFloat()
+        // (#111) The g-load finally has a band and a consequence: sustained blackout
+        // ranges blur the HUD and slow the control response, then damage the pilot.
+        player.gForceBand = PhysicsModel.gForceBand(gravAcc.length())
+        if (player.gForceBand >= 3) {
+            player.hull = (player.hull - dt * 2.0f).coerceAtLeast(1f)
+        }
 
         // Dominant gravity body for Orbit Prediction & Oberth boost
         val nearestPlanet = sys.planets.minByOrNull { it.pos.distanceSqTo(player.pos) }
@@ -1376,29 +1424,49 @@ class GameEngine(
 
         player.pos = player.pos + player.vel * dt.toDouble()
 
-        // Elastic Asteroid Collisions & Rebound (#65) + Solar Panel damage (#87)
+        // (#104, #106, #120) Continuous asteroid collision with a momentum-conserving
+        // bounce. The previous version compared post-integration distances only, so a
+        // fast ship could pass straight through a rock between two frames, and it
+        // returned the same rebound regardless of the asteroid's mass.
         if (!player.supercruiseActive) {
+            val frameStart = player.pos - player.vel * dt.toDouble()
             for (ast in sys.asteroids) {
                 if (!ast.alive) continue
                 val shipColR = ast.radiusMeters + 22.0
+                val astEnd = ast.pos
+                val hit = PhysicsModel.sweptSphere(
+                    aStart = frameStart,
+                    aEnd = player.pos,
+                    bStart = astEnd,
+                    bEnd = astEnd,
+                    combinedRadius = shipColR
+                )
+                if (!hit.hit) continue
                 val deltaA = player.pos - ast.pos
-                val distSqA = deltaA.lengthSq()
-                if (distSqA < shipColR * shipColR && distSqA > 1.0) {
-                    val distA = sqrt(distSqA)
-                    val normal = deltaA / distA
-                    player.pos = ast.pos + normal * (shipColR + 4.0)
-                    val relSpd = player.vel.length()
-                    val impact = relSpd.coerceAtLeast(180.0)
-                    player.vel = normal * (impact * 0.65)
-                    ast.vel = ast.vel - normal * (impact * 0.25)
-                    ast.hitFlash = 0.9f
-                    val colDmg = (impact / 70.0).toFloat().coerceIn(5f, 38f)
-                    if (player.shield <= 0f && colDmg > 14f) {
-                        player.solarPanelsBroken = true
-                    }
-                    damagePlayer(colDmg, sys)
-                    particles.emitSparks(Vec3.ZERO, 0.9f, 0.7f, 0.4f, 8)
+                val distA = deltaA.length().coerceAtLeast(0.5)
+                val normal = deltaA / distA
+                player.pos = ast.pos + normal * (shipColR + 4.0)
+                val relSpd = (player.vel - ast.vel).length()
+                // Mass-aware bounce: a 2400 t rock barely notices a 90 t fighter.
+                val (newShipVel, newAstVel) = PhysicsModel.ramImpulse(
+                    shipVel = player.vel,
+                    shipMassTons = player.totalMassTons(),
+                    otherVel = ast.vel,
+                    otherMassTons = asteroidMassTons(ast),
+                    normal = normal,
+                    restitution = 0.30
+                )
+                player.vel = if (newShipVel.length() < 10.0) normal * 90.0 else newShipVel
+                ast.vel = newAstVel
+                ast.hitFlash = 0.9f
+                val impact = relSpd.coerceAtLeast(180.0)
+                val colDmg = (impact / 70.0).toFloat().coerceIn(5f, 38f)
+                if (player.shield <= 0f && colDmg > 14f) {
+                    player.solarPanelsBroken = true
                 }
+                damagePlayer(colDmg, sys)
+                player.lastImpactSpeedMps = relSpd
+                particles.emitSparks(Vec3.ZERO, 0.9f, 0.7f, 0.4f, 8)
             }
         }
 
@@ -2279,6 +2347,10 @@ class GameEngine(
                 }
             }
 
+            // (#106, #198) Swept hit testing needs where the round started this frame.
+            // At 6 800 m/s a missile advances 109 m per 16 ms frame, which is far past
+            // the 18 m hit radius: every fast projectile tunnelled straight through.
+            val projPrevPos = proj.pos
             proj.pos = proj.pos + proj.vel * dt.toDouble()
 
             if (proj.isPlayer) {
@@ -2286,7 +2358,14 @@ class GameEngine(
                 for (enemy in sys.enemies) {
                     if (!enemy.alive) continue
                     val hitRadius = 18.0 * enemy.scaleMeters
-                    if (proj.pos.distanceSqTo(enemy.pos) <= hitRadius * hitRadius) {
+                    val swept = PhysicsModel.sweptSphere(
+                        aStart = projPrevPos,
+                        aEnd = proj.pos,
+                        bStart = enemy.pos - enemy.vel * dt.toDouble(),
+                        bEnd = enemy.pos,
+                        combinedRadius = hitRadius
+                    )
+                    if (swept.hit) {
                         damageEnemy(
                             enemy = enemy,
                             dmg = proj.damage,
@@ -2316,7 +2395,10 @@ class GameEngine(
                     for (creat in sys.spaceCreatures) {
                         if (!creat.alive) continue
                         val crR = 26.0 * creat.scaleMeters
-                        if (proj.pos.distanceSqTo(creat.pos) <= crR * crR) {
+                        val sweptCreature = PhysicsModel.sweptSphere(
+                            projPrevPos, proj.pos, creat.pos, creat.pos, crR
+                        )
+                        if (sweptCreature.hit) {
                             creat.hp -= proj.damage
                             if (creat.isLeviathan) creat.provoked = true
                             particles.emitSparks((proj.pos - player.pos).toVec3(), 0.25f, 0.95f, 0.85f, 8)
@@ -2334,7 +2416,10 @@ class GameEngine(
                     for (ms in sys.motherships) {
                         if (!ms.alive) continue
                         val msR = 1400.0
-                        if (proj.pos.distanceSqTo(ms.pos) <= msR * msR) {
+                        val sweptMothership = PhysicsModel.sweptSphere(
+                            projPrevPos, proj.pos, ms.pos, ms.pos, msR
+                        )
+                        if (sweptMothership.hit) {
                             if (ms.shield > 0f) ms.shield = (ms.shield - proj.damage).coerceAtLeast(0f)
                             else ms.hp = (ms.hp - proj.damage).coerceAtLeast(0f)
                             particles.emitSparks((proj.pos - player.pos).toVec3(), 0.2f, 0.9f, 1.0f, 10)
@@ -2353,7 +2438,10 @@ class GameEngine(
                     for (ast in sys.asteroids) {
                         if (!ast.alive) continue
                         val r = ast.radiusMeters + 65.0
-                        if (proj.pos.distanceSqTo(ast.pos) <= r * r) {
+                        val sweptAsteroid = PhysicsModel.sweptSphere(
+                            projPrevPos, proj.pos, ast.pos, ast.pos, r
+                        )
+                        if (sweptAsteroid.hit) {
                             ast.hp -= proj.damage * 0.7f
                             ast.hitFlash = 0.7f
                             particles.emitSparks((proj.pos - player.pos).toVec3(), 0.8f, 0.8f, 0.9f, 4)
@@ -2370,7 +2458,14 @@ class GameEngine(
                 for (enemy in sys.enemies) {
                     if (!enemy.alive || enemy.faction == proj.sourceFaction) continue
                     val hitRadius = 18.0 * enemy.scaleMeters
-                    if (proj.pos.distanceSqTo(enemy.pos) <= hitRadius * hitRadius) {
+                    val sweptNpc = PhysicsModel.sweptSphere(
+                        aStart = projPrevPos,
+                        aEnd = proj.pos,
+                        bStart = enemy.pos - enemy.vel * dt.toDouble(),
+                        bEnd = enemy.pos,
+                        combinedRadius = hitRadius
+                    )
+                    if (sweptNpc.hit) {
                         damageEnemy(enemy, proj.damage * 0.65f, fromPlayer = false)
                         hitNpc = true
                         break
@@ -2378,7 +2473,12 @@ class GameEngine(
                 }
                 if (hitNpc) {
                     it.remove()
-                } else if (proj.pos.distanceSqTo(player.pos) <= 180.0 * 180.0) {
+                } else if (PhysicsModel.sweptSphere(
+                        projPrevPos, proj.pos,
+                        player.pos - player.vel * dt.toDouble(), player.pos,
+                        180.0
+                    ).hit
+                ) {
                     damagePlayer(proj.damage, sys)
                     particles.emitSparks((proj.pos - player.pos).toVec3(), 1f, 0.25f, 0.25f, 6)
                     it.remove()
@@ -3720,13 +3820,51 @@ class GameEngine(
         }
         val nearGate = nearestWarpGateInRange()
         val isSupercharged = player.fsdSupercharge >= 3.5f
-        val hybridFuelMult = if (player.unlockedHybridModules.contains(AlienHybridModule.SINGULARITY_FSD_CORE)) 0.65f else 1.0f
-        val fuelCost = if (freeJump || isSupercharged || (nearGate != null && nearGate.targetSystemSeed == summary.seed)) 0f else 18f * hybridFuelMult
-        if (player.fuel < fuelCost) {
-            showBanner(Localization.text(language, "وقود غير كافٍ للقفز الفائق!", "Insufficient fuel for Hyperjump!"), 2.5f)
+        val gated = nearGate != null && nearGate.targetSystemSeed == summary.seed
+
+        // (#134, #135, #136) One validator decides everything: range after payload mass,
+        // fuel cost scaled by both distance and mass, and the shared FSD cooldown that
+        // gates, wormholes and hyperjumps now have in common.
+        val permitGranted = !summary.requiresPermit ||
+            (summary.permitFaction != null && player.grantedPermits.contains(summary.permitFaction))
+        val plan = NavigationSystem.planJump(
+            player = player,
+            from = currentSystem().galPosLy,
+            to = summary.galPosLy,
+            destinationSeed = summary.seed,
+            currentSeed = currentSystem().seed,
+            requiresPermit = summary.requiresPermit,
+            permitGranted = permitGranted,
+            fsdCooldownSec = player.fsdCooldownSec,
+            freeJump = freeJump || isSupercharged || gated
+        )
+        if (plan.verdict != NavigationSystem.JumpVerdict.OK) {
+            val detail = when (plan.verdict) {
+                NavigationSystem.JumpVerdict.TOO_FAR ->
+                    Localization.text(
+                        language,
+                        "الهدف أبعد من المدى (${plan.distanceLy.toInt()} ly > ${plan.effectiveRangeLy.toInt()} ly) — خفّف الحمولة أو طوّر المحرك",
+                        "Out of range (${plan.distanceLy.toInt()} ly > ${plan.effectiveRangeLy.toInt()} ly) — drop cargo or upgrade the drive"
+                    )
+                NavigationSystem.JumpVerdict.NO_FUEL ->
+                    Localization.text(
+                        language,
+                        "وقود غير كافٍ: يلزم ${plan.fuelCost.toInt()} وحدة",
+                        "Insufficient fuel: need ${plan.fuelCost.toInt()} units"
+                    )
+                NavigationSystem.JumpVerdict.COOLDOWN ->
+                    Localization.text(
+                        language,
+                        "FSD يبرد: ${plan.cooldownSec.toInt()} ثانية متبقية",
+                        "FSD cooling: ${plan.cooldownSec.toInt()}s remaining"
+                    )
+                else -> Localization.text(language, plan.verdict.ar, plan.verdict.en)
+            }
+            showBanner(detail, 2.8f)
             return false
         }
-        player.fuel -= fuelCost
+        player.fuel = (player.fuel - plan.fuelCost).coerceAtLeast(0f)
+        player.fsdCooldownSec = NavigationSystem.fsdCooldownForTransit(NavigationSystem.TransitKind.HYPERJUMP)
         if (isSupercharged) player.fsdSupercharge = 1.0f
         player.supercruiseActive = false
         player.autopilotActive = false
@@ -20071,11 +20209,27 @@ class GameEngine(
             h.patternsFired[pattern.id] = (h.patternsFired[pattern.id] ?: 0) + 1
             h.totalPulses += 1
             h.lastPattern = pattern.id
-            val amplitude = (pattern.amplitude * h.intensityPct / 100f).toInt()
+            val amplitude = (pattern.amplitude * h.intensityPct / 100f).toInt().coerceIn(1, 255)
+            // (#170, #171) This used to be a counter and a string. The pattern is now
+            // handed to the platform through the sink the Activity installs, so the
+            // device actually vibrates (VIBRATE permission added in the manifest).
+            h.lastAmplitude = amplitude
+            h.lastDurationMs = pattern.durationMs
+            val sink = hapticSink
+            if (sink != null) {
+                try {
+                    sink(amplitude, pattern.durationMs.toLong())
+                    h.deliveredPulses += 1
+                } catch (e: Exception) {
+                    EngineLog.warn("Haptics", "vibration failed", e)
+                }
+            } else {
+                h.pendingPulses += 1
+            }
             return Localization.text(
                 language,
-                "📳 ${pattern.nameAr}: ${pattern.durationMs}ms بشدة $amplitude%",
-                "📳 ${pattern.nameEn}: ${pattern.durationMs}ms at $amplitude% amplitude"
+                "📳 ${pattern.nameAr}: ${pattern.durationMs}ms بشدة $amplitude",
+                "📳 ${pattern.nameEn}: ${pattern.durationMs}ms at amplitude $amplitude"
             )
         }
     }
@@ -22172,6 +22326,14 @@ class GameEngine(
                 batterySaver = player.frameRate.batterySaver,
                 backend = player.graphicsBackend,
                 qualityLabel = player.graphicsSettings.quality.nameEn,
+                // (#104, #111, #136, #137, #175) Physics and device telemetry.
+                gForce = player.gForceStrain,
+                gForceBand = player.gForceBand,
+                radiationDosePct = (player.radiationDose / 140f * 100f).coerceIn(0f, 100f),
+                fsdCooldownRemaining = player.fsdCooldownSec,
+                lastImpactSpeedMps = player.lastImpactSpeedMps,
+                batteryPct = player.autoPause.batteryPct,
+                batteryCharging = player.batteryCharging,
                 drawCalls = player.perfTelemetry.drawCalls,
                 triangles = player.perfTelemetry.triangles,
                 instancesBatched = player.instanceBatches.sumOf { it.instances },
@@ -22366,6 +22528,120 @@ class GameEngine(
         if (along <= 0.0) return false
         val perpendicularSq = toBody.lengthSq() - along * along
         return perpendicularSq < radius * radius
+    }
+
+    /**
+     * (#120) Estimated asteroid mass in tonnes from its radius.
+     * A 60 m rock at ~2.6 t/m³ is about 2 350 t, i.e. 25x a loaded fighter.
+     */
+    private fun asteroidMassTons(ast: Asteroid): Double {
+        val volume = (4.0 / 3.0) * Math.PI * ast.radiusMeters * ast.radiusMeters * ast.radiusMeters
+        return (volume * 2.6 / PhysicsModel.KG_PER_TONNE).coerceAtLeast(8.0)
+    }
+
+    /**
+     * (#175, #177) Real device state, pushed in from the platform instead of invented.
+     *
+     * `batteryPct` used to be a value the test wrote by hand. The activity now feeds the
+     * real battery level, thermal status and low-memory flag here.
+     */
+    fun updateDeviceState(
+        batteryPct: Int,
+        charging: Boolean,
+        thermalTemperatureC: Float = 0f,
+        lowMemory: Boolean = false
+    ): String {
+        synchronized(stateLock) {
+            val rules = player.autoPause
+            rules.batteryPct = batteryPct.coerceIn(0, 100)
+            player.batteryCharging = charging
+            if (thermalTemperatureC > 0f) sampleThermalStatus(thermalTemperatureC)
+            player.lowMemoryFlag = lowMemory
+
+            // (#177) Low battery pauses only when NOT charging. The old rule fired on the
+            // percentage alone, so a device on a charger at 4% still paused the game.
+            if (rules.enabled && rules.pauseOnLowBattery && !charging &&
+                rules.batteryPct <= rules.lowBatteryThresholdPct && !rules.paused
+            ) {
+                rules.paused = true
+                rules.pauseCount += 1
+                rules.lastReasonAr = "بطارية منخفضة (${rules.batteryPct}%)"
+                rules.lastReasonEn = "Low battery (${rules.batteryPct}%)"
+                GameEventBus.publish(GameEventBus.Kind.TOAST, rules.lastReasonEn)
+            }
+            // (#179) Under memory pressure, shed expensive visual tiers before the
+            // platform kills the process.
+            if (lowMemory) {
+                player.graphicsSettings.particleBudget = 900
+                player.graphicsSettings.postProcessing = false
+                player.lowMemoryGuard.shedCount += 1
+            }
+            return Localization.text(
+                language,
+                "🔋 بطارية ${rules.batteryPct}%${if (charging) " (تشحن)" else ""} · حرارة ${player.thermalMonitor.temperatureC.toInt()}° · ${if (lowMemory) "ذاكرة منخفضة" else "ذاكرة سليمة"}",
+                "🔋 Battery ${rules.batteryPct}%${if (charging) " (charging)" else ""} · ${player.thermalMonitor.temperatureC.toInt()}°C · ${if (lowMemory) "low memory" else "memory OK"}"
+            )
+        }
+    }
+
+    /**
+     * (#183, #185, #186, #187) Gyro availability and drift handling.
+     *
+     * The listener used to be registered unconditionally and never released, and drift
+     * accumulated forever. The engine now records whether the device even has a gyro,
+     * tracks observed drift, and forces a recalibration when it exceeds tolerance.
+     */
+    fun updateGyroHealth(hasGyro: Boolean, driftDegPerSec: Float, enabled: Boolean): String {
+        synchronized(stateLock) {
+            val cal = player.gyroCalibration
+            cal.sensorPresent = hasGyro
+            cal.gyroEnabled = enabled
+            if (!hasGyro) {
+                cal.calibrated = false
+                cal.driftDegPerSec = 0f
+                return Localization.text(
+                    language,
+                    "لا يوجد جيروسكوب على هذا الجهاز — التحكم باللمس فقط",
+                    "No gyroscope on this device — touch controls only"
+                )
+            }
+            cal.driftDegPerSec = driftDegPerSec
+            cal.driftSamples += 1
+            // (#186) Above the tolerance the accumulated error becomes visible within a
+            // minute, so the calibration is refreshed automatically.
+            if (abs(driftDegPerSec) > cal.driftToleranceDegPerSec) {
+                cal.autoRecalibrations += 1
+                cal.lastRecalibrationSec = totalTime
+                cal.driftDegPerSec = 0f
+            }
+            return Localization.text(
+                language,
+                "🧭 جيروسكوب${if (enabled) " مفعّل" else " مطفأ"} · انحراف ${diagNum(abs(driftDegPerSec))}°/ث · معايرة تلقائية ${cal.autoRecalibrations}",
+                "🧭 Gyro ${if (enabled) "on" else "off"} · drift ${diagNum(abs(driftDegPerSec))}°/s · auto-recalibrations ${cal.autoRecalibrations}"
+            )
+        }
+    }
+
+    /**
+     * (#184) Separate gyro and accelerometer fusion: the gyro gives angular rate, the
+     * accelerometer gives the gravity direction. Combining them removes the slow drift
+     * a gyro alone accumulates.
+     */
+    fun fuseAttitudeInput(gyroYawRate: Float, gyroPitchRate: Float, accelerometerUpY: Float, dt: Float) {
+        synchronized(stateLock) {
+            val correction = ((accelerometerUpY - 1f) * 0.35f * dt).coerceIn(-0.05f, 0.05f)
+            addLookDelta(gyroYawRate * dt, gyroPitchRate * dt + correction)
+            player.gyroCalibration.fusedSamples += 1
+        }
+    }
+
+    /** (#83, #973) Save-health summary for the diagnostics panel. */
+    fun saveHealthReport(): String = synchronized(stateLock) {
+        Localization.text(
+            language,
+            "💾 حفظ: ${SaveManager.saveSuccesses}/${SaveManager.saveAttempts} نجاح · فشل ${SaveManager.saveFailures} · آخر حجم ${SaveManager.lastSaveBytes} حرفاً · مخطط v${player.saveSchema.schemaVersion}",
+            "💾 Saves: ${SaveManager.saveSuccesses}/${SaveManager.saveAttempts} succeeded · ${SaveManager.saveFailures} failed · last ${SaveManager.lastSaveBytes} chars · schema v${player.saveSchema.schemaVersion}"
+        )
     }
 
     /**

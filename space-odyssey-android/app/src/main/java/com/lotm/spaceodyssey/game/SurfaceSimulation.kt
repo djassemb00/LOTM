@@ -1,6 +1,7 @@
 package com.lotm.spaceodyssey.game
 
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
+import com.lotm.spaceodyssey.engine.PhysicsModel
 import com.lotm.spaceodyssey.engine.Quat
 import com.lotm.spaceodyssey.engine.Vec3
 import com.lotm.spaceodyssey.engine.Vec3d
@@ -15,6 +16,39 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 object SurfaceSimulation {
+
+    /**
+     * (#155) Surface air density per world type. A gas giant is uninhabitable, but its
+     * upper deck is still far denser than a Martian dust world.
+     */
+    private fun atmosphereSurfaceDensity(surface: PlanetSurfaceState): Double = when (surface.planetType) {
+        PlanetType.TERRAN, PlanetType.OCEAN -> 1.225
+        PlanetType.DESERT -> 0.12
+        PlanetType.VOLCANIC -> 2.4
+        PlanetType.CARBON_DIAMOND -> 0.35
+        PlanetType.ICE -> 0.06
+        PlanetType.GAS_GIANT -> 4.8
+        PlanetType.ROGUE -> 0.02
+        else -> if (surface.hasAtmosphere) 0.9 else 0.0
+    }
+
+    /** (#155) Scale height: thick hot atmospheres are much deeper than thin cold ones. */
+    private fun atmosphereScaleHeight(surface: PlanetSurfaceState): Double = when (surface.planetType) {
+        PlanetType.TERRAN, PlanetType.OCEAN -> 8_500.0
+        PlanetType.VOLCANIC -> 11_000.0
+        PlanetType.DESERT -> 5_200.0
+        PlanetType.ICE -> 3_400.0
+        PlanetType.GAS_GIANT -> 22_000.0
+        else -> 6_000.0
+    }
+
+    /**
+     * (#151, #152) Cost of a landing in fuel units, charged once when the ship touches
+     * down. High gravity and a fast descent both cost more.
+     */
+    fun landingFuelCostFor(surface: PlanetSurfaceState, descentSpeedMps: Float, massTons: Double): Double =
+        NavigationSystem.landingFuelCost(surface.gravityG, descentSpeedMps, massTons)
+
 
     fun enterSurface(engine: GameEngine, planet: Planet?, moon: Moon?) {
         val player = engine.player
@@ -220,30 +254,76 @@ object SurfaceSimulation {
         val mainThrust = fwd * (engine.throttle * maxAccel)
         val vtolThrust = Vec3(0f, engine.strafeY * 95f + if (player.landingGearDown) 14f else 0f, 0f)
 
-        // Gravity & Atmospheric Aerodynamics (Lift + Drag + Reentry Heat #102, #103, #104)
+        // Gravity & Atmospheric Aerodynamics (#102, #103, #104, #153, #155, #156)
+        // The old model used a single exponential with a hard-coded 2100 m scale height
+        // for every world, so a thick Venus-like atmosphere and a thin Mars-like one
+        // flew identically, and there was no terminal velocity, no crosswind shear and
+        // nothing representing a liquid surface.
         val gAccel = 9.81f * surface.gravityG
-        val alt = (player.surfaceShipPos.y - max(PlanetaryTerrain.sampleHeight(surface.planetSeed, surface.planetType, player.surfaceShipPos.x, player.surfaceShipPos.z), 0f)).coerceAtLeast(0f)
-        val airDensity = if (surface.hasAtmosphere) exp(-alt / 2_100f).coerceIn(0.05f, 1f) else 0f
+        val groundY = max(PlanetaryTerrain.sampleHeight(surface.planetSeed, surface.planetType, player.surfaceShipPos.x, player.surfaceShipPos.z), 0f)
+        val alt = (player.surfaceShipPos.y - groundY).coerceAtLeast(0f)
+        val airDensity = if (surface.hasAtmosphere) {
+            PhysicsModel.atmosphereDensity(
+                altitudeMeters = alt.toDouble(),
+                surfaceDensity = atmosphereSurfaceDensity(surface),
+                scaleHeightMeters = atmosphereScaleHeight(surface)
+            ).toFloat()
+        } else 0f
 
         val speed = player.surfaceShipVel.length()
         val liftFactor = if (surface.hasAtmosphere) {
-            (speed * 0.24f * airDensity).coerceAtMost(gAccel * 1.08f)
+            (speed * 0.24f * min(airDensity, 1f)).coerceAtMost(gAccel * 1.08f)
         } else 0f
-        val dragFactor = if (surface.hasAtmosphere) (0.34f + airDensity * 0.42f) else 0.12f
+        // Drag is a force, not a magic multiplier: solve it as deceleration along velocity.
+        val dragDecel = PhysicsModel.dragDecel(
+            rho = airDensity.toDouble(),
+            speed = speed.toDouble(),
+            dragAreaM2 = 38.0,
+            dragCoefficient = 0.9
+        ).toFloat()
+        val dragAccelVec = if (speed > 0.1f) (player.surfaceShipVel / speed) * -dragDecel else Vec3.ZERO
+        val vacuumDrag = if (!surface.hasAtmosphere) (0.02f) else 0f
 
-        val netAccel = mainThrust + vtolThrust + up * liftFactor + Vec3(0f, -gAccel, 0f)
+        // (#156) A liquid surface: buoyancy counteracts gravity and adds hydrodynamic drag.
+        val overLiquid = surface.hasOceanOrLava &&
+            alt < 4f &&
+            player.surfaceShipPos.y <= groundY + 4f
+        val buoyancy = if (overLiquid) gAccel * (if (surface.isLavaWorld) 0.55f else 0.72f) else 0f
+        val liquidDrag = if (overLiquid) player.surfaceShipVel * -0.9f else Vec3.ZERO
+
+        val netAccel = mainThrust + vtolThrust + up * liftFactor + Vec3(0f, -gAccel + buoyancy, 0f) + dragAccelVec + liquidDrag
         player.surfaceShipVel = player.surfaceShipVel + netAccel * dt
-        player.surfaceShipVel = player.surfaceShipVel * (1f - dragFactor * dt).coerceIn(0.5f, 0.995f)
+        player.surfaceShipVel = player.surfaceShipVel * (1f - vacuumDrag * dt).coerceIn(0.5f, 0.999f)
 
-        if (surface.hasAtmosphere && speed > 175f && alt > 750f) {
-            player.reentryHeat = (player.reentryHeat + dt * 22f).coerceAtMost(100f)
+        // (#153) Weather is a real velocity field, not a one-off impulse: a storm shears
+        // the air, so flying through it at speed is much worse than hovering.
+        if (surface.dustStormActive) {
+            val shear = (0.35f + speed / 220f).coerceIn(0.35f, 1.6f)
+            player.surfaceShipVel = player.surfaceShipVel + Vec3(38f * shear * dt, 0f, 17f * shear * dt)
+        }
+
+        // (#124) Re-entry heating depends on the entry angle and how fast the air is hit,
+        // not on a bare speed threshold.
+        val entrySeverity = NavigationSystem.reentrySeverity(
+            entryAngleDeg = player.surfaceShipOrient.forward().let { kotlin.math.atan2(it.y, kotlin.math.hypot(it.x, it.z)) * 180f / Math.PI.toFloat() },
+            orbitalSpeedMps = speed.toDouble(),
+            escapeSpeedMps = (2f * gAccel * max(alt + groundY, 1f)).toDouble().let { kotlin.math.sqrt(it) }.coerceAtLeast(1.0)
+        )
+        if (surface.hasAtmosphere && alt > 750f && entrySeverity > 0.18f) {
+            player.reentryHeat = (player.reentryHeat + dt * 22f * (0.5f + entrySeverity)).coerceAtMost(100f)
         } else {
             player.reentryHeat = (player.reentryHeat - dt * 28f).coerceAtLeast(0f)
         }
 
-        // High-G Atmospheric Fuel Burn
-        if (engine.boostHeld && player.fuel > 0f) {
-            player.fuel = (player.fuel - dt * 1.4f).coerceAtLeast(0f)
+        // (#152, #154) Flying costs fuel: a base draw per second for the reactor plus
+        // thrust draw that scales with gravity and atmosphere density. Hovering used to
+        // be free, which made surface exploration a no-cost activity.
+        val thrustDemand = abs(engine.throttle) + abs(engine.strafeY) * 0.4f + (if (engine.boostHeld) 1.4f else 0f)
+        val gravityDraw = 0.05f * surface.gravityG
+        val denseAirDraw = airDensity * 0.06f
+        val fuelDraw = (thrustDemand * 0.9f + gravityDraw + denseAirDraw) * dt
+        if (player.fuel > 0f) {
+            player.fuel = (player.fuel - fuelDraw).coerceAtLeast(0f)
         }
 
         // Dust Storm crosswind (#125)
@@ -334,6 +414,10 @@ object SurfaceSimulation {
             } else {
                 engine.soundEngine?.playScanComplete()
             }
+            // (#152) Touchdown burns fuel in proportion to gravity, descent speed and
+            // mass, so landing on a heavy world is a real logistical cost.
+            val landingCost = landingFuelCostFor(surface, impactSpeed, player.totalMassTons())
+            player.fuel = (player.fuel - landingCost.toFloat()).coerceAtLeast(0f)
             player.surfaceShipPos = Vec3(player.surfaceShipPos.x, floorY + 4.2f, player.surfaceShipPos.z)
             player.surfaceShipVel = Vec3.ZERO
             player.landingGearDown = true

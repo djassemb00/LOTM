@@ -1478,6 +1478,20 @@ class PlayerState {
     var heat: Float = 18f
     var scoopingFuel: Boolean = false
 
+    // ---- Section 2 physics telemetry (#104, #111, #137-#141) ----
+    /** Closing speed of the most recent hull impact, m/s. */
+    var lastImpactSpeedMps: Double = 0.0
+    /** Radiation dose accumulated from pulsars/magnetars this session, arbitrary units. */
+    var radiationDose: Float = 0f
+    /** (0..3) human-tolerance band from the current g-load. */
+    var gForceBand: Int = 0
+    /** Seconds remaining on the shared FSD cooldown (#136). */
+    var fsdCooldownSec: Float = 0f
+    /** (#175) True while the platform reports the device is on a charger. */
+    var batteryCharging: Boolean = false
+    /** (#179) Set by onTrimMemory/onLowMemory; cleared after the visual tier is shed. */
+    var lowMemoryFlag: Boolean = false
+
     var hullType: ShipHullType = ShipHullType.VANGUARD
     val upgrades: MutableMap<UpgradeType, Int> = HashMap<UpgradeType, Int>().apply {
         UpgradeType.entries.forEach { put(it, 1) }
@@ -6888,7 +6902,12 @@ class HapticsState(
     var patternsFired: MutableMap<String, Int> = mutableMapOf(),
     var totalPulses: Int = 0,
     var lastPattern: String = "",
-    var mutedInBatterySaver: Boolean = true
+    var mutedInBatterySaver: Boolean = true,
+    // ---- Section 2 (#170, #171): delivery accounting ----
+    var lastAmplitude: Int = 0,
+    var lastDurationMs: Int = 0,
+    var deliveredPulses: Int = 0,
+    var pendingPulses: Int = 0
 )
 
 /** (#964) Multiple save slots + rolling auto-save history. */
@@ -7200,7 +7219,16 @@ class GyroCalibrationState(
     var fusionFilter: String = "Madgwick",
     var calibrationSamples: Int = 0,
     var stabilityPct: Float = 100f,
-    var corrections: Int = 0
+    var corrections: Int = 0,
+    // ---- Section 2 (#183-#187): real sensor wiring ----
+    /** False on a device without a gyroscope; the HUD must not offer gyro flight. */
+    var sensorPresent: Boolean = true,
+    var gyroEnabled: Boolean = false,
+    var driftSamples: Int = 0,
+    var fusedSamples: Int = 0,
+    var autoRecalibrations: Int = 0,
+    var driftToleranceDegPerSec: Float = 1.2f,
+    var lastRecalibrationSec: Float = 0f
 )
 
 /** (#989) Multi-touch gesture map. */
@@ -7249,7 +7277,9 @@ class LowMemoryGuard(
     var downgradeActive: Boolean = false,
     var effectsDisabled: Int = 0,
     var lastCheckSec: Float = 0f,
-    var restoredQuality: Boolean = false
+    var restoredQuality: Boolean = false,
+    /** (#179) Incremented every time onTrimMemory forced a downgrade. */
+    var shedCount: Int = 0
 )
 
 /** (#993) Pre-baked thumbnail registry. */
@@ -7335,6 +7365,14 @@ class SettingsHubState(
 
 /** Section 20 HUD group: performance, thermal and build telemetry. */
 data class PerformanceHudSnapshot(
+    // ---- Section 2 (#104, #111, #136, #137, #175) physics & device readouts ----
+    val gForce: Float = 0f,
+    val gForceBand: Int = 0,
+    val radiationDosePct: Float = 0f,
+    val fsdCooldownRemaining: Float = 0f,
+    val lastImpactSpeedMps: Double = 0.0,
+    val batteryPct: Int = 100,
+    val batteryCharging: Boolean = false,
     val fps: Float = 60f,
     val frameTimeMs: Float = 16.6f,
     val frameTimeMaxMs: Float = 16.6f,
