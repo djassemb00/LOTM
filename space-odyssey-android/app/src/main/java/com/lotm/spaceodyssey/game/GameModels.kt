@@ -198,7 +198,42 @@ enum class ResourceType(
     MED_SUPPLIES("meds", "إمدادات طبية", "Medical Supplies", 120, false, 0.3f, 0.9f, 0.5f),
     QUANTUM_CHIPS("chips", "رقائق كمومية", "Quantum Chips", 260, false, 0.2f, 0.8f, 1.0f),
     FUSION_CELLS("fusion", "خلايا اندماج", "Fusion Cells", 190, false, 1.0f, 0.75f, 0.2f),
-    ALIEN_RELICS("relics", "آثار فضائية", "Alien Relics", 540, false, 1.0f, 0.5f, 0.9f)
+    ALIEN_RELICS("relics", "آثار فضائية", "Alien Relics", 540, false, 1.0f, 0.5f, 0.9f),
+
+    // Section 9 (#402): Dozens of diverse commodities — hydroponic food, robots, water,
+    // rare metals, hydrogen fuel, narcotics, weapons, bio-waste and beyond.
+    HYDRO_FOOD("food", "أغذية زراعية", "Hydroponic Food", 38, false, 0.42f, 0.87f, 0.30f),
+    PURE_WATER("water", "ماء نقي", "Purified Water", 24, false, 0.30f, 0.72f, 0.98f),
+    HYDROGEN_FUEL("hydrogen", "وقود هيدروجين", "Hydrogen Fuel", 58, false, 0.55f, 0.88f, 1.0f),
+    ROBOTICS("robots", "روبوتات صناعية", "Industrial Robots", 310, false, 0.72f, 0.72f, 0.80f),
+    RARE_METALS("rare_metals", "معادن أرضية نادرة", "Rare Earth Metals", 240, true, 0.86f, 0.70f, 0.35f),
+    SILVER("silver", "فضة خام", "Silver Ore", 78, true, 0.84f, 0.86f, 0.90f),
+    GOLD("gold", "ذهب خام", "Gold Ore", 165, true, 0.98f, 0.84f, 0.28f),
+    URANIUM("uranium", "يورانيوم إشعاعي", "Radioactive Uranium", 205, true, 0.55f, 0.98f, 0.35f),
+    NARCOTICS("narcotics", "منشطات محظورة", "Illicit Narcotics", 190, false, 0.85f, 0.30f, 0.75f),
+    SLAVES("captives", "أسرى مقيدون (محظور)", "Restrained Captives", 275, false, 0.95f, 0.35f, 0.30f),
+    WEAPONS("weapons", "أسلحة ثقيلة", "Heavy Armaments", 365, false, 0.95f, 0.45f, 0.20f),
+    LUXURY_GOODS("luxury", "سلع كمالية", "Luxury Goods", 430, false, 0.96f, 0.73f, 0.95f),
+    TERRAFORM_KITS("terra", "أطقم تشكيل كوكبي", "Terraforming Kits", 340, false, 0.40f, 0.90f, 0.55f),
+    BIO_WASTE("biowaste", "نفايات بيولوجية", "Bio-Waste", 16, false, 0.55f, 0.62f, 0.30f),
+    HULL_PLATES("plates", "صفائح تدريع", "Hull Plating", 155, false, 0.65f, 0.68f, 0.74f),
+    POLYMERS("polymers", "بوليمرات صناعية", "Synthetic Polymers", 66, false, 0.72f, 0.55f, 0.88f),
+    CONSUMER_TECH("consumer", "تقنية استهلاكية", "Consumer Electronics", 135, false, 0.35f, 0.85f, 0.85f),
+    ANIMAL_MEAT("meat", "لحوم ماشية", "Livestock Protein", 52, false, 0.86f, 0.44f, 0.42f),
+    GEMSTONES("gems", "أحجار كريمة", "Precious Gemstones", 495, false, 0.98f, 0.45f, 0.72f),
+    DATA_CORES("datacores", "نوى بيانات مشفرة", "Encrypted Data Cores", 280, false, 0.45f, 0.95f, 0.62f);
+
+    /** Section 9 (#402, #414, #432): Commodities the authorities will scan for. */
+    val isContrabandDefault: Boolean
+        get() = this == NARCOTICS || this == SLAVES || this == ALIEN_RELICS || this == WEAPONS
+
+    /** Section 9 (#432): Radioactive cargo requires lead-shielded racks. */
+    val isRadioactive: Boolean
+        get() = this == URANIUM || this == DARK_MATTER || this == PLASMA_CRYSTAL
+
+    /** Section 9 (#422): Ore quality grades apply to raw ores only. */
+    val appliesPurityGrades: Boolean
+        get() = isOre || this == GEMSTONES || this == RARE_METALS
 }
 
 enum class PlanetType(val shaderId: Int) {
@@ -786,9 +821,51 @@ class SpaceStation(
     val marketMultipliers: MutableMap<ResourceType, Float> = HashMap(),
     var faction: MajorFaction = MajorFaction.TERRAN_ALLIANCE,
     val hasBlackMarket: Boolean = false,
-    var government: GovernmentType = GovernmentType.DEMOCRACY
+    var government: GovernmentType = GovernmentType.DEMOCRACY,
+    // Section 9 (#401, #405, #450): Station economic identity, tier & live market state
+    var specialization: StationSpecialization = StationSpecialization.INDUSTRIAL,
+    var techTier: Int = 2,
+    val wealthIndex: Float = 1.0f, // 0.7 poor .. 1.4 wealthy
+    val stock: MutableMap<ResourceType, Int> = HashMap(), // (#401) supply available
+    val demand: MutableMap<ResourceType, Int> = HashMap(), // (#401) units still wanted
+    val priceHistory: MutableMap<ResourceType, MutableList<PriceHistoryPoint>> = HashMap(),
+    val vault: MutableMap<ResourceType, Int> = HashMap(), // (#409) permanent storage
+    val vaultGrades: MutableMap<ResourceType, OreGrade> = HashMap(),
+    val blueprintsOwned: MutableSet<String> = HashSet(), // (#442) secure blueprint vault
+    var dockedShipsHere: Int = 0,
+    var fuelReservesPct: Float = 100f // (#436) interconnected economy
 ) {
     var spinAngle: Float = 0f
+
+    /** (#450) Larger, more advanced stations stock more hulls. */
+    fun shipAvailability(ship: ShipHullType): Boolean {
+        val requiredTier = when (ship) {
+            ShipHullType.VANGUARD, ShipHullType.CARGO_TUG -> 1
+            ShipHullType.RACER, ShipHullType.DISPATCHER, ShipHullType.VALKYRIE -> 2
+            ShipHullType.TITAN, ShipHullType.COURIER, ShipHullType.CHALLENGER, ShipHullType.PHANTOM -> 2
+            ShipHullType.OMEN, ShipHullType.SAUCER -> 3
+            ShipHullType.ZENITH -> 4
+        }
+        if (techTier < requiredTier) return false
+        if (ship == ShipHullType.ZENITH) return specialization == StationSpecialization.HIGH_TECH || specialization == StationSpecialization.MILITARY
+        if (ship == ShipHullType.TITAN || ship == ShipHullType.CARGO_TUG) return specialization != StationSpecialization.TOURISM
+        return true
+    }
+
+    /** (#404) Append a price sample, keeping the last 7 days. */
+    fun recordPrice(res: ResourceType, day: Int, price: Int) {
+        val hist = priceHistory.getOrPut(res) { mutableListOf() }
+        if (hist.isNotEmpty() && hist.last().day == day) hist[hist.size - 1] = PriceHistoryPoint(day, price)
+        else hist.add(PriceHistoryPoint(day, price))
+        while (hist.size > 7) hist.removeAt(0)
+    }
+
+    fun priceTrend(res: ResourceType): Float {
+        val hist = priceHistory[res] ?: return 0f
+        if (hist.size < 2) return 0f
+        val first = hist.first().price.coerceAtLeast(1)
+        return (hist.last().price - first).toFloat() / first * 100f
+    }
 }
 
 class WarpGate(
@@ -1228,7 +1305,21 @@ class StarSystem(
     val motherships: MutableList<AlienMothership> = mutableListOf(),
     val asteroidBases: MutableList<AsteroidBase> = mutableListOf(),
     val monuments: MutableList<SpaceMonument> = mutableListOf(),
-    val envoyShips: MutableList<NpcEnvoyShip> = mutableListOf()
+    val envoyShips: MutableList<NpcEnvoyShip> = mutableListOf(),
+    // Section 9: Trade, Industry & Station Economy runtime state
+    val tradeRoutes: MutableList<TradeRouteSuggestion> = mutableListOf(),
+    val auctions: MutableList<AuctionLot> = mutableListOf(),
+    val marketSieges: MutableList<MarketSiege> = mutableListOf(),
+    val giantHaulers: MutableList<GiantTradeHauler> = mutableListOf(),
+    val refuelJobs: MutableList<RefuelJob> = mutableListOf(),
+    val rareGoodsMarket: MutableList<RareGood> = mutableListOf(),
+    val haulContracts: MutableList<HaulContract> = mutableListOf(),
+    val courierContracts: MutableList<CourierContract> = mutableListOf(),
+    val stockMarket: MutableMap<StockSector, StockListing> = HashMap(),
+    var haulOffersSeeded: Boolean = false,
+    var courierOffersSeeded: Boolean = false,
+    var marketDay: Int = 1,
+    var stationFuelShortage: Boolean = false
 ) {
     val sunPos: Vec3d = Vec3d.ZERO
 
@@ -1448,6 +1539,73 @@ class PlayerState {
     var activeTraderDistressId: String? = null
     var hyperdictionCooldown: Float = 25f
     var hyperdictionTimer: Float = 0f
+
+    // Section 9: Economy, Trade, Industry & Manufacturing (401-450)
+    var tradeSkillLevel: Int = 1 // (#430) negotiation skill
+    var negotiationUsedToday: Boolean = false
+    var tradeLicense: Boolean = false // (#418) trade permit & tax discount
+    var stolenCargoLots: MutableMap<ResourceType, Int> = HashMap() // (#414, #416)
+    var contaminatedLots: MutableMap<ResourceType, Int> = HashMap()
+    var oreGrades: MutableMap<ResourceType, OreGrade> = HashMap() // (#422)
+    var cargoScanCooldown: Float = 0f
+    var stealthSmuggleArmed: Boolean = false // (#414) silent-running station approach
+    var armedStealthRun: Boolean = false
+    var volatileRuns: MutableList<VolatileCargoRun> = mutableListOf() // (#431)
+    var radiationShieldingOwned: Boolean = false // (#432)
+    var passengerCabins: Int = 0 // (#433)
+    var passengerContracts: MutableList<PassengerContract> = mutableListOf()
+    var cargoJettisonCount: Int = 0 // (#415)
+    var rareGoodsHeld: MutableMap<String, Int> = HashMap() // (#445)
+    var rareGoodsSoldCredit: Int = 0
+    var secondaryCurrency: Int = 12 // (#446) engineer credits / faction badges
+    var homeStationId: String? = null // (#441)
+    var homeStationLoyaltyPts: Int = 0
+    var loyaltyFreeTickets: Int = 0
+    var blueprintVault: MutableSet<String> = HashSet() // (#442) survive ship destruction
+    var unlockedBlueprints: MutableSet<String> = HashSet()
+    var geoDataListings: MutableList<GeoDataListing> = mutableListOf() // (#443)
+    var geoDataCredits: Int = 0
+    var miningRightsClaims: MutableList<MiningRightsClaim> = mutableListOf() // (#435)
+    var escortContracts: MutableList<EscortContract> = mutableListOf() // (#419)
+    var repoPresets: MutableList<String> = mutableListOf() // (#449) quick re-arm presets
+    var quickRearmCount: Int = 0
+    var tradeFleetShips: MutableList<TradeFleetShip> = mutableListOf() // (#410)
+    var haulContracts: MutableList<HaulContract> = mutableListOf() // (#413)
+    var courierContracts: MutableList<CourierContract> = mutableListOf() // (#427)
+    var stockHoldings: MutableMap<StockSector, StockHolding> = HashMap() // (#412)
+    var bankLoans: MutableList<BankLoan> = mutableListOf() // (#417)
+    var loanCreditScore: Int = 700
+    var pnlLedger: MutableList<PnlEntry> = mutableListOf() // (#411)
+    var totalTradedTons: Int = 0
+    var biggestDealCredits: Int = 0
+    var totalTradeProfit: Int = 0
+    var contractsCompletedCount: Int = 0
+    var dockingFeesPaid: Int = 0 // (#429)
+    var gateTollsPaid: Int = 0 // (#439)
+    var charityDonated: Int = 0 // (#438)
+    var salvagedModuleCount: Int = 0 // (#440)
+    var pirateSabotageMissionsDone: Int = 0 // (#448)
+    var lastFeeBannerDay: Int = -1
+    var wearComponents: MutableList<WearComponent> = mutableListOf(
+        WearComponent("thruster_nozzle", "فوهة الدفع الرئيسية", "Main Thruster Nozzle", 620),
+        WearComponent("fsd_coil", "ملف الـ FSD", "FSD Superconducting Coil", 940),
+        WearComponent("life_support", "مرشح دعم الحياة", "Life Support Scrubber", 380),
+        WearComponent("sensor_array", "مصفوفة المستشعرات", "Sensor Array Lens", 460),
+        WearComponent("cargo_hatch", "بوابة الشحن الهيدروليكية", "Cargo Hatch Actuator", 290)
+    )
+    val moduleScrap: MutableMap<ResourceType, Int> = HashMap() // (#440) salvaged components
+
+    fun worstWear(): WearComponent? = wearComponents.maxByOrNull { it.wearPct }
+
+    fun gradeOf(res: ResourceType): OreGrade = oreGrades[res] ?: OreGrade.MEDIUM
+
+    fun hasPassengerCargoSpace(): Boolean = passengerContracts.count { it.accepted && !it.delivered } < passengerCabins
+
+    fun activeHaulTonnage(): Int = haulContracts.filter { it.accepted && !it.completed }.sumOf { it.requiredTons - it.deliveredTons }
+
+    fun charismaBonus(): Float = 1f + tradeSkillLevel * 0.02f
+
+    fun loanDebtTotal(): Int = bankLoans.sumOf { it.remaining }
 
     fun factionTier(faction: MajorFaction): FactionStandingTier =
         FactionStandingTier.fromReputation(factionReputation[faction] ?: 0)
@@ -1736,5 +1894,403 @@ data class HudSnapshot(
     val nearEntityInteractLabel: String? = null,
     val nearAsteroidBaseName: String? = null,
     val activeDistressTrader: Boolean = false,
-    val festivalRaceAvailable: Boolean = false
+    val festivalRaceAvailable: Boolean = false,
+    // Section 9 HUD Snapshot Fields — Trade, Industry & Economy
+    val stationSpecialization: StationSpecialization = StationSpecialization.INDUSTRIAL,
+    val stationTechTier: Int = 2,
+    val marketDay: Int = 1,
+    val tradeSkillLevel: Int = 1,
+    val stolenLotsCount: Int = 0,
+    val volatileCargoActive: Boolean = false,
+    val volatileIntegrityPct: Float = 100f,
+    val passengerContractsActive: Int = 0,
+    val fleetShipCount: Int = 0,
+    val fleetLastProfit: Int = 0,
+    val loanDebtTotal: Int = 0,
+    val stockPortfolioValue: Int = 0,
+    val homeStationLoyalty: Int = 0,
+    val secondaryCurrency: Int = 0,
+    val wearAlertActive: Boolean = false,
+    val nearGiantHaulerName: String? = null,
+    val strandedShipNearby: Boolean = false,
+    val contrabandAboard: Boolean = false,
+    val dockingFeeDue: Int = 0
+)
+
+// =========================================================================
+// Section 9: Economy, Trade, Industry & Manufacturing (401-450)
+// =========================================================================
+
+enum class StationSpecialization(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val icon: String
+) {
+    AGRICULTURAL("agri", "زراعي", "Agricultural", "🌾"),
+    MINING_OUTPOST("mining", "تعديني", "Mining Outpost", "⛏"),
+    INDUSTRIAL("industrial", "صناعي", "Industrial", "🏭"),
+    HIGH_TECH("hitech", "تقني عالٍ", "High-Tech", "🛰"),
+    EXTRACTION("extraction", "استخراجي", "Extraction", "🛢"),
+    TOURISM("tourism", "سياحي", "Tourism", "🏖"),
+    MILITARY("military", "عسكري", "Military", "🎖");
+
+    companion object {
+        fun fromId(id: String?): StationSpecialization? = entries.firstOrNull { it.id == id }
+    }
+}
+
+/** Section 9 (#422): Ore purity grades — low, medium, 99% pure. */
+enum class OreGrade(val nameAr: String, val nameEn: String, val valueMult: Float, val badge: String) {
+    LOW("نقاء منخفض", "Low Grade", 0.55f, "▁"),
+    MEDIUM("نقاء متوسط", "Medium Grade", 1.00f, "▄"),
+    PURE("نقي 99%", "99% Pure", 1.85f, "█");
+
+    companion object {
+        fun fromPurity(pct: Int): OreGrade = when {
+            pct >= 90 -> PURE
+            pct >= 55 -> MEDIUM
+            else -> LOW
+        }
+    }
+}
+
+/** Section 9 (#414, #416): Legal condition of a cargo lot. */
+enum class CargoCondition(val nameAr: String, val nameEn: String, val priceMult: Float) {
+    CLEAN("سليمة قانونياً", "Clean", 1.00f),
+    STOLEN("مسروقة", "Stolen", 0.62f),
+    CONTAMINATED("ملوثة/مغشوشة", "Contaminated", 0.40f);
+
+    companion object {
+        fun fromId(id: String?): CargoCondition = entries.firstOrNull { it.name == id } ?: CLEAN
+    }
+}
+
+/** Section 9 (#412): Galactic stock exchange sectors. */
+enum class StockSector(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val initialPrice: Int,
+    val volatility: Float
+) {
+    MINING_CORP("mining", "شركة التعدين العميق", "Deep-Core Mining Corp", 240, 0.09f),
+    STATION_REIT("stations", "صندوق المحطات المدارية", "Orbital Stations REIT", 180, 0.05f),
+    SHIPPING_LINE("shipping", "خط الشحن المجري", "Galactic Shipping Line", 320, 0.11f),
+    TECH_CARTEL("tech", "اتحاد التقنيات الكمومية", "Quantum Tech Cartel", 410, 0.14f),
+    DEFENSE_CORP("defense", "شركة الدفاع الحدودي", "Frontier Defense Corp", 360, 0.12f);
+
+    companion object {
+        fun fromId(id: String?): StockSector? = entries.firstOrNull { it.id == id }
+    }
+}
+
+class StockListing(
+    val sector: StockSector,
+    var price: Float = sector.initialPrice.toFloat(),
+    var previousClose: Float = sector.initialPrice.toFloat(),
+    var dividendYieldPct: Float = 2.5f
+) {
+    val trendPct: Float get() = if (previousClose > 1f) (price - previousClose) / previousClose * 100f else 0f
+}
+
+class StockHolding(
+    var shares: Int = 0,
+    var avgPrice: Float = 0f
+) {
+    val marketValue: Float get() = shares * avgPrice
+}
+
+/** Section 9 (#406, #407, #408): Crafting, workshop & refinery outputs. */
+enum class CraftOutputKind(val nameAr: String, val nameEn: String) {
+    ORDNANCE("ذخيرة/صواريخ", "Ordnance"),
+    CONSUMABLE("مستهلكات", "Consumables"),
+    ALLOY("سبيكة نقية", "Refined Alloy"),
+    MODULE("وحدة أسطورية", "Legendary Module"),
+    CREDITS("رصيد", "Credits")
+}
+
+data class CraftingRecipe(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val inputs: Map<ResourceType, Int>,
+    val outputKind: CraftOutputKind,
+    val outputId: String,
+    val outputAmount: Int = 1,
+    val creditCost: Int = 0,
+    val requiresBlueprint: Boolean = false,
+    val stationTierNeeded: Int = 1
+)
+
+/** Section 9 (#428, #446): Consumable supply shop items. */
+enum class ConsumableType(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val price: Int,
+    val engineerPrice: Int,
+    val minTechTier: Int
+) {
+    MISSILE_PACK("missiles", "حزمة صواريخ موجهة (+4)", "Homing Missile Pack (+4)", 420, 0, 1),
+    CHAFF_PACK("chaff", "رقائق مضللة (+2)", "Chaff Dispenser Pack (+2)", 180, 0, 1),
+    FLARE_PACK("flare", "شعلات حرارية (+2)", "Thermal Flare Pack (+2)", 160, 0, 1),
+    BATTERY_CELL("battery", "خلية بطارية احتياطية", "Emergency Battery Cell", 240, 0, 1),
+    MEAL_PACK("meal", "وجبات رواد الفضاء", "Astronaut Ration Meals", 90, 0, 1),
+    SCANNER_KIT("scanner", "طقم مسح استكشافي", "Deep Survey Scanner Kit", 300, 0, 2),
+    HEAT_SINK_PACK("heatsink", "مبردات حرارية (+1)", "Heat Sink Cartridge (+1)", 260, 0, 1),
+    AFMU_PACK("afmu", "شحنة إصلاح AFMU (+1)", "AFMU Repair Charge (+1)", 340, 0, 2),
+    LIMPET_PACK("limpet", "ليمبيت جمع (+2)", "Collector Limpet Pack (+2)", 200, 0, 2),
+    ELITE_MODULE("elite", "نواة نخبوية (عملة المهندسين)", "Elite Core Module (Engineer Credits)", 0, 8, 3)
+}
+
+/** Section 9 (#407, #442, #420): Blueprints for legendary gear, safely vaulted. */
+data class ShipBlueprint(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val tier: Int,
+    val price: Int,
+    val descAr: String,
+    val descEn: String,
+    val unlocksWeapon: WeaponType? = null
+)
+
+/** Section 9 (#410, #411): Automated trade fleet vessel. */
+data class TradeFleetShip(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val captainAr: String,
+    val captainEn: String,
+    val cargoTons: Int,
+    val buyPrice: Int,
+    var routeFromSeed: Long,
+    var routeToSeed: Long,
+    var resource: ResourceType = ResourceType.HYDRO_FOOD,
+    var legProgress: Float = 0f,
+    var earnedTotal: Int = 0,
+    var lastRunProfit: Int = 0,
+    var attackedRuns: Int = 0,
+    var damagedPct: Float = 0f
+)
+
+/** Section 9 (#413): Multi-trip bulk haul contract (500 tons within a deadline). */
+class HaulContract(
+    val id: String,
+    val resource: ResourceType,
+    val requiredTons: Int,
+    val rewardPerTon: Int,
+    val deadlineHours: Float,
+    val originNameAr: String,
+    val originNameEn: String,
+    val destNameAr: String,
+    val destNameEn: String,
+    val destSeed: Long,
+    var deliveredTons: Int = 0,
+    var hoursLeft: Float = deadlineHours,
+    var accepted: Boolean = false,
+    var completed: Boolean = false
+) {
+    val progressFrac: Float get() = (deliveredTons.toFloat() / requiredTons.coerceAtLeast(1)).coerceIn(0f, 1f)
+}
+
+/** Section 9 (#427): Data courier contract — no cargo space needed. */
+class CourierContract(
+    val id: String,
+    val titleAr: String,
+    val titleEn: String,
+    val rewardCredits: Int,
+    val destSeed: Long,
+    val destNameAr: String,
+    val destNameEn: String,
+    val encrypted: Boolean = false,
+    var hoursLeft: Float = 18f,
+    var accepted: Boolean = false,
+    var delivered: Boolean = false
+)
+
+enum class PassengerKind(val nameAr: String, val nameEn: String, val payMult: Float) {
+    ECONOMY("درجة اقتصادية", "Economy Class", 1.0f),
+    VIP("مقصورة فاخرة VIP", "Luxury VIP Cabin", 2.4f),
+    TOURIST("سائح مجري", "Galactic Tourist", 1.6f),
+    SCIENTIST("بعثة علمية", "Science Expedition", 1.8f),
+    REFUGEE("لاجئ منكوب", "Crisis Refugee", 0.7f)
+}
+
+/** Section 9 (#433, #434): Passenger cabin contracts with in-flight requests. */
+class PassengerContract(
+    val id: String,
+    val kind: PassengerKind,
+    val nameAr: String,
+    val nameEn: String,
+    val rewardCredits: Int,
+    val destNameAr: String,
+    val destNameEn: String,
+    val destSeed: Long,
+    var satisfaction: Int = 100,
+    var requestAr: String = "",
+    var requestEn: String = "",
+    var requestFulfilled: Boolean = false,
+    var accepted: Boolean = false,
+    var delivered: Boolean = false
+)
+
+/** Section 9 (#431): Volatile / timed cargo that decays with heat & damage. */
+class VolatileCargoRun(
+    val resource: ResourceType,
+    var amount: Int,
+    var integrityPct: Float = 100f,
+    val heatSensitive: Boolean = true,
+    val explosive: Boolean = false
+)
+
+/** Section 9 (#417): Galactic bank loan with interest & legal consequences. */
+class BankLoan(
+    val id: String,
+    val principal: Int,
+    var remaining: Int,
+    val interestRatePct: Float,
+    var daysLeft: Int,
+    var daysOverdue: Int = 0,
+    var defaulted: Boolean = false
+)
+
+/** Section 9 (#420): Station auction lot (used ships & military blueprints). */
+class AuctionLot(
+    val id: String,
+    val titleAr: String,
+    val titleEn: String,
+    var currentBid: Int,
+    val isBlueprint: Boolean,
+    val ship: ShipHullType? = null,
+    val blueprintId: String? = null,
+    var hoursLeft: Float = 36f,
+    var sold: Boolean = false
+)
+
+/** Section 9 (#421): Component wear from use — needs replacement, not just repair. */
+class WearComponent(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val replacementCost: Int,
+    var wearPct: Float = 0f
+) {
+    val needsReplacement: Boolean get() = wearPct >= 85f
+}
+
+/** Section 9 (#419): Armed escort hire for high-risk hauls. */
+class EscortContract(
+    val id: String,
+    val callsignAr: String,
+    val callsignEn: String,
+    val firepower: Int,
+    val dailyCost: Int,
+    var daysLeft: Int = 3,
+    var piratesKilled: Int = 0
+)
+
+/** Section 9 (#435): Exclusive asteroid field mining rights (recurring yield). */
+class MiningRightsClaim(
+    val fieldId: String,
+    val systemSeed: Long,
+    val nameAr: String,
+    val nameEn: String,
+    val resource: ResourceType,
+    val dailyYield: Int,
+    var daysLeft: Int = 7
+)
+
+/** Section 9 (#444): Stranded ship refuelling contract in open space. */
+class RefuelJob(
+    val id: String,
+    val shipNameAr: String,
+    val shipNameEn: String,
+    val fuelNeeded: Float,
+    val rewardCredits: Int,
+    val pos: Vec3d = Vec3d.ZERO,
+    var rescued: Boolean = false
+)
+
+/** Section 9 (#425, #437, #448): Giant trade convoy vessels that move market prices. */
+class GiantTradeHauler(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    val cargoResource: ResourceType,
+    val cargoTons: Int,
+    var phase: Float = 0f,
+    var alive: Boolean = true,
+    var sabotaged: Boolean = false
+)
+
+/** Section 9 (#404): 7-day price history point for a commodity. */
+data class PriceHistoryPoint(val day: Int, val price: Int)
+
+/** Section 9 (#403): Trade route planner suggestion. */
+data class TradeRouteSuggestion(
+    val resource: ResourceType,
+    val fromStationAr: String,
+    val fromStationEn: String,
+    val toStationAr: String,
+    val toStationEn: String,
+    val buyPrice: Int,
+    val sellPrice: Int,
+    val distanceLy: Double
+) {
+    val profitPerTon: Int get() = (sellPrice - buyPrice).coerceAtLeast(0)
+}
+
+/** Section 9 (#411, #447): Daily profit & loss ledger row. */
+data class PnlEntry(
+    val day: Int,
+    val revenue: Int,
+    val expenses: Int,
+    val noteAr: String,
+    val noteEn: String
+) {
+    val net: Int get() = revenue - expenses
+}
+
+/** Section 9 (#445): Planetary rare export good unique to one world. */
+data class RareGood(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val resource: ResourceType,
+    val originSeed: Long,
+    val originAr: String,
+    val originEn: String,
+    val exportBonus: Int
+)
+
+/** Section 9 (#443): Geographic data listing on the free data market. */
+class GeoDataListing(
+    val id: String,
+    val planetNameAr: String,
+    val planetNameEn: String,
+    val systemNameAr: String,
+    val systemNameEn: String,
+    val valueCredits: Int,
+    val rare: Boolean = false,
+    var sold: Boolean = false
+)
+
+/** Section 9 (#447): Aggregate trade statistics. */
+data class TradeStatistics(
+    val totalTons: Int = 0,
+    val biggestDealCredits: Int = 0,
+    val totalProfit: Int = 0,
+    val profitPerLy: Double = 0.0,
+    val contractsCompleted: Int = 0
+)
+
+/** Section 9 (#424): Price manipulation / station siege state. */
+class MarketSiege(
+    val stationId: String,
+    val resource: ResourceType,
+    var hoursLeft: Float,
+    val priceMultiplier: Float = 2.2f
 )

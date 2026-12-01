@@ -21,6 +21,11 @@ import com.lotm.spaceodyssey.game.MineralCrust
 import com.lotm.spaceodyssey.game.NpcRole
 import com.lotm.spaceodyssey.game.OceanChemistry
 import com.lotm.spaceodyssey.game.OrdnanceType
+import com.lotm.spaceodyssey.game.OreGrade
+import com.lotm.spaceodyssey.game.CargoCondition
+import com.lotm.spaceodyssey.game.StationSpecialization
+import com.lotm.spaceodyssey.game.StockSector
+import com.lotm.spaceodyssey.game.WeaponType
 import com.lotm.spaceodyssey.game.PlanetSpecialClass
 import com.lotm.spaceodyssey.game.PlanetType
 import com.lotm.spaceodyssey.game.PlanetaryTerrain
@@ -43,9 +48,9 @@ import com.lotm.spaceodyssey.game.SystemEconState
 import com.lotm.spaceodyssey.game.ThrusterColor
 import com.lotm.spaceodyssey.game.UpgradeType
 import com.lotm.spaceodyssey.game.WeaponMountMode
-import com.lotm.spaceodyssey.game.WeaponType
 import com.lotm.spaceodyssey.game.WingmanCommand
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -969,5 +974,236 @@ class GalaxyAndGameTest {
         assertTrue(restored.player.unlockedHybridModules.contains(AlienHybridModule.BIO_HULL_REGEN))
         assertTrue(restored.player.grantedPermits.contains(MajorFaction.FRONTIER_EMPIRE))
         assertTrue(restored.player.aceRelationshipScore >= 1)
+    }
+
+    @Test
+    fun testSection9EconomyTradeIndustryAndManufacturing() {
+        val engine = GameEngine(soundEngine = null)
+        engine.player.credits = 200_000
+        val sys = engine.currentSystem()
+        val station = sys.stations.first()
+
+        // 1. Diverse commodities, specialization & live supply/demand pricing (#401, #402, #405, #436)
+        assertTrue("Must ship dozens of diverse commodities", ResourceType.entries.size >= 28)
+        assertTrue("Stations must have an economic specialization", StationSpecialization.entries.size >= 6)
+        val hydroPrice = engine.priceAtCurrentStation(ResourceType.HYDRO_FUEL)
+        station.stock[ResourceType.HYDRO_FUEL] = 2
+        station.demand[ResourceType.HYDRO_FUEL] = 2_500
+        val scarcePrice = engine.priceAtCurrentStation(ResourceType.HYDRO_FUEL)
+        assertTrue("Empty stock + high demand must raise the price ($hydroPrice -> $scarcePrice)", scarcePrice > hydroPrice)
+        station.stock[ResourceType.HYDRO_FUEL] = 4_000
+        station.demand[ResourceType.HYDRO_FUEL] = 40
+        assertTrue("Restocked market must be cheaper than the shortage", engine.priceAtCurrentStation(ResourceType.HYDRO_FUEL) < scarcePrice)
+
+        // Buying drains supply & raises the local price (#401)
+        val before = station.stock[ResourceType.IRON] ?: 0
+        assertTrue(engine.buyResource(ResourceType.IRON, 3))
+        assertTrue("Buying must deplete station supply", (station.stock[ResourceType.IRON] ?: 0) < before)
+
+        // 2. Trade route planner, price history & neighbour comparison (#403, #404, #426)
+        val routes = engine.computeTradeRoutes(5)
+        assertTrue("Trade route planner must find profitable routes", routes.isNotEmpty())
+        assertTrue("Every route needs positive profit", routes.all { it.profitPerTon > 0 })
+        val history = engine.priceHistoryFor(ResourceType.IRON)
+        assertTrue("Price history must hold up to 7 days", history.isNotEmpty() && history.size <= 7)
+        assertTrue("Neighbouring station comparison must return prices", engine.neighbouringStationPrices(ResourceType.HYDRO_FOOD, 3).isNotEmpty())
+
+        // 3. Crafting / refinery / in-flight synthesis (#406, #407, #408, #425)
+        engine.player.cargo.clear()
+        engine.player.addCargo(ResourceType.IRON, 12)
+        engine.player.addCargo(ResourceType.POLYMERS, 6)
+        engine.player.addCargo(ResourceType.SILVER, 6)
+        engine.player.addCargo(ResourceType.PURE_WATER, 4)
+        engine.player.addCargo(ResourceType.TITANIUM, 8)
+        engine.player.addCargo(ResourceType.ROBOTICS, 4)
+        val missilesBefore = engine.player.missiles
+        val missileRecipe = engine.craftingRecipes.first { it.id == "craft_missiles" }
+        assertNotNull("Missile synthesis must succeed", engine.craft(missileRecipe))
+        assertTrue("Synthesis must add ordnance", engine.player.missiles >= missilesBefore)
+        val refine = engine.craftingRecipes.first { it.id == "refine_titanium" }
+        assertNotNull("Refinery must refine ore", engine.craft(refine))
+        assertEquals("Refined alloys are 99% pure", OreGrade.PURE, engine.player.gradeOf(ResourceType.TITANIUM))
+        val chain = engine.craftingRecipes.first { it.id == "craft_afmu" }
+        assertNotNull("Crafting consumables with robotics must work", engine.craft(chain))
+
+        // Emergency fuel synthesis in deep space from hydrogen (#425)
+        engine.player.pos = Vec3d(0.0, 0.0, 0.0)
+        engine.player.fuel = 10f
+        engine.player.addCargo(ResourceType.HYDROGEN_FUEL, 2)
+        assertTrue(engine.synthesizeEmergencyFuel())
+        assertTrue("Field fuel synthesis must restore fuel", engine.player.fuel > 10f)
+
+        // 4. Station vault & blueprints (#409, #442)
+        engine.player.addCargo(ResourceType.GOLD, 4)
+        assertTrue(engine.depositToVault(ResourceType.GOLD, 2))
+        assertEquals(2, station.vault[ResourceType.GOLD])
+        assertTrue(engine.withdrawFromVault(ResourceType.GOLD, 1))
+        assertEquals(1, station.vault[ResourceType.GOLD])
+        val blueprint = GalaxyGenerator.ALL_GENERIC_BLUEPRINTS.first { it.tier <= station.techTier }
+        assertTrue("Buying a blueprint must vault it", engine.buyBlueprint(blueprint))
+        assertTrue(engine.player.blueprintVault.contains(blueprint.id))
+
+        // 5. Stock exchange, bank loans & trade license (#412, #417, #418)
+        assertTrue(engine.buyShares(StockSector.MINING_CORP, 2))
+        assertEquals(2, engine.player.stockHoldings[StockSector.MINING_CORP]?.shares)
+        assertTrue("Selling shares must return credits", engine.sellShares(StockSector.MINING_CORP, 1) > 0)
+        val creditsBeforeLoan = engine.player.credits
+        assertTrue(engine.takeBankLoan(1_500))
+        assertTrue(engine.player.credits > creditsBeforeLoan)
+        assertTrue(engine.player.loanDebtTotal() > 0)
+        assertTrue(engine.repayLoan(500))
+        assertTrue(engine.buyTradeLicense())
+        assertTrue(engine.player.tradeLicense)
+
+        // Docking fees are discounted by the license (#418, #429)
+        engine.currentSystem().stations.firstOrNull()?.let { engine.player.pos = it.pos + Vec3d(0.0, 0.0, 400.0) }
+        val feesBefore = engine.player.dockingFeesPaid
+        val feeCharged = engine.chargeDockingFees()
+        assertTrue("Docking must charge a nominal fee", feeCharged > 0)
+        assertEquals(feesBefore + feeCharged, engine.player.dockingFeesPaid)
+
+        // 6. Haul, courier & passenger contracts (#413, #427, #433, #434)
+        val hauls = engine.generateHaulContracts()
+        assertTrue("Haul contract board must be populated", hauls.isNotEmpty())
+        val haul = hauls.first()
+        assertTrue(engine.acceptHaulContract(haul.id))
+        engine.setActiveSystemDirect(engine.storySystems.first { it.seed == haul.destSeed })
+        engine.player.cargo.clear()
+        engine.player.addCargo(haul.resource, 30)
+        assertTrue("Haul delivery must pay out", engine.deliverHaulCargo(haul.id) > 0)
+
+        val couriers = engine.generateCourierContracts()
+        assertTrue("Courier board must be populated", couriers.isNotEmpty())
+        val courier = couriers.first()
+        assertTrue(engine.acceptCourierContract(courier.id))
+        engine.setActiveSystemDirect(engine.storySystems.first { it.seed == courier.destSeed })
+        assertTrue("Courier delivery must pay out", engine.deliverCourierContracts() > 0)
+
+        assertTrue(engine.buyPassengerCabin())
+        val pax = engine.pendingPassengerOffers().first()
+        assertTrue(engine.acceptPassengerContract(pax.id))
+        assertTrue(engine.fulfilPassengerRequest(pax.id))
+        engine.setActiveSystemDirect(engine.storySystems.first { it.seed == pax.destSeed })
+        assertTrue("Passenger delivery must pay out", engine.deliverPassengers() > 0)
+
+        // 7. Automated trade fleet & P&L ledger (#410, #411, #447)
+        assertTrue(engine.buyTradeFleetShip())
+        assertEquals(1, engine.player.tradeFleetShips.size)
+        assertTrue(engine.setTradeFleetRoute(0, ResourceType.HYDRO_FOOD))
+        engine.ledgerIncome(900, "اختبار", "test")
+        engine.ledgerExpense(300, "اختبار", "test")
+        assertTrue("P&L ledger must record entries", engine.player.pnlLedger.isNotEmpty())
+        val stats = engine.tradeStatistics()
+        assertTrue("Trade statistics must aggregate tonnage", stats.totalTons > 0)
+
+        // 8. Ore purity grades, jettison, smuggling & black market (#422, #415, #414, #416)
+        val oreSys = engine.storySystems[1]
+        engine.setActiveSystemDirect(oreSys)
+        engine.player.cargo.clear()
+        engine.player.addCargo(ResourceType.SILVER, 4)
+        engine.player.oreGrades[ResourceType.SILVER] = OreGrade.PURE
+        val creditsBeforeSale = engine.player.credits
+        assertTrue(engine.sellResource(ResourceType.SILVER, 1))
+        assertTrue("99% pure ore must sell above base value", engine.player.credits > creditsBeforeSale)
+
+        engine.player.addCargo(ResourceType.IRON, 4)
+        val cargoBeforeJettison = engine.player.usedCargo()
+        assertTrue(engine.jettisonCargo(ResourceType.IRON, 2) > 0)
+        assertTrue("Jettison must free cargo capacity", engine.player.usedCargo() < cargoBeforeJettison)
+
+        engine.player.cargo.clear()
+        engine.player.addCargo(ResourceType.ALIEN_RELICS, 2)
+        engine.registerStolenCargo(ResourceType.ALIEN_RELICS, 2)
+        assertFalse("Stolen lots can't be sold on the open market", engine.sellResource(ResourceType.ALIEN_RELICS, 1))
+        val bmStation = oreSys.stations.first()
+        bmStation.hasBlackMarket = true
+        engine.player.pos = bmStation.pos + Vec3d(0.0, 0.0, 300.0)
+        assertTrue("Black market must launder stolen relics", engine.sellToBlackMarket(ResourceType.ALIEN_RELICS, 1) > 0)
+        assertTrue(
+            "Stolen relics pay less than clean ones on the black market",
+            engine.blackMarketPrice(ResourceType.ALIEN_RELICS, CargoCondition.STOLEN) <
+                engine.blackMarketPrice(ResourceType.ALIEN_RELICS, CargoCondition.CLEAN)
+        )
+
+        // Stealth smuggling: silent running arms the approach (#414)
+        engine.player.addCargo(ResourceType.ALIEN_RELICS, 1)
+        engine.player.silentRunning = true
+        assertTrue(engine.armStealthSmuggling())
+        assertTrue("Armed stealth run must pass the police scan", engine.policeCargoScan())
+
+        // 9. Sieges, sabotage, refinery wear, escorts, mining rights, charity, home station (#419, #421, #424, #435, #438, #440, #441, #448, #449)
+        assertTrue(engine.launchMarketSiege(ResourceType.HYDRO_FUEL))
+        assertTrue("Siege must raise prices", engine.currentSystem().marketSieges.isNotEmpty())
+        engine.setActiveSystemDirect(engine.storySystems[2])
+        if (engine.currentSystem().giantHaulers.any { it.alive }) {
+            assertTrue(engine.sabotageRivalConvoy())
+        }
+        assertTrue(engine.hireEscort())
+        assertFalse(engine.player.escortContracts.isEmpty())
+        assertTrue(engine.buyMiningRights())
+        assertFalse(engine.player.miningRightsClaims.isEmpty())
+        assertTrue(engine.donateToCharity(600))
+        assertTrue(engine.player.charityDonated >= 600)
+        assertTrue(engine.setHomeStation())
+        assertNotNull(engine.player.homeStationId)
+        engine.player.credits = 50_000
+        assertTrue("Worn components must be replaceable", engine.replaceWornComponent("thruster_nozzle"))
+        assertTrue(engine.quickRearm())
+        assertTrue(engine.player.quickRearmCount >= 1)
+        engine.player.unlockedWeapons.add(WeaponType.RAILGUN)
+        assertTrue("Module recycling must yield rare metals", engine.recycleModules("weapon") > 0)
+
+        // 10. Auctions, rare goods, geo data & stranded refuelling (#420, #443, #444, #445)
+        val auctionSys = engine.storySystems.first { it.auctions.any { lot -> !lot.sold } }
+        engine.setActiveSystemDirect(auctionSys)
+        val lot = auctionSys.auctions.first { !it.sold }
+        engine.player.credits = 200_000
+        assertTrue(engine.placeAuctionBid(lot.id, lot.currentBid + 100))
+        val rare = auctionSys.rareGoodsMarket.first()
+        assertTrue(engine.buyRareGood(rare.id))
+        assertTrue("Rare export must pay a premium", engine.sellRareGoods(rare.id, 1) > 0)
+        val geoValue = engine.listGeographicData()
+        assertTrue(geoValue > 0)
+        val listing = engine.player.geoDataListings.first()
+        assertTrue(engine.sellGeoData(listing.id) > 0)
+        val refuelSys = engine.storySystems.first { s -> s.refuelJobs.any { !it.rescued } }
+        engine.setActiveSystemDirect(refuelSys)
+        engine.player.fuel = 100f
+        assertTrue("Stranded ship rescue must reward the commander", engine.rescueStrandedShip() > 0)
+
+        // 11. Station-tier ship availability (#450)
+        val catalog = engine.stationShipCatalog()
+        assertEquals(ShipHullType.entries.size, catalog.size)
+        val lowTier = auctionSys.stations.first().apply { techTier = 1 }
+        assertFalse("Tier-1 stations must not stock the Zenith flagship", lowTier.shipAvailability(ShipHullType.ZENITH))
+
+        // 12. Save / load round trip (#401, #410, #412, #417, #421, #445)
+        val json = SaveManager.serializeState(
+            engine.player,
+            engine.missions,
+            engine.storySystems,
+            engine.currentSystem(),
+            engine.wingman,
+            LoadedSettings()
+        )
+        val restored = GameEngine(soundEngine = null)
+        SaveManager.deserializeState(json, restored)
+        assertEquals(engine.player.tradeSkillLevel, restored.player.tradeSkillLevel)
+        assertEquals(engine.player.tradeFleetShips.size, restored.player.tradeFleetShips.size)
+        assertEquals(engine.player.bankLoans.size, restored.player.bankLoans.size)
+        assertEquals(engine.player.secondaryCurrency, restored.player.secondaryCurrency)
+        assertEquals(engine.player.homeStationId, restored.player.homeStationId)
+        assertTrue(restored.player.tradeLicense)
+        assertTrue(restored.player.unlockedBlueprints.isNotEmpty())
+        assertTrue(restored.player.wearComponents.any { it.wearPct >= 0f })
+        assertEquals(engine.player.gradeOf(ResourceType.SILVER), restored.player.gradeOf(ResourceType.SILVER))
+        assertEquals(engine.player.stockHoldings.size, restored.player.stockHoldings.size)
+        assertEquals(engine.player.haulContracts.size, restored.player.haulContracts.size)
+        assertEquals(engine.player.passengerContracts.size, restored.player.passengerContracts.size)
+        assertEquals(engine.player.miningRightsClaims.size, restored.player.miningRightsClaims.size)
+        assertEquals(engine.player.escortContracts.size, restored.player.escortContracts.size)
+        assertEquals(engine.player.pnlLedger.size, restored.player.pnlLedger.size)
+        assertEquals(engine.player.rareGoodsHeld.size, restored.player.rareGoodsHeld.size)
+        assertTrue(restored.player.geoDataListings.size == engine.player.geoDataListings.size)
     }
 }

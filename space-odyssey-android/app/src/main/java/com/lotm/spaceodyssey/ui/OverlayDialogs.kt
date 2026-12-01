@@ -20,6 +20,18 @@ import com.lotm.spaceodyssey.engine.OrbitalMechanics
 import com.lotm.spaceodyssey.engine.Vec3d
 import com.lotm.spaceodyssey.game.AlienHybridModule
 import com.lotm.spaceodyssey.game.ArmorComposite
+import com.lotm.spaceodyssey.game.AuctionLot
+import com.lotm.spaceodyssey.game.CargoCondition
+import com.lotm.spaceodyssey.game.ConsumableType
+import com.lotm.spaceodyssey.game.CraftingRecipe
+import com.lotm.spaceodyssey.game.HaulContract
+import com.lotm.spaceodyssey.game.OreGrade
+import com.lotm.spaceodyssey.game.PassengerContract
+import com.lotm.spaceodyssey.game.RareGood
+import com.lotm.spaceodyssey.game.ResourceType
+import com.lotm.spaceodyssey.game.ShipBlueprint
+import com.lotm.spaceodyssey.game.StationSpecialization
+import com.lotm.spaceodyssey.game.StockSector
 import com.lotm.spaceodyssey.game.EngineerSpecialist
 import com.lotm.spaceodyssey.game.FactionStandingTier
 import com.lotm.spaceodyssey.game.GameEngine
@@ -29,7 +41,6 @@ import com.lotm.spaceodyssey.game.Localization
 import com.lotm.spaceodyssey.game.MajorFaction
 import com.lotm.spaceodyssey.game.NpcRole
 import com.lotm.spaceodyssey.game.ProceduralGalaxy
-import com.lotm.spaceodyssey.game.ResourceType
 import com.lotm.spaceodyssey.game.ShieldClass
 import com.lotm.spaceodyssey.game.ShipHullType
 import com.lotm.spaceodyssey.game.ShipPaintJob
@@ -451,6 +462,8 @@ object OverlayDialogs {
     fun showStationDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
         engine.clearHeldInputs()
         engine.paused = true
+        // (#414, #429) Police cargo scan, docking/storage fees & automatic contract deliveries.
+        engine.performDockingProcedure()
         var activeTab = if (engine.canDockAtCurrentStation()) 0 else 5
 
         val root = LinearLayout(ctx).apply {
@@ -500,7 +513,8 @@ object OverlayDialogs {
                 Localization.tabShipyard(lang),
                 Localization.tabService(lang),
                 Localization.tabShipyardEngineering(lang),
-                Localization.tabGalNetDiplomacy(lang)
+                Localization.tabGalNetDiplomacy(lang),
+                Localization.tabEconomy(lang)
             )
             tabs.forEachIndexed { idx, label ->
                 val b = makeButton(
@@ -524,6 +538,7 @@ object OverlayDialogs {
                 3 -> buildServiceTab(ctx, engine, contentBox) { refresh(); onSaved() }
                 4 -> buildEngineeringTab(ctx, engine, contentBox, inStation = true) { refresh(); onSaved() }
                 5 -> buildGalNetDiplomacyTab(ctx, engine, contentBox) { refresh(); onSaved() }
+                6 -> buildEconomyTab(ctx, engine, contentBox) { refresh(); onSaved() }
             }
         }
 
@@ -1005,6 +1020,1022 @@ object OverlayDialogs {
         dlg.show()
         val dlgW = (ctx.resources.displayMetrics.widthPixels * 0.86f).toInt()
         dlg.window?.setLayout(dlgW, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    // =========================================================================
+    // Section 9 (#401-#450): Economy, Trade, Industry & Manufacturing tab
+    // =========================================================================
+    private fun sectionHeader(ctx: Context, lang: Language, title: String, accent: Int = 0xFF38BDF8.toInt()): TextView =
+        makeText(ctx, title, 13f, accent, true).apply {
+            setPadding(0, 14, 0, 6)
+        }
+
+    private fun buildEconomyTab(ctx: Context, engine: GameEngine, box: LinearLayout, onChanged: () -> Unit) {
+        val lang = engine.language
+        val sys = engine.currentSystem()
+        val st = sys.stations.firstOrNull()
+
+        if (st != null) {
+            val specName = Localization.text(lang, st.specialization.nameAr, st.specialization.nameEn)
+            val header = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = sciFiCardBg(0xFF0B1B2E.toInt(), 0xFF22D3EE.toInt())
+                setPadding(16, 12, 16, 12)
+            }
+            header.addView(
+                makeText(
+                    ctx,
+                    "${st.specialization.icon} ${Localization.specLabel(lang)}: $specName  |  ${Localization.tierLabel(lang)}: ${st.techTier}/4",
+                    12.5f, 0xFF38BDF8.toInt(), true
+                )
+            )
+            header.addView(
+                makeText(
+                    ctx,
+                    "🗓 ${Localization.text(lang, "يوم السوق", "Market Day")}: ${sys.marketDay}  |  ⛽ ${Localization.text(lang, "احتياطي الوقود", "Fuel reserve")}: ${st.fuelReservesPct.toInt()}%  |  🚀 ${Localization.text(lang, "سفن راسية", "Docked ships")}: ${st.dockedShipsHere}",
+                    11f, 0xFFCBD5E1.toInt()
+                )
+            )
+            if (sys.stationFuelShortage) {
+                header.addView(
+                    makeText(ctx, "⚠ " + Localization.text(lang, "نقص وقود — أسعار الهيدروجين مرتفعة!", "Fuel shortage — hydrogen prices surging!"), 11f, 0xFFF87171.toInt())
+                )
+            }
+            box.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 6
+            })
+        }
+
+        // ----------------------------------------------------------------
+        // 1. Live supply & demand market with 7-day history & neighbours (#401, #404, #422, #426, #416)
+        // ----------------------------------------------------------------
+        box.addView(sectionHeader(ctx, lang, "📈 ${Localization.marketTitle(lang)}"))
+        if (st != null) {
+            val sellAllBtn = makeButton(ctx, Localization.sellAll(lang), 0xFF15803D.toInt()) {
+                val earned = engine.sellAllCargo()
+                if (earned > 0) {
+                    engine.showBanner("+$earned CR")
+                    onChanged()
+                }
+            }
+            box.addView(sellAllBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 8
+            })
+
+            val neighborsBtn = makeButton(ctx, "🔭 ${Localization.neighborsLabel(lang)}", 0xFF0E7490.toInt()) {
+                engine.showBanner(
+                    engine.neighbouringStationPrices(ResourceType.HYDRO_FOOD, 3)
+                        .joinToString("  |  ") { "${it.first}: ${it.second} CR" }
+                        .ifEmpty { Localization.text(lang, "لا توجد محطات مجاورة", "No neighbouring stations") },
+                    4.0f
+                )
+            }
+            box.addView(neighborsBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 10
+            })
+
+            for (res in ResourceType.entries) {
+                val price = engine.priceAtCurrentStation(res)
+                val owned = engine.player.cargo[res] ?: 0
+                val supply = st.stock[res] ?: 0
+                val demand = st.demand[res] ?: 0
+                val trend = st.priceTrend(res)
+                val isContraband = sys.forbiddenResources.contains(res) || res.isContrabandDefault
+                val grade = engine.player.gradeOf(res)
+                val gradeTxt = if (res.appliesPurityGrades) " ${grade.badge}${grade.nameEn.substringBefore(' ')}" else ""
+                val trendTxt = when {
+                    trend > 2f -> "▲ ${trend.toInt()}%"
+                    trend < -2f -> "▼ ${(-trend).toInt()}%"
+                    else -> "◆"
+                }
+                val card = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = sciFiCardBg(0xFF0F172A.toInt(), if (isContraband) 0xFFEF4444.toInt() else 0xFF1E293B.toInt())
+                    setPadding(14, 9, 14, 9)
+                }
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+                info.addView(
+                    makeText(
+                        ctx,
+                        "${Localization.text(lang, res.nameAr, res.nameEn)}$gradeTxt${if (isContraband) " 🚫" else ""}",
+                        12.5f,
+                        if (isContraband) 0xFFFCA5A5.toInt() else Color.WHITE,
+                        true
+                    )
+                )
+                info.addView(
+                    makeText(
+                        ctx,
+                        "$price CR $trendTxt  |  ${Localization.text(lang, "لديك", "Owned")}: $owned  |  ${Localization.supplyLabel(lang)}: $supply ${Localization.demandLabel(lang)}: $demand",
+                        10.5f, 0xFF94A3B8.toInt()
+                    )
+                )
+                row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                val buyBtn = makeButton(
+                    ctx, "${Localization.buyBtn(lang)} +1", 0xFF0369A1.toInt(),
+                    enabled = engine.player.credits >= engine.negotiatedBuyPrice(res) && engine.player.freeCargo() >= 1 &&
+                        (!res.isRadioactive || engine.player.radiationShieldingOwned)
+                ) {
+                    if (engine.buyResource(res, 1)) onChanged()
+                }
+                val sellBtn = makeButton(ctx, "${Localization.sell(lang)} -1", 0xFFB45309.toInt(), enabled = owned > 0) {
+                    if (engine.sellResource(res, 1)) onChanged()
+                }
+                row.addView(buyBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = 5
+                })
+                row.addView(sellBtn)
+                card.addView(row)
+
+                if (owned > 0) {
+                    val actionRow = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        setPadding(0, 6, 0, 0)
+                    }
+                    val bmAvail = st.hasBlackMarket || engine.nearestAsteroidBaseInRange() != null
+                    if (bmAvail) {
+                        val cond = if ((engine.player.stolenCargoLots[res] ?: 0) > 0) CargoCondition.STOLEN
+                        else if ((engine.player.contaminatedLots[res] ?: 0) > 0) CargoCondition.CONTAMINATED
+                        else CargoCondition.CLEAN
+                        val bmPrice = engine.blackMarketPrice(res, cond)
+                        actionRow.addView(
+                            makeButton(ctx, "🕶 $bmPrice CR", 0xFF7E22CE.toInt()) {
+                                val payout = engine.sellToBlackMarket(res, 1)
+                                if (payout > 0) onChanged()
+                            },
+                            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 4 }
+                        )
+                    }
+                    actionRow.addView(
+                        makeButton(ctx, "📦 ${Localization.depositBtn(lang)}", 0xFF0F766E.toInt()) {
+                            if (engine.depositToVault(res, 1)) onChanged()
+                        },
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 4 }
+                    )
+                    actionRow.addView(
+                        makeButton(ctx, "🗑 ${Localization.jettisonBtn(lang)}", 0xFF7F1D1D.toInt()) {
+                            if (engine.jettisonCargo(res, 1) > 0) onChanged()
+                        },
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    )
+                    card.addView(actionRow)
+                }
+                card.addView(sparklineView(ctx, st.priceHistory[res] ?: emptyList()))
+                box.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = 6
+                })
+            }
+        }
+
+        // ----------------------------------------------------------------
+        // 2. Trade route planner (#403)
+        // ----------------------------------------------------------------
+        box.addView(sectionHeader(ctx, lang, "🧭 ${Localization.tradeRoutesTitle(lang)}", 0xFFFACC15.toInt()))
+        val routes = engine.computeTradeRoutes(5)
+        if (routes.isEmpty()) {
+            box.addView(makeText(ctx, Localization.text(lang, "لا توجد مسارات مربحة حالياً", "No profitable routes right now"), 11f, 0xFF94A3B8.toInt()))
+        } else {
+            for (r in routes) {
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = sciFiCardBg(0xFF0F172A.toInt(), 0xFFFACC15.toInt())
+                    setPadding(14, 8, 14, 8)
+                }
+                val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+                info.addView(makeText(ctx, Localization.text(lang, r.resource.nameAr, r.resource.nameEn), 12f, 0xFFFACC15.toInt(), true))
+                info.addView(
+                    makeText(
+                        ctx,
+                        "${Localization.text(lang, r.fromStationAr, r.fromStationEn)} → ${Localization.text(lang, r.toStationAr, r.toStationEn)}",
+                        10.5f, 0xFFCBD5E1.toInt()
+                    )
+                )
+                row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(makeText(ctx, "+${r.profitPerTon} CR/t\n${String.format("%.1f", r.distanceLy)} ly", 10.5f, 0xFF34D399.toInt(), true))
+                box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = 5
+                })
+            }
+        }
+
+        // ----------------------------------------------------------------
+        // 3. Crafting / Refinery / Workshop (#406, #407, #408, #425)
+        // ----------------------------------------------------------------
+        box.addView(sectionHeader(ctx, lang, "🏭 ${Localization.industryTitle(lang)}", 0xFFA855F7.toInt()))
+        for (recipe in engine.craftingRecipes) {
+            val inputsTxt = recipe.inputs.entries.joinToString(", ") { (res, qty) -> "${Localization.text(lang, res.nameAr, res.nameEn)} x$qty" }
+            val affordable = recipe.inputs.all { (res, qty) -> (engine.player.cargo[res] ?: 0) >= qty }
+            val card = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = sciFiCardBg(0xFF0F172A.toInt(), if (affordable) 0xFFA855F7.toInt() else 0xFF334155.toInt())
+                setPadding(14, 8, 14, 8)
+            }
+            val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            info.addView(makeText(ctx, Localization.text(lang, recipe.nameAr, recipe.nameEn), 12f, 0xFFC084FC.toInt(), true))
+            info.addView(makeText(ctx, inputsTxt, 10f, 0xFF94A3B8.toInt()))
+            card.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            card.addView(
+                makeButton(ctx, Localization.craftBtn(lang), 0xFF6D28D9.toInt(), enabled = affordable) {
+                    if (engine.craft(recipe) != null) onChanged()
+                }
+            )
+            box.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 5
+            })
+        }
+        box.addView(
+            makeButton(ctx, "⛽ ${Localization.emergencyFuelBtn(lang)}", 0xFF0F766E.toInt()) {
+                if (engine.synthesizeEmergencyFuel()) onChanged()
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 8
+            }
+        )
+
+        // ----------------------------------------------------------------
+        // 4. Station vault & secure blueprints (#409, #442)
+        // ----------------------------------------------------------------
+        if (st != null) {
+            box.addView(sectionHeader(ctx, lang, "🔐 ${Localization.vaultTitle(lang)}", 0xFF34D399.toInt()))
+            val stored = st.vault.entries.filter { it.value > 0 }
+            if (stored.isEmpty()) {
+                box.addView(makeText(ctx, Localization.text(lang, "المستودع فارغ — أودع بضائعك من السوق", "Vault empty — deposit cargo from the market"), 11f, 0xFF94A3B8.toInt()))
+            } else {
+                for ((res, qty) in stored) {
+                    val row = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = sciFiCardBg(0xFF0F172A.toInt(), 0xFF34D399.toInt())
+                        setPadding(14, 7, 14, 7)
+                    }
+                    row.addView(
+                        makeText(ctx, "${Localization.text(lang, res.nameAr, res.nameEn)} x$qty", 12f, Color.WHITE, true),
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    )
+                    row.addView(
+                        makeButton(ctx, Localization.withdrawBtn(lang), 0xFF15803D.toInt()) {
+                            if (engine.withdrawFromVault(res, 1)) onChanged()
+                        }
+                    )
+                    box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = 5
+                    })
+                }
+            }
+            val bps = engine.availableBlueprints()
+            if (bps.isNotEmpty()) {
+                box.addView(sectionHeader(ctx, lang, "📜 ${Localization.blueprintVaultTitle(lang)}", 0xFFFACC15.toInt()))
+                for (bp in bps) {
+                    val row = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = sciFiCardBg(0xFF0F172A.toInt(), 0xFFFACC15.toInt())
+                        setPadding(14, 8, 14, 8)
+                    }
+                    val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+                    info.addView(makeText(ctx, Localization.text(lang, bp.nameAr, bp.nameEn), 11.5f, 0xFFFACC15.toInt(), true))
+                    info.addView(makeText(ctx, Localization.text(lang, bp.descAr, bp.descEn), 10f, 0xFF94A3B8.toInt()))
+                    row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    row.addView(
+                        makeButton(ctx, "${bp.price} CR", 0xFFB45309.toInt(), enabled = engine.player.credits >= bp.price) {
+                            if (engine.buyBlueprint(bp)) onChanged()
+                        }
+                    )
+                    box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = 5
+                    })
+                }
+            }
+        }
+
+        // ----------------------------------------------------------------
+        // 5. Stock exchange (#412)
+        // ----------------------------------------------------------------
+        box.addView(sectionHeader(ctx, lang, "📊 ${Localization.stockMarketTitle(lang)}", 0xFF22D3EE.toInt()))
+        for (listing in engine.stockListings()) {
+            val holding = engine.player.stockHoldings[listing.sector]
+            val trend = listing.trendPct
+            val color = if (trend >= 0f) 0xFF34D399.toInt() else 0xFFF87171.toInt()
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = sciFiCardBg(0xFF0F172A.toInt(), 0xFF22D3EE.toInt())
+                setPadding(14, 8, 14, 8)
+            }
+            val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            info.addView(makeText(ctx, Localization.text(lang, listing.sector.nameAr, listing.sector.nameEn), 11.5f, 0xFF67E8F9.toInt(), true))
+            info.addView(
+                makeText(
+                    ctx,
+                    "${listing.price.toInt()} CR (${if (trend >= 0f) "+" else ""}${String.format("%.1f", trend)}%) | ${Localization.text(lang, "أسهمك", "Shares")}: ${holding?.shares ?: 0}",
+                    10f, color
+                )
+            )
+            row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(
+                makeButton(ctx, Localization.buyBtn(lang), 0xFF0369A1.toInt(), enabled = engine.player.credits >= listing.price.toInt()) {
+                    if (engine.buyShares(listing.sector, 1)) onChanged()
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = 4 }
+            )
+            row.addView(
+                makeButton(ctx, Localization.sellSharesBtn(lang), 0xFFB45309.toInt(), enabled = (holding?.shares ?: 0) > 0) {
+                    if (engine.sellShares(listing.sector, 1) > 0) onChanged()
+                }
+            )
+            box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 5
+            })
+        }
+
+        // ----------------------------------------------------------------
+        // 6. Bank loans & trade license (#417, #418)
+        // ----------------------------------------------------------------
+        box.addView(sectionHeader(ctx, lang, "🏦 ${Localization.bankTitle(lang)}", 0xFFF59E0B.toInt()))
+        val offer = engine.loanOffer()
+        val creditRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = sciFiCardBg(0xFF0F172A.toInt(), 0xFFF59E0B.toInt())
+            setPadding(14, 9, 14, 9)
+        }
+        val creditInfo = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        creditInfo.addView(
+            makeText(
+                ctx,
+                "${Localization.text(lang, "تقييم ائتماني", "Credit Score")}: ${engine.player.loanCreditScore}  |  ${Localization.text(lang, "دين قائم", "Outstanding debt")}: ${engine.player.loanDebtTotal()} CR",
+                11.5f, 0xFFFACC15.toInt(), true
+            )
+        )
+        creditInfo.addView(makeText(ctx, "${Localization.text(lang, "عرض قرض متاح", "Available loan offer")}: $offer CR", 10.5f, 0xFFCBD5E1.toInt()))
+        creditRow.addView(creditInfo, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        creditRow.addView(
+            makeButton(ctx, "${Localization.takeLoanBtn(lang)} +$offer", 0xFFB45309.toInt(), enabled = engine.player.bankLoans.size < 2) {
+                if (engine.takeBankLoan(offer)) onChanged()
+            }
+        )
+        box.addView(creditRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = 5
+        })
+        for (loan in engine.player.bankLoans) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = sciFiCardBg(0xFF1B0F0F.toInt(), 0xFFEF4444.toInt())
+                setPadding(14, 7, 14, 7)
+            }
+            row.addView(
+                makeText(
+                    ctx,
+                    "${Localization.text(lang, "متبقي", "Remaining")}: ${loan.remaining} CR | ${String.format("%.1f", loan.interestRatePct)}% | ${Localization.text(lang, "أيام", "days")}: ${loan.daysLeft}",
+                    11f, if (loan.daysOverdue > 0) 0xFFFCA5A5.toInt() else Color.WHITE, true
+                ),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            row.addView(
+                makeButton(ctx, Localization.repayLoanBtn(lang), 0xFF15803D.toInt(), enabled = engine.player.credits >= loan.remaining) {
+                    if (engine.repayLoan(loan.remaining)) onChanged()
+                }
+            )
+            box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 5
+            })
+        }
+        box.addView(
+            makeButton(
+                ctx,
+                if (engine.player.tradeLicense) "✅ ${Localization.licenseLabel(lang)}" else "📜 ${Localization.licenseLabel(lang)} (3200 CR)",
+                0xFF0E7490.toInt(),
+                enabled = !engine.player.tradeLicense && engine.player.credits >= 3200
+            ) {
+                if (engine.buyTradeLicense()) onChanged()
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 6
+            }
+        )
+        // Negotiation training (#430)
+        val skillRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = sciFiCardBg(0xFF0F172A.toInt(), 0xFF38BDF8.toInt())
+            setPadding(14, 9, 14, 9)
+        }
+        skillRow.addView(
+            makeText(ctx, "${Localization.tradeSkillLabel(lang)}: ${engine.player.tradeSkillLevel}/6", 12f, 0xFF38BDF8.toInt(), true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val trainCost = 800 * engine.player.tradeSkillLevel
+        skillRow.addView(
+            makeButton(
+                ctx, "${Localization.trainSkillLabel(lang)} (${trainCost} CR)", 0xFF0284C7.toInt(),
+                enabled = engine.player.tradeSkillLevel < 6 && engine.player.credits >= trainCost
+            ) {
+                if (engine.trainTradeSkill()) onChanged()
+            }
+        )
+        box.addView(skillRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = 6
+        })
+
+        // ----------------------------------------------------------------
+        // 7. Haul, courier, passenger contracts (#413, #427, #433, #434)
+        // ----------------------------------------------------------------
+        box.addView(sectionHeader(ctx, lang, "📋 ${Localization.contractBoardTitle(lang)}", 0xFFFACC15.toInt()))
+        for (contract in engine.generateHaulContracts()) {
+            if (contract.completed) continue
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = sciFiCardBg(0xFF0F172A.toInt(), 0xFFFACC15.toInt())
+                setPadding(14, 8, 14, 8)
+            }
+            val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            info.addView(
+                makeText(
+                    ctx,
+                    "${Localization.text(lang, contract.resource.nameAr, contract.resource.nameEn)} — ${contract.requiredTons} t",
+                    11.5f, 0xFFFACC15.toInt(), true
+                )
+            )
+            info.addView(
+                makeText(
+                    ctx,
+                    "→ ${Localization.text(lang, contract.destNameAr, contract.destNameEn)} | ${contract.rewardPerTon} CR/t | ⏱ ${contract.hoursLeft.toInt()}h",
+                    10f, 0xFFCBD5E1.toInt()
+                )
+            )
+            row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(
+                makeButton(
+                    ctx, Localization.acceptBtn(lang), 0xFF0F766E.toInt(),
+                    enabled = !contract.accepted
+                ) {
+                    if (engine.acceptHaulContract(contract.id)) onChanged()
+                }
+            )
+            box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 5
+            })
+        }
+        for (active in engine.player.haulContracts.filter { !it.completed }) {
+            box.addView(
+                makeButton(
+                    ctx,
+                    "${Localization.deliverBtn(lang)} ${active.resource.nameEn} (${active.deliveredTons}/${active.requiredTons})",
+                    0xFF15803D.toInt(),
+                    enabled = active.destSeed == engine.player.currentSystemSeed && (engine.player.cargo[active.resource] ?: 0) > 0
+                ) {
+                    if (engine.deliverHaulCargo(active.id) > 0) onChanged()
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = 5
+                }
+            )
+        }
+        for (courier in engine.generateCourierContracts()) {
+            if (courier.delivered) continue
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = sciFiCardBg(0xFF0F172A.toInt(), 0xFF22D3EE.toInt())
+                setPadding(14, 7, 14, 7)
+            }
+            val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            info.addView(makeText(ctx, Localization.text(lang, courier.titleAr, courier.titleEn), 11.5f, 0xFF67E8F9.toInt(), true))
+            info.addView(
+                makeText(
+                    ctx,
+                    "${courier.rewardCredits} CR → ${Localization.text(lang, courier.destNameAr, courier.destNameEn)} | ⏱ ${courier.hoursLeft.toInt()}h",
+                    10f, 0xFF94A3B8.toInt()
+                )
+            )
+            row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(
+                makeButton(ctx, Localization.acceptBtn(lang), 0xFF0284C7.toInt(), enabled = !courier.accepted) {
+                    if (engine.acceptCourierContract(courier.id)) onChanged()
+                }
+            )
+            box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 5
+            })
+        }
+        if (engine.player.courierContracts.any { it.destSeed == engine.player.currentSystemSeed }) {
+            box.addView(
+                makeButton(ctx, "📨 ${Localization.deliverBtn(lang)} (${Localization.courierTitle(lang)})", 0xFF15803D.toInt()) {
+                    if (engine.deliverCourierContracts() > 0) onChanged()
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = 6
+                }
+            )
+        }
+
+        // ----------------------------------------------------------------
+        // 8. Passengers, cabbins & in-flight requests (#432, #433, #434)
+        // ----------------------------------------------------------------
+        box.addView(sectionHeader(ctx, lang, "🛏 ${Localization.passengerTitle(lang)}", 0xFFC084FC.toInt()))
+        box.addView(
+            makeButton(
+                ctx,
+                "${Localization.text(lang, "تركيب مقصورة ركاب", "Install passenger cabin")} (${engine.player.passengerCabins}/3)",
+                0xFF7E22CE.toInt(),
+                enabled = engine.player.passengerCabins < 3 && engine.player.credits >= 1600 + engine.player.passengerCabins * 900
+            ) {
+                if (engine.buyPassengerCabin()) onChanged()
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 6
+            }
+        )
+        for (pax in engine.pendingPassengerOffers().take(3)) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = sciFiCardBg(0xFF0F172A.toInt(), 0xFFC084FC.toInt())
+                setPadding(14, 8, 14, 8)
+            }
+            val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            info.addView(makeText(ctx, "${pax.nameEn}", 11.5f, 0xFFE9D5FF.toInt(), true))
+            info.addView(
+                makeText(
+                    ctx,
+                    "${pax.rewardCredits} CR → ${Localization.text(lang, pax.destNameAr, pax.destNameEn)}\n${Localization.text(lang, pax.requestAr, pax.requestEn)}",
+                    10f, 0xFF94A3B8.toInt()
+                )
+            )
+            row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(
+                makeButton(ctx, Localization.acceptBtn(lang), 0xFF6D28D9.toInt(), enabled = engine.player.hasPassengerCargoSpace()) {
+                    if (engine.acceptPassengerContract(pax.id)) onChanged()
+                }
+            )
+            box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 5
+            })
+        }
+        for (pax in engine.player.passengerContracts.filter { it.accepted && !it.delivered }) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(14, 5, 14, 5)
+            }
+            row.addView(
+                makeText(
+                    ctx,
+                    "${pax.nameEn} ❤ ${pax.satisfaction}% → ${pax.destNameEn}",
+                    10.5f, 0xFFE9D5FF.toInt()
+                ),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            if (!pax.requestFulfilled) {
+                row.addView(
+                    makeButton(ctx, "✅ ${Localization.text(lang, "لبّ الطلب", "Fulfil")}", 0xFF15803D.toInt()) {
+                        if (engine.fulfilPassengerRequest(pax.id)) onChanged()
+                    }
+                )
+            }
+            box.addView(row)
+        }
+        if (engine.player.passengerContracts.any { it.destSeed == engine.player.currentSystemSeed }) {
+            box.addView(
+                makeButton(ctx, "🚏 ${Localization.deliverBtn(lang)} ${Localization.passengerTitle(lang)}", 0xFF0F766E.toInt()) {
+                    if (engine.deliverPassengers() > 0) onChanged()
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = 4
+                    bottomMargin = 6
+                }
+            )
+        }
+
+        // ----------------------------------------------------------------
+        // 9. Automated trade fleet & P&L (#410, #411, #447)
+        // ----------------------------------------------------------------
+        box.addView(sectionHeader(ctx, lang, "🚚 ${Localization.fleetTitle(lang)}", 0xFF34D399.toInt()))
+        box.addView(
+            makeButton(
+                ctx,
+                "${Localization.text(lang, "شراء سفينة شحن آلي", "Buy automated trade ship")} (${engine.tradeShipPrice(engine.player.tradeFleetShips.size)} CR)",
+                0xFF0F766E.toInt(),
+                enabled = engine.player.tradeFleetShips.size < 3 &&
+                    engine.player.credits >= engine.tradeShipPrice(engine.player.tradeFleetShips.size)
+            ) {
+                if (engine.buyTradeFleetShip()) onChanged()
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 6
+            }
+        )
+        for ((idx, ship) in engine.player.tradeFleetShips.withIndex()) {
+            val card = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = sciFiCardBg(0xFF0F172A.toInt(), 0xFF34D399.toInt())
+                setPadding(14, 8, 14, 8)
+            }
+            card.addView(makeText(ctx, "${Localization.text(lang, ship.nameAr, ship.nameEn)} — ${Localization.text(lang, ship.captainAr, ship.captainEn)}", 11.5f, 0xFF6EE7B7.toInt(), true))
+            card.addView(
+                makeText(
+                    ctx,
+                    "${Localization.text(lang, ship.resource.nameAr, ship.resource.nameEn)} | ${ship.cargoTons} t | ${Localization.text(lang, "أرباح كلية", "Total profit")}: ${ship.earnedTotal} CR | ${Localization.text(lang, "آخر رحلة", "Last run")}: ${ship.lastRunProfit} CR",
+                    10f, 0xFFCBD5E1.toInt()
+                )
+            )
+            card.addView(
+                makeText(
+                    ctx,
+                    "${Localization.text(lang, "هجمات قراصنة", "Pirate attacks")}: ${ship.attackedRuns} | ${Localization.text(lang, "أضرار", "Damage")}: ${ship.damagedPct.toInt()}%",
+                    10f, if (ship.attackedRuns > 0) 0xFFFCA5A5.toInt() else 0xFF94A3B8.toInt()
+                )
+            )
+            card.addView(
+                makeButton(ctx, "🔄 ${Localization.text(lang, "تغيير خط الشحن", "Reassign route")}", 0xFF0369A1.toInt()) {
+                    val next = ResourceType.entries[(ship.resource.ordinal + 1) % ResourceType.entries.size]
+                    if (engine.setTradeFleetRoute(idx, next)) onChanged()
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = 4
+                }
+            )
+            box.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 5
+            })
+        }
+        box.addView(sectionHeader(ctx, lang, "📉 ${Localization.pnlTitle(lang)}", 0xFFF87171.toInt()))
+        for (entry in engine.player.pnlLedger.takeLast(5).reversed()) {
+            val netColor = if (entry.net >= 0) 0xFF34D399.toInt() else 0xFFF87171.toInt()
+            box.addView(
+                makeText(
+                    ctx,
+                    "D${entry.day} — ${Localization.text(lang, "إيراد", "Revenue")}: ${entry.revenue} | ${Localization.text(lang, "مصروف", "Expense")}: ${entry.expenses} | ${Localization.text(lang, "صافي", "Net")}: ${entry.net}",
+                    10.5f, netColor
+                )
+            )
+        }
+        val stats = engine.tradeStatistics()
+        box.addView(
+            makeText(
+                ctx,
+                "${Localization.statsTitle(lang)}: ${stats.totalTons} t | ${Localization.text(lang, "أغلى صفقة", "Biggest deal")}: ${stats.biggestDealCredits} CR | ${Localization.text(lang, "ربح/سنة ضوئية", "Profit/ly")}: ${String.format("%.1f", stats.profitPerLy)}",
+                10.5f, 0xFFFACC15.toInt()
+            ).apply { setPadding(0, 4, 0, 10) }
+        )
+
+        // ----------------------------------------------------------------
+        // 10. Consumable shop & component maintenance (#428, #421, #432, #449)
+        // ----------------------------------------------------------------
+        box.addView(sectionHeader(ctx, lang, "🧰 ${Localization.shopTitle(lang)}", 0xFF38BDF8.toInt()))
+        for (type in ConsumableType.entries) {
+            if (st != null && st.techTier < type.minTechTier) continue
+            val affordable = if (type.engineerPrice > 0) engine.player.secondaryCurrency >= type.engineerPrice
+            else engine.player.credits >= type.price
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = sciFiCardBg(0xFF0F172A.toInt(), 0xFF38BDF8.toInt())
+                setPadding(14, 7, 14, 7)
+            }
+            row.addView(
+                makeText(
+                    ctx,
+                    "${Localization.text(lang, type.nameAr, type.nameEn)} — ${if (type.engineerPrice > 0) "${type.engineerPrice} ${Localization.eliteCreditsLabel(lang)}" else "${type.price} CR"}",
+                    11f, Color.WHITE, true
+                ),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            row.addView(
+                makeButton(ctx, Localization.buyBtn(lang), 0xFF0369A1.toInt(), enabled = affordable) {
+                    if (engine.buyConsumable(type)) onChanged()
+                }
+            )
+            box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 4
+            })
+        }
+        if (!engine.player.radiationShieldingOwned) {
+            box.addView(
+                makeButton(
+                    ctx, "☢ ${Localization.text(lang, "حاويات رصاصية للحمولات الإشعاعية", "Lead-shielded radioactive cargo racks")} (2400 CR)",
+                    0xFFB45309.toInt(),
+                    enabled = engine.player.credits >= 2400
+                ) {
+                    if (engine.buyRadiationShielding()) onChanged()
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = 2
+                    bottomMargin = 6
+                }
+            )
+        }
+        box.addView(
+            makeButton(ctx, "⚡ ${Localization.quickRearmBtn(lang)} (420 CR)", 0xFF0F766E.toInt(), enabled = engine.player.credits >= 420) {
+                if (engine.quickRearm()) onChanged()
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 8
+            }
+        )
+
+        box.addView(sectionHeader(ctx, lang, "🔧 ${Localization.maintenanceTitle(lang)}", 0xFFF59E0B.toInt()))
+        for (comp in engine.player.wearComponents) {
+            val color = when {
+                comp.wearPct >= 85f -> 0xFFF87171.toInt()
+                comp.wearPct >= 55f -> 0xFFFACC15.toInt()
+                else -> 0xFF34D399.toInt()
+            }
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(14, 5, 14, 5)
+            }
+            row.addView(
+                makeText(
+                    ctx,
+                    "${Localization.text(lang, comp.nameAr, comp.nameEn)} — ${comp.wearPct.toInt()}% ${if (comp.needsReplacement) "⚠" else ""}",
+                    11f, color, true
+                ),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            row.addView(
+                makeButton(
+                    ctx, "${Localization.text(lang, "تبديل", "Replace")} (${comp.replacementCost})",
+                    0xFFB45309.toInt(),
+                    enabled = comp.wearPct > 5f && engine.player.credits >= comp.replacementCost
+                ) {
+                    if (engine.replaceWornComponent(comp.id)) onChanged()
+                }
+            )
+            box.addView(row)
+        }
+
+        // ----------------------------------------------------------------
+        // 11. Auctions, sieges, sabotage, salvage, charity, home station (#420, #424, #438, #440, #441, #448, #450)
+        // ----------------------------------------------------------------
+        box.addView(sectionHeader(ctx, lang, "🔨 ${Localization.auctionTitle(lang)}", 0xFFFACC15.toInt()))
+        val auctions = sys.auctions.filter { !it.sold }
+        if (auctions.isEmpty()) {
+            box.addView(makeText(ctx, Localization.text(lang, "لا مزادات نشطة حالياً", "No active auctions"), 11f, 0xFF94A3B8.toInt()))
+        } else {
+            for (lot in auctions) {
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = sciFiCardBg(0xFF0F172A.toInt(), 0xFFFACC15.toInt())
+                    setPadding(14, 7, 14, 7)
+                }
+                val info = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+                info.addView(makeText(ctx, Localization.text(lang, lot.titleAr, lot.titleEn), 11f, 0xFFFACC15.toInt(), true))
+                info.addView(makeText(ctx, "${Localization.text(lang, "المزايدة الحالية", "Current bid")}: ${lot.currentBid} CR | ⏱ ${lot.hoursLeft.toInt()}h", 10f, 0xFF94A3B8.toInt()))
+                row.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(
+                    makeButton(
+                        ctx, Localization.bidBtn(lang), 0xFFB45309.toInt(),
+                        enabled = engine.player.credits >= lot.currentBid + 60
+                    ) {
+                        if (engine.placeAuctionBid(lot.id, lot.currentBid + 120)) onChanged()
+                    }
+                )
+                box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = 5
+                })
+            }
+        }
+
+        box.addView(sectionHeader(ctx, lang, "⚔ ${Localization.siegeTitle(lang)}", 0xFFEF4444.toInt()))
+        for (res in listOf(ResourceType.HYDROGEN_FUEL, ResourceType.MED_SUPPLIES, ResourceType.WEAPONS)) {
+            val active = sys.marketSieges.any { it.resource == res }
+            box.addView(
+                makeButton(
+                    ctx,
+                    "${if (active) "🔥" else "🧨"} ${Localization.seizeStationBtn(lang)}: ${Localization.text(lang, res.nameAr, res.nameEn)}",
+                    0xFF7F1D1D.toInt(),
+                    enabled = !active
+                ) {
+                    if (engine.launchMarketSiege(res)) onChanged()
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = 4
+                }
+            )
+        }
+        box.addView(
+            makeButton(ctx, "🏴‍☠️ ${Localization.sabotageTitle(lang)}", 0xFF7E22CE.toInt(), enabled = sys.giantHaulers.any { it.alive }) {
+                if (engine.sabotageRivalConvoy()) onChanged()
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 6
+            }
+        )
+        box.addView(sectionHeader(ctx, lang, "♻ ${Localization.salvageTitle(lang)}", 0xFF34D399.toInt()))
+        for (kind in listOf("weapon", "engine", "module")) {
+            val label = when (kind) {
+                "weapon" -> Localization.text(lang, "تدوير أسلحة غير مستخدمة", "Recycle unused weapons")
+                "engine" -> Localization.text(lang, "تدوير محركات قديمة", "Recycle old engines")
+                else -> Localization.text(lang, "تدوير وحدات نخبوية", "Recycle elite modules")
+            }
+            box.addView(
+                makeButton(ctx, "♻ $label", 0xFF0F766E.toInt()) {
+                    if (engine.recycleModules(kind) > 0) onChanged()
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = 4
+                }
+            )
+        }
+        box.addView(sectionHeader(ctx, lang, "❤ ${Localization.charitiesTitle(lang)}", 0xFFEC4899.toInt()))
+        box.addView(
+            makeButton(ctx, Localization.donateBtn(lang), 0xFFBE185D.toInt(), enabled = engine.player.credits >= 500) {
+                if (engine.donateToCharity(500)) onChanged()
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 6
+            }
+        )
+        val isHome = st != null && engine.player.homeStationId == st.id
+        box.addView(
+            makeButton(
+                ctx,
+                if (isHome) "🏠 ${Localization.text(lang, "محطتك الأم", "Your home station")} (${engine.player.homeStationLoyaltyPts}/40)"
+                else "🏠 ${Localization.homeStationBtn(lang)}",
+                0xFF0284C7.toInt(),
+                enabled = !isHome
+            ) {
+                if (engine.setHomeStation()) onChanged()
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 6
+            }
+        )
+
+        // ----------------------------------------------------------------
+        // 12. Rare goods, geo data, mining rights, escort, refuel jobs (#435, #443, #444, #445, #419)
+        // ----------------------------------------------------------------
+        box.addView(sectionHeader(ctx, lang, "💎 ${Localization.rareGoodsTitle(lang)}", 0xFFF472B6.toInt()))
+        for (good in sys.rareGoodsMarket) {
+            val held = engine.player.rareGoodsHeld[good.id] ?: 0
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = sciFiCardBg(0xFF0F172A.toInt(), 0xFFF472B6.toInt())
+                setPadding(14, 7, 14, 7)
+            }
+            row.addView(
+                makeText(ctx, "${Localization.text(lang, good.nameAr, good.nameEn)} (+${good.exportBonus} CR) ×$held", 11f, 0xFFFBCFE8.toInt(), true),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            row.addView(
+                makeButton(ctx, Localization.buyBtn(lang), 0xFF0369A1.toInt(), enabled = engine.player.credits >= 220 && engine.player.freeCargo() >= 1) {
+                    if (engine.buyRareGood(good.id)) onChanged()
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = 4 }
+            )
+            row.addView(
+                makeButton(ctx, Localization.text(lang, "تصدير", "Export"), 0xFFBE185D.toInt(), enabled = held > 0) {
+                    if (engine.sellRareGoods(good.id, 1) > 0) onChanged()
+                }
+            )
+            box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 5
+            })
+        }
+
+        box.addView(sectionHeader(ctx, lang, "🗺 ${Localization.geoDataTitle(lang)}", 0xFF22D3EE.toInt()))
+        box.addView(
+            makeButton(ctx, "🛰 ${Localization.text(lang, "مسح وإدراج بيانات كوكب", "Scan & list planet data")}", 0xFF0E7490.toInt()) {
+                if (engine.listGeographicData() > 0) onChanged()
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 5
+            }
+        )
+        for (listing in engine.player.geoDataListings) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(14, 5, 14, 5)
+            }
+            row.addView(
+                makeText(
+                    ctx,
+                    "${Localization.text(lang, listing.planetNameAr, listing.planetNameEn)} — ${listing.valueCredits * (if (listing.rare) 2 else 1)} CR${if (listing.rare) " ⭐" else ""}",
+                    10.5f, 0xFF67E8F9.toInt()
+                ),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            row.addView(
+                makeButton(ctx, Localization.text(lang, "بيع", "Sell"), 0xFFB45309.toInt()) {
+                    if (engine.sellGeoData(listing.id) > 0) onChanged()
+                }
+            )
+            box.addView(row)
+        }
+
+        box.addView(sectionHeader(ctx, lang, "⛏ ${Localization.miningRightsTitle(lang)}", 0xFFF59E0B.toInt()))
+        box.addView(
+            makeButton(ctx, "${Localization.text(lang, "شراء حقوق تنقيب حصرية", "Buy exclusive mining rights")} (2100 CR)", 0xFFB45309.toInt(), enabled = engine.player.credits >= 2100) {
+                if (engine.buyMiningRights()) onChanged()
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 4
+            }
+        )
+        for (claim in engine.player.miningRightsClaims) {
+            box.addView(
+                makeText(
+                    ctx,
+                    "⛏ ${Localization.text(lang, claim.nameAr, claim.nameEn)} — ${Localization.text(lang, claim.resource.nameAr, claim.resource.nameEn)} +${claim.dailyYield}/day (${claim.daysLeft}d)",
+                    10.5f, 0xFFFCD34D.toInt()
+                )
+            )
+        }
+
+        box.addView(sectionHeader(ctx, lang, "🛡 ${Localization.escrowTitle(lang)}", 0xFFA855F7.toInt()))
+        box.addView(
+            makeButton(ctx, "🛡 ${Localization.text(lang, "استئجار مرافقة مسلحة", "Hire armed escort")} (980 CR)", 0xFF6D28D9.toInt(), enabled = engine.player.credits >= 980 && engine.player.escortContracts.size < 2) {
+                if (engine.hireEscort()) onChanged()
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 4
+            }
+        )
+        for (escort in engine.player.escortContracts) {
+            box.addView(
+                makeText(
+                    ctx,
+                    "🛡 ${Localization.text(lang, escort.callsignAr, escort.callsignEn)} — FP ${escort.firepower} | ${escort.daysLeft}d",
+                    10.5f, 0xFFD8B4FE.toInt()
+                )
+            )
+        }
+        if (sys.refuelJobs.any { !it.rescued }) {
+            box.addView(
+                makeButton(ctx, "⛽ ${Localization.text(lang, "إنقاذ وتزويد سفينة منقطعة", "Rescue & refuel stranded ship")}", 0xFF15803D.toInt()) {
+                    if (engine.rescueStrandedShip() > 0) onChanged()
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = 4
+                    bottomMargin = 6
+                }
+            )
+        }
+
+        // ----------------------------------------------------------------
+        // 13. Smuggling & contraband handling (#414, #432, #416)
+        // ----------------------------------------------------------------
+        box.addView(sectionHeader(ctx, lang, "🕶 ${Localization.text(lang, "التهريب والتخفي", "Smuggling & Stealth")}", 0xFFEF4444.toInt()))
+        if (engine.player.contrabandAboardCheck()) {
+            box.addView(makeText(ctx, Localization.contrabandWarn(lang), 11f, 0xFFF87171.toInt(), true).apply { setPadding(0, 0, 0, 6) })
+        }
+        box.addView(
+            makeButton(ctx, "🕶 ${Localization.smugglerBtn(lang)}", 0xFF7F1D1D.toInt()) {
+                if (engine.armStealthSmuggling()) onChanged()
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 4
+            }
+        )
+
+        // ----------------------------------------------------------------
+        // 14. Station-tier ship availability (#450)
+        // ----------------------------------------------------------------
+        box.addView(sectionHeader(ctx, lang, "🚀 ${Localization.text(lang, "توفر السفن بحسب تطور المحطة", "Ship availability by station tier")}", 0xFF38BDF8.toInt()))
+        for ((hull, available) in engine.stationShipCatalog()) {
+            box.addView(
+                makeText(
+                    ctx,
+                    "${if (available) "✅" else "🚫"} ${Localization.text(lang, hull.nameAr, hull.nameEn)}",
+                    10.5f,
+                    if (available) 0xFF34D399.toInt() else 0xFF64748B.toInt()
+                )
+            )
+        }
+    }
+
+    /** (#404) Tiny 7-day sparkline chart for a commodity price history. */
+    private fun sparklineView(ctx: Context, history: List<com.lotm.spaceodyssey.game.PriceHistoryPoint>): View {
+        val barHolder = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 6, 0, 0)
+        }
+        if (history.isEmpty()) return barHolder
+        val maxPrice = history.maxOf { it.price }.coerceAtLeast(1)
+        val minPrice = history.minOf { it.price }
+        val span = (maxPrice - minPrice).coerceAtLeast(1)
+        for (p in history) {
+            val frac = ((p.price - minPrice).toFloat() / span).coerceIn(0f, 1f)
+            val col = if (frac > 0.66f) 0xFF34D399.toInt() else if (frac > 0.33f) 0xFFFACC15.toInt() else 0xFFF87171.toInt()
+            val bar = View(ctx).apply { setBackgroundColor(col) }
+            barHolder.addView(bar, LinearLayout.LayoutParams(0, (10 + (frac * 26).toInt()), 1f).apply {
+                marginEnd = 2
+            })
+        }
+        return barHolder
     }
 
     private fun buildGalNetDiplomacyTab(ctx: Context, engine: GameEngine, box: LinearLayout, onChanged: () -> Unit) {

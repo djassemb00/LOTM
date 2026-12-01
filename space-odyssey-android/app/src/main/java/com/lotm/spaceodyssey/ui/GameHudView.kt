@@ -148,7 +148,7 @@ class GameHudView(
     private var lastSnapshot: HudSnapshot? = null
 
     private enum class ContextMode {
-        NONE, DOCK, WARP, WORMHOLE, ORBITAL, SIGNAL, LAND_PLANET, SURFACE_POI, WELD_SHIP, STARPORT, RANSOM, SECTION8, FESTIVAL_RACE
+        NONE, DOCK, WARP, WORMHOLE, ORBITAL, SIGNAL, LAND_PLANET, SURFACE_POI, WELD_SHIP, STARPORT, RANSOM, SECTION8, FESTIVAL_RACE, REFUEL_SHIP
     }
 
     private val frameInvalidateRunnable = object : Runnable {
@@ -617,7 +617,7 @@ class GameHudView(
         val boxRight = w - 12f * d
         val boxLeft = boxRight - 252f * d
         val boxTop = 49f * d
-        val boxBottom = 200f * d
+        val boxBottom = 214f * d
         val box = RectF(boxLeft, boxTop, boxRight, boxBottom)
         canvas.drawRoundRect(box, 10f * d, 10f * d, bgPanelPaint)
         canvas.drawRoundRect(box, 10f * d, 10f * d, borderPaint)
@@ -755,6 +755,38 @@ class GameHudView(
                 boxTop + 148f * d,
                 subTextPaint
             )
+
+            // Section 9 (#401-#450): live economy, trade fleet & smuggling telemetry
+            val specTag = Localization.text(snap.language, snap.stationSpecialization.nameAr, snap.stationSpecialization.nameEn).take(12)
+            val sec9Status = buildString {
+                append("${snap.stationSpecialization.icon}$specTag T${snap.stationTechTier} · 🗓${snap.marketDay}")
+                if (snap.tradeSkillLevel > 1) append(" · 🤝${snap.tradeSkillLevel}")
+                if (snap.fleetShipCount > 0) append(" · 🚚${snap.fleetShipCount}")
+                if (snap.stolenLotsCount > 0) append(" · ☠${snap.stolenLotsCount}")
+                if (snap.contrabandAboard) append(" · 🚫SMUGGLE")
+                if (snap.volatileCargoActive) append(" · ☢${snap.volatileIntegrityPct.toInt()}%")
+                if (snap.passengerContractsActive > 0) append(" · 🛏${snap.passengerContractsActive}")
+                if (snap.loanDebtTotal > 0) append(" · 🏦${snap.loanDebtTotal}")
+                if (snap.wearAlertActive) append(" · ⚠WEAR")
+            }
+            subTextPaint.color = when {
+                snap.contrabandAboard || snap.wearAlertActive || snap.volatileIntegrityPct < 40f -> Color.rgb(248, 113, 113)
+                snap.fleetShipCount > 0 -> Color.rgb(52, 211, 153)
+                else -> Color.rgb(250, 204, 21)
+            }
+            canvas.drawText(
+                sec9Status,
+                boxLeft + 10f * d,
+                boxTop + 161f * d,
+                subTextPaint
+            )
+            if (snap.nearGiantHaulerName != null || snap.strandedShipNearby) {
+                val alert = snap.nearGiantHaulerName?.let {
+                    "🚢 " + Localization.text(snap.language, "قافلة عملاقة قريبة", "Giant convoy nearby")
+                } ?: "⛽ " + Localization.text(snap.language, "سفينة منقطعة تحتاج وقوداً", "Stranded ship needs fuel")
+                subTextPaint.color = Color.rgb(125, 211, 252)
+                canvas.drawText(alert, boxLeft + 10f * d, boxTop + 174f * d, subTextPaint)
+            }
         }
     }
 
@@ -864,6 +896,11 @@ class GameHudView(
                     label = Localization.btnQuarantineLocked(snap.language)
                     color = Color.rgb(239, 68, 68)
                 }
+            }
+            snap.strandedShipNearby && snap.flightDomain == FlightDomain.SPACE -> {
+                contextMode = ContextMode.REFUEL_SHIP
+                label = "⛽ " + Localization.text(snap.language, "إنقاذ سفينة منقطعة", "REFUEL STRANDED SHIP")
+                color = Color.rgb(249, 115, 22)
             }
             snap.nearEntityInteractLabel != null -> {
                 contextMode = ContextMode.SECTION8
@@ -1115,6 +1152,7 @@ class GameHudView(
                     ContextMode.RANSOM -> { engine.acceptPirateSurrender() }
                     ContextMode.SECTION8 -> { engine.interactWithNearestSection8Entity() }
                     ContextMode.FESTIVAL_RACE -> { engine.startFestivalRace() }
+                    ContextMode.REFUEL_SHIP -> { engine.rescueStrandedShip() }
                     ContextMode.NONE -> Unit
                 }
                 return

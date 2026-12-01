@@ -1491,6 +1491,39 @@ class SpaceRenderer(
                 drawLitObject(s, eModel, vanguardMesh, 0.68f)
             }
 
+            // Section 9 (#437): Giant automated trade haulers with cargo containers
+            for (h in sys.giantHaulers) {
+                if (!h.alive || h.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val hRel = (h.pos - smoothCamPos).toVec3()
+                s.setFloat("uFlash", if (h.sabotaged) 0.6f else 0f)
+                s.setFloat("uEmissive", 0.18f)
+                s.setVec3("uTintColor", if (h.sabotaged) 1.35f else 0.85f, if (h.sabotaged) 0.35f else 0.92f, 1.05f)
+                Mat4.composeTRS(hRel, Quat.fromAxisAngle(Vec3.UP, h.phase), Vec3(58f, 22f, 96f), modelMat)
+                s.setMat4("uModel", modelMat)
+                drawLitObject(s, cargoTugModel ?: titanModel, titanMesh ?: vanguardMesh, 0.8f)
+                // Stacked cargo pods along the spine
+                s.setVec3("uTintColor", h.cargoResource.colorR * 1.1f, h.cargoResource.colorG * 1.1f, h.cargoResource.colorB * 1.1f)
+                for (pod in 0 until 4) {
+                    val podOff = hRel + Vec3(0f, 26f, (pod - 1.5f) * 34f)
+                    Mat4.composeTRS(podOff, Quat.fromAxisAngle(Vec3.UP, h.phase), Vec3(26f, 18f, 24f), modelMat)
+                    s.setMat4("uModel", modelMat)
+                    drawLitObject(s, null, unitBoxMesh, 0.55f)
+                }
+            }
+
+            // Section 9 (#444): Stranded ships awaiting fuel in open space
+            for (job in sys.refuelJobs) {
+                if (job.rescued || job.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val jRel = (job.pos - smoothCamPos).toVec3()
+                val blink = 0.45f + 0.55f * abs(sin(engine.totalTime * 2.1f))
+                s.setFloat("uFlash", blink * 0.8f)
+                s.setFloat("uEmissive", 0.35f + blink * 0.35f)
+                s.setVec3("uTintColor", 1.25f, 0.55f, 0.25f)
+                Mat4.composeTRS(jRel, Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 0.12f), Vec3(16f, 16f, 22f), modelMat)
+                s.setMat4("uModel", modelMat)
+                drawLitObject(s, cargoTugModel ?: vanguardModel, vanguardMesh, 0.72f)
+            }
+
             // Homing 3D Torpedo Missiles (Kenney Rocket-A for agile fighters, Heavy Rocket-B for heavy ships & enemies)
             val playerUsesHeavyTorpedo = when (player.hullType) {
                 ShipHullType.TITAN, ShipHullType.CHALLENGER, ShipHullType.OMEN, ShipHullType.SAUCER, ShipHullType.ZENITH -> true

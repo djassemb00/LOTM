@@ -172,6 +172,298 @@ object SaveManager {
         root.put("medicalPermit", player.medicalPermit)
         root.put("colonizationProgress", player.colonizationProgress)
 
+        // Section 9: Economy, Trade, Industry & Manufacturing (401-450)
+        root.put("tradeSkillLevel", player.tradeSkillLevel)
+        root.put("tradeLicense", player.tradeLicense)
+        root.put("radiationShielding", player.radiationShieldingOwned)
+        root.put("passengerCabins", player.passengerCabins)
+        root.put("secondaryCurrency", player.secondaryCurrency)
+        root.put("homeStationId", player.homeStationId ?: "")
+        root.put("homeStationLoyalty", player.homeStationLoyaltyPts)
+        root.put("loyaltyTickets", player.loyaltyFreeTickets)
+        root.put("loanCreditScore", player.loanCreditScore)
+        root.put("totalTradedTons", player.totalTradedTons)
+        root.put("biggestDeal", player.biggestDealCredits)
+        root.put("totalTradeProfit", player.totalTradeProfit)
+        root.put("contractsCompleted", player.contractsCompletedCount)
+        root.put("dockingFeesPaid", player.dockingFeesPaid)
+        root.put("gateTollsPaid", player.gateTollsPaid)
+        root.put("charityDonated", player.charityDonated)
+        root.put("salvagedModules", player.salvagedModuleCount)
+        root.put("sabotageMissions", player.pirateSabotageMissionsDone)
+        root.put("jettisonCount", player.cargoJettisonCount)
+        root.put("rareGoodsCredit", player.rareGoodsSoldCredit)
+        root.put("geoDataCredits", player.geoDataCredits)
+        root.put("quickRearmCount", player.quickRearmCount)
+
+        val stolenObj = JSONObject()
+        for ((k, v) in player.stolenCargoLots) stolenObj.put(k.id, v)
+        root.put("stolenLots", stolenObj)
+        val contamObj = JSONObject()
+        for ((k, v) in player.contaminatedLots) contamObj.put(k.id, v)
+        root.put("contaminatedLots", contamObj)
+        val gradeObj = JSONObject()
+        for ((k, v) in player.oreGrades) gradeObj.put(k.id, v.name)
+        root.put("oreGrades", gradeObj)
+        val rareObj = JSONObject()
+        for ((k, v) in player.rareGoodsHeld) rareObj.put(k, v)
+        root.put("rareGoods", rareObj)
+        val bpArr = JSONArray()
+        for (bp in player.unlockedBlueprints) bpArr.put(bp)
+        root.put("blueprints", bpArr)
+
+        val wearArr = JSONArray()
+        for (w in player.wearComponents) {
+            val wo = JSONObject()
+            wo.put("id", w.id)
+            wo.put("wear", w.wearPct.toDouble())
+            wearArr.put(wo)
+        }
+        root.put("wear", wearArr)
+
+        val fleetArr = JSONArray()
+        for (f in player.tradeFleetShips) {
+            val fo = JSONObject()
+            fo.put("id", f.id)
+            fo.put("nameAr", f.nameAr)
+            fo.put("nameEn", f.nameEn)
+            fo.put("captainAr", f.captainAr)
+            fo.put("captainEn", f.captainEn)
+            fo.put("cargoTons", f.cargoTons)
+            fo.put("buyPrice", f.buyPrice)
+            fo.put("from", f.routeFromSeed)
+            fo.put("to", f.routeToSeed)
+            fo.put("resource", f.resource.id)
+            fo.put("earned", f.earnedTotal)
+            fo.put("lastProfit", f.lastRunProfit)
+            fo.put("attacked", f.attackedRuns)
+            fo.put("damaged", f.damagedPct.toDouble())
+            fleetArr.put(fo)
+        }
+        root.put("tradeFleet", fleetArr)
+
+        val stockArr = JSONArray()
+        for ((sector, holding) in player.stockHoldings) {
+            if (holding.shares <= 0) continue
+            val so = JSONObject()
+            so.put("sector", sector.id)
+            so.put("shares", holding.shares)
+            so.put("avg", holding.avgPrice.toDouble())
+            stockArr.put(so)
+        }
+        root.put("stocks", stockArr)
+
+        val loanArr = JSONArray()
+        for (loan in player.bankLoans) {
+            val lo = JSONObject()
+            lo.put("id", loan.id)
+            lo.put("principal", loan.principal)
+            lo.put("remaining", loan.remaining)
+            lo.put("rate", loan.interestRatePct.toDouble())
+            lo.put("daysLeft", loan.daysLeft)
+            lo.put("overdue", loan.daysOverdue)
+            lo.put("defaulted", loan.defaulted)
+            loanArr.put(lo)
+        }
+        root.put("bankLoans", loanArr)
+
+        val pnlArr = JSONArray()
+        for (e in player.pnlLedger) {
+            val eo = JSONObject()
+            eo.put("day", e.day)
+            eo.put("rev", e.revenue)
+            eo.put("exp", e.expenses)
+            eo.put("noteAr", e.noteAr)
+            eo.put("noteEn", e.noteEn)
+            pnlArr.put(eo)
+        }
+        root.put("pnlLedger", pnlArr)
+
+        val paxArr = JSONArray()
+        for (p in player.passengerContracts) {
+            if (p.delivered) continue
+            val po = JSONObject()
+            po.put("id", p.id)
+            po.put("kind", p.kind.name)
+            po.put("nameAr", p.nameAr)
+            po.put("nameEn", p.nameEn)
+            po.put("reward", p.rewardCredits)
+            po.put("destAr", p.destNameAr)
+            po.put("destEn", p.destNameEn)
+            po.put("destSeed", p.destSeed)
+            po.put("satisfaction", p.satisfaction)
+            po.put("requestAr", p.requestAr)
+            po.put("requestEn", p.requestEn)
+            po.put("requestFulfilled", p.requestFulfilled)
+            po.put("accepted", p.accepted)
+            paxArr.put(po)
+        }
+        root.put("passengers", paxArr)
+
+        val haulArr = JSONArray()
+        for (c in player.haulContracts) {
+            if (c.completed) continue
+            val co = JSONObject()
+            co.put("id", c.id)
+            co.put("resource", c.resource.id)
+            co.put("required", c.requiredTons)
+            co.put("rewardPerTon", c.rewardPerTon)
+            co.put("deadline", c.deadlineHours.toDouble())
+            co.put("originAr", c.originNameAr)
+            co.put("originEn", c.originNameEn)
+            co.put("destAr", c.destNameAr)
+            co.put("destEn", c.destNameEn)
+            co.put("destSeed", c.destSeed)
+            co.put("delivered", c.deliveredTons)
+            co.put("hoursLeft", c.hoursLeft.toDouble())
+            co.put("accepted", c.accepted)
+            haulArr.put(co)
+        }
+        root.put("haulContracts", haulArr)
+
+        val courArr = JSONArray()
+        for (c in player.courierContracts) {
+            if (c.delivered) continue
+            val co = JSONObject()
+            co.put("id", c.id)
+            co.put("titleAr", c.titleAr)
+            co.put("titleEn", c.titleEn)
+            co.put("reward", c.rewardCredits)
+            co.put("destSeed", c.destSeed)
+            co.put("destAr", c.destNameAr)
+            co.put("destEn", c.destNameEn)
+            co.put("encrypted", c.encrypted)
+            co.put("hoursLeft", c.hoursLeft.toDouble())
+            co.put("accepted", c.accepted)
+            courArr.put(co)
+        }
+        root.put("courierContracts", courArr)
+
+        val volArr = JSONArray()
+        for (v in player.volatileRuns) {
+            val vo = JSONObject()
+            vo.put("resource", v.resource.id)
+            vo.put("amount", v.amount)
+            vo.put("integrity", v.integrityPct.toDouble())
+            vo.put("heatSensitive", v.heatSensitive)
+            vo.put("explosive", v.explosive)
+            volArr.put(vo)
+        }
+        root.put("volatileRuns", volArr)
+
+        val rightsArr = JSONArray()
+        for (r in player.miningRightsClaims) {
+            val ro = JSONObject()
+            ro.put("fieldId", r.fieldId)
+            ro.put("systemSeed", r.systemSeed)
+            ro.put("nameAr", r.nameAr)
+            ro.put("nameEn", r.nameEn)
+            ro.put("resource", r.resource.id)
+            ro.put("yield", r.dailyYield)
+            ro.put("daysLeft", r.daysLeft)
+            rightsArr.put(ro)
+        }
+        root.put("miningRights", rightsArr)
+
+        val escortArr = JSONArray()
+        for (e in player.escortContracts) {
+            val eo = JSONObject()
+            eo.put("id", e.id)
+            eo.put("callsignAr", e.callsignAr)
+            eo.put("callsignEn", e.callsignEn)
+            eo.put("firepower", e.firepower)
+            eo.put("dailyCost", e.dailyCost)
+            eo.put("daysLeft", e.daysLeft)
+            eo.put("kills", e.piratesKilled)
+            escortArr.put(eo)
+        }
+        root.put("escorts", escortArr)
+
+        val geoArr = JSONArray()
+        for (g in player.geoDataListings) {
+            val go = JSONObject()
+            go.put("id", g.id)
+            go.put("planetAr", g.planetNameAr)
+            go.put("planetEn", g.planetNameEn)
+            go.put("sysAr", g.systemNameAr)
+            go.put("sysEn", g.systemNameEn)
+            go.put("value", g.valueCredits)
+            go.put("rare", g.rare)
+            geoArr.put(go)
+        }
+        root.put("geoListings", geoArr)
+
+        val marketArr = JSONArray()
+        for (sys in allToSave) {
+            for (st in sys.stations) {
+                val so = JSONObject()
+                so.put("id", st.id)
+                so.put("spec", st.specialization.id)
+                so.put("tier", st.techTier)
+                so.put("fuel", st.fuelReservesPct.toDouble())
+                so.put("day", sys.marketDay)
+                val stockObj = JSONObject()
+                val demandObj = JSONObject()
+                val vaultObj = JSONObject()
+                for (res in ResourceType.entries) {
+                    stockObj.put(res.id, st.stock[res] ?: 0)
+                    demandObj.put(res.id, st.demand[res] ?: 0)
+                    val v = st.vault[res] ?: 0
+                    if (v > 0) vaultObj.put(res.id, v)
+                }
+                so.put("stock", stockObj)
+                so.put("demand", demandObj)
+                so.put("vault", vaultObj)
+                marketArr.put(so)
+            }
+        }
+        root.put("stationMarkets", marketArr)
+
+        // Section 9: station-level auction lots, sieges & rare goods state
+        val aucArr = JSONArray()
+        val siegesArr = JSONArray()
+        val rareMarketArr = JSONArray()
+        for (sys in allToSave) {
+            for (lot in sys.auctions) {
+                if (lot.sold) continue
+                val lo = JSONObject()
+                lo.put("sysSeed", sys.seed)
+                lo.put("id", lot.id)
+                lo.put("titleAr", lot.titleAr)
+                lo.put("titleEn", lot.titleEn)
+                lo.put("bid", lot.currentBid)
+                lo.put("isBlueprint", lot.isBlueprint)
+                lo.put("ship", lot.ship?.id ?: "")
+                lo.put("blueprintId", lot.blueprintId ?: "")
+                lo.put("hoursLeft", lot.hoursLeft.toDouble())
+                aucArr.put(lo)
+            }
+            for (siege in sys.marketSieges) {
+                val so = JSONObject()
+                so.put("sysSeed", sys.seed)
+                so.put("stationId", siege.stationId)
+                so.put("resource", siege.resource.id)
+                so.put("hoursLeft", siege.hoursLeft.toDouble())
+                so.put("mult", siege.priceMultiplier.toDouble())
+                siegesArr.put(so)
+            }
+            for (rg in sys.rareGoodsMarket) {
+                val ro = JSONObject()
+                ro.put("sysSeed", sys.seed)
+                ro.put("id", rg.id)
+                ro.put("nameAr", rg.nameAr)
+                ro.put("nameEn", rg.nameEn)
+                ro.put("resource", rg.resource.id)
+                ro.put("originAr", rg.originAr)
+                ro.put("originEn", rg.originEn)
+                ro.put("bonus", rg.exportBonus)
+                rareMarketArr.put(ro)
+            }
+        }
+        root.put("auctions", aucArr)
+        root.put("marketSieges", siegesArr)
+        root.put("rareGoodsMarket", rareMarketArr)
+
         return root.toString()
     }
 
@@ -393,6 +685,372 @@ object SaveManager {
         player.aceRelationshipScore = root.optInt("aceRelationshipScore", 0).coerceAtLeast(0)
         player.medicalPermit = root.optBoolean("medicalPermit", false)
         player.colonizationProgress = root.optInt("colonizationProgress", 0).coerceIn(0, 100)
+
+        // Section 9 Restore
+        player.tradeSkillLevel = root.optInt("tradeSkillLevel", 1).coerceIn(1, 6)
+        player.tradeLicense = root.optBoolean("tradeLicense", false)
+        player.radiationShieldingOwned = root.optBoolean("radiationShielding", false)
+        player.passengerCabins = root.optInt("passengerCabins", 0).coerceIn(0, 3)
+        player.secondaryCurrency = root.optInt("secondaryCurrency", 12).coerceAtLeast(0)
+        val homeId = root.optString("homeStationId", "")
+        player.homeStationId = if (homeId.isEmpty()) null else homeId
+        player.homeStationLoyaltyPts = root.optInt("homeStationLoyalty", 0).coerceAtLeast(0)
+        player.loyaltyFreeTickets = root.optInt("loyaltyTickets", 0).coerceIn(0, 5)
+        player.loanCreditScore = root.optInt("loanCreditScore", 700).coerceIn(300, 850)
+        player.totalTradedTons = root.optInt("totalTradedTons", 0).coerceAtLeast(0)
+        player.biggestDealCredits = root.optInt("biggestDeal", 0).coerceAtLeast(0)
+        player.totalTradeProfit = root.optInt("totalTradeProfit", 0)
+        player.contractsCompletedCount = root.optInt("contractsCompleted", 0).coerceAtLeast(0)
+        player.dockingFeesPaid = root.optInt("dockingFeesPaid", 0).coerceAtLeast(0)
+        player.gateTollsPaid = root.optInt("gateTollsPaid", 0).coerceAtLeast(0)
+        player.charityDonated = root.optInt("charityDonated", 0).coerceAtLeast(0)
+        player.salvagedModuleCount = root.optInt("salvagedModules", 0).coerceAtLeast(0)
+        player.pirateSabotageMissionsDone = root.optInt("sabotageMissions", 0).coerceAtLeast(0)
+        player.cargoJettisonCount = root.optInt("jettisonCount", 0).coerceAtLeast(0)
+        player.rareGoodsSoldCredit = root.optInt("rareGoodsCredit", 0).coerceAtLeast(0)
+        player.geoDataCredits = root.optInt("geoDataCredits", 0).coerceAtLeast(0)
+        player.quickRearmCount = root.optInt("quickRearmCount", 0).coerceAtLeast(0)
+
+        player.stolenCargoLots.clear()
+        root.optJSONObject("stolenLots")?.let { obj ->
+            for (res in ResourceType.entries) {
+                val qty = obj.optInt(res.id, 0)
+                if (qty > 0) player.stolenCargoLots[res] = qty
+            }
+        }
+        player.contaminatedLots.clear()
+        root.optJSONObject("contaminatedLots")?.let { obj ->
+            for (res in ResourceType.entries) {
+                val qty = obj.optInt(res.id, 0)
+                if (qty > 0) player.contaminatedLots[res] = qty
+            }
+        }
+        player.oreGrades.clear()
+        root.optJSONObject("oreGrades")?.let { obj ->
+            for (res in ResourceType.entries) {
+                val g = OreGrade.entries.firstOrNull { it.name == obj.optString(res.id, "") }
+                if (g != null) player.oreGrades[res] = g
+            }
+        }
+        player.rareGoodsHeld.clear()
+        root.optJSONObject("rareGoods")?.let { obj ->
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                player.rareGoodsHeld[k] = obj.optInt(k, 0)
+            }
+        }
+        player.unlockedBlueprints.clear()
+        root.optJSONArray("blueprints")?.let { arr ->
+            for (i in 0 until arr.length()) player.unlockedBlueprints.add(arr.optString(i))
+        }
+        player.blueprintVault.clear()
+        player.blueprintVault.addAll(player.unlockedBlueprints)
+
+        root.optJSONArray("wear")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val wo = arr.optJSONObject(i) ?: continue
+                val id = wo.optString("id")
+                player.wearComponents.firstOrNull { it.id == id }?.wearPct =
+                    wo.optDouble("wear", 0.0).toFloat().coerceIn(0f, 100f)
+            }
+        }
+
+        player.tradeFleetShips.clear()
+        root.optJSONArray("tradeFleet")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val fo = arr.optJSONObject(i) ?: continue
+                val res = ResourceType.entries.firstOrNull { it.id == fo.optString("resource") } ?: ResourceType.HYDRO_FOOD
+                player.tradeFleetShips.add(
+                    TradeFleetShip(
+                        id = fo.optString("id"),
+                        nameAr = fo.optString("nameAr"),
+                        nameEn = fo.optString("nameEn"),
+                        captainAr = fo.optString("captainAr"),
+                        captainEn = fo.optString("captainEn"),
+                        cargoTons = fo.optInt("cargoTons", 120),
+                        buyPrice = fo.optInt("buyPrice", 5_200),
+                        routeFromSeed = fo.optLong("from", player.currentSystemSeed),
+                        routeToSeed = fo.optLong("to", player.currentSystemSeed),
+                        resource = res,
+                        earnedTotal = fo.optInt("earned", 0),
+                        lastRunProfit = fo.optInt("lastProfit", 0),
+                        attackedRuns = fo.optInt("attacked", 0),
+                        damagedPct = fo.optDouble("damaged", 0.0).toFloat().coerceIn(0f, 100f)
+                    )
+                )
+            }
+        }
+
+        player.stockHoldings.clear()
+        root.optJSONArray("stocks")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val so = arr.optJSONObject(i) ?: continue
+                val sector = StockSector.fromId(so.optString("sector")) ?: continue
+                player.stockHoldings[sector] = StockHolding(
+                    shares = so.optInt("shares", 0).coerceAtLeast(0),
+                    avgPrice = so.optDouble("avg", 0.0).toFloat()
+                )
+            }
+        }
+
+        player.bankLoans.clear()
+        root.optJSONArray("bankLoans")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val lo = arr.optJSONObject(i) ?: continue
+                player.bankLoans.add(
+                    BankLoan(
+                        id = lo.optString("id"),
+                        principal = lo.optInt("principal", 0),
+                        remaining = lo.optInt("remaining", 0),
+                        interestRatePct = lo.optDouble("rate", 12.0).toFloat(),
+                        daysLeft = lo.optInt("daysLeft", 12),
+                        daysOverdue = lo.optInt("overdue", 0),
+                        defaulted = lo.optBoolean("defaulted", false)
+                    )
+                )
+            }
+        }
+
+        player.pnlLedger.clear()
+        root.optJSONArray("pnlLedger")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val eo = arr.optJSONObject(i) ?: continue
+                player.pnlLedger.add(
+                    PnlEntry(
+                        day = eo.optInt("day", 1),
+                        revenue = eo.optInt("rev", 0),
+                        expenses = eo.optInt("exp", 0),
+                        noteAr = eo.optString("noteAr", ""),
+                        noteEn = eo.optString("noteEn", "")
+                    )
+                )
+            }
+        }
+
+        player.passengerContracts.clear()
+        root.optJSONArray("passengers")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val po = arr.optJSONObject(i) ?: continue
+                val kind = PassengerKind.entries.firstOrNull { it.name == po.optString("kind") } ?: PassengerKind.ECONOMY
+                player.passengerContracts.add(
+                    PassengerContract(
+                        id = po.optString("id"),
+                        kind = kind,
+                        nameAr = po.optString("nameAr"),
+                        nameEn = po.optString("nameEn"),
+                        rewardCredits = po.optInt("reward", 0),
+                        destNameAr = po.optString("destAr"),
+                        destNameEn = po.optString("destEn"),
+                        destSeed = po.optLong("destSeed", 0L),
+                        satisfaction = po.optInt("satisfaction", 100).coerceIn(0, 130),
+                        requestAr = po.optString("requestAr"),
+                        requestEn = po.optString("requestEn"),
+                        requestFulfilled = po.optBoolean("requestFulfilled", false),
+                        accepted = po.optBoolean("accepted", true)
+                    )
+                )
+            }
+        }
+
+        player.haulContracts.clear()
+        root.optJSONArray("haulContracts")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val co = arr.optJSONObject(i) ?: continue
+                val res = ResourceType.entries.firstOrNull { it.id == co.optString("resource") } ?: ResourceType.IRON
+                player.haulContracts.add(
+                    HaulContract(
+                        id = co.optString("id"),
+                        resource = res,
+                        requiredTons = co.optInt("required", 100),
+                        rewardPerTon = co.optInt("rewardPerTon", 20),
+                        deadlineHours = co.optDouble("deadline", 24.0).toFloat(),
+                        originNameAr = co.optString("originAr"),
+                        originNameEn = co.optString("originEn"),
+                        destNameAr = co.optString("destAr"),
+                        destNameEn = co.optString("destEn"),
+                        destSeed = co.optLong("destSeed", 0L),
+                        deliveredTons = co.optInt("delivered", 0),
+                        hoursLeft = co.optDouble("hoursLeft", 24.0).toFloat(),
+                        accepted = co.optBoolean("accepted", true)
+                    )
+                )
+            }
+        }
+
+        player.courierContracts.clear()
+        root.optJSONArray("courierContracts")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val co = arr.optJSONObject(i) ?: continue
+                player.courierContracts.add(
+                    CourierContract(
+                        id = co.optString("id"),
+                        titleAr = co.optString("titleAr"),
+                        titleEn = co.optString("titleEn"),
+                        rewardCredits = co.optInt("reward", 0),
+                        destSeed = co.optLong("destSeed", 0L),
+                        destNameAr = co.optString("destAr"),
+                        destNameEn = co.optString("destEn"),
+                        encrypted = co.optBoolean("encrypted", false),
+                        hoursLeft = co.optDouble("hoursLeft", 18.0).toFloat(),
+                        accepted = co.optBoolean("accepted", true)
+                    )
+                )
+            }
+        }
+
+        player.volatileRuns.clear()
+        root.optJSONArray("volatileRuns")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val vo = arr.optJSONObject(i) ?: continue
+                val res = ResourceType.entries.firstOrNull { it.id == vo.optString("resource") } ?: ResourceType.HYDROGEN_FUEL
+                player.volatileRuns.add(
+                    VolatileCargoRun(
+                        resource = res,
+                        amount = vo.optInt("amount", 1),
+                        integrityPct = vo.optDouble("integrity", 100.0).toFloat().coerceIn(0f, 100f),
+                        heatSensitive = vo.optBoolean("heatSensitive", true),
+                        explosive = vo.optBoolean("explosive", false)
+                    )
+                )
+            }
+        }
+
+        player.miningRightsClaims.clear()
+        root.optJSONArray("miningRights")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val ro = arr.optJSONObject(i) ?: continue
+                val res = ResourceType.entries.firstOrNull { it.id == ro.optString("resource") } ?: ResourceType.IRON
+                player.miningRightsClaims.add(
+                    MiningRightsClaim(
+                        fieldId = ro.optString("fieldId"),
+                        systemSeed = ro.optLong("systemSeed", 0L),
+                        nameAr = ro.optString("nameAr"),
+                        nameEn = ro.optString("nameEn"),
+                        resource = res,
+                        dailyYield = ro.optInt("yield", 3),
+                        daysLeft = ro.optInt("daysLeft", 7)
+                    )
+                )
+            }
+        }
+
+        player.escortContracts.clear()
+        root.optJSONArray("escorts")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val eo = arr.optJSONObject(i) ?: continue
+                player.escortContracts.add(
+                    EscortContract(
+                        id = eo.optString("id"),
+                        callsignAr = eo.optString("callsignAr"),
+                        callsignEn = eo.optString("callsignEn"),
+                        firepower = eo.optInt("firepower", 55),
+                        dailyCost = eo.optInt("dailyCost", 240),
+                        daysLeft = eo.optInt("daysLeft", 3),
+                        piratesKilled = eo.optInt("kills", 0)
+                    )
+                )
+            }
+        }
+
+        player.geoDataListings.clear()
+        root.optJSONArray("geoListings")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val go = arr.optJSONObject(i) ?: continue
+                player.geoDataListings.add(
+                    GeoDataListing(
+                        id = go.optString("id"),
+                        planetNameAr = go.optString("planetAr"),
+                        planetNameEn = go.optString("planetEn"),
+                        systemNameAr = go.optString("sysAr"),
+                        systemNameEn = go.optString("sysEn"),
+                        valueCredits = go.optInt("value", 0),
+                        rare = go.optBoolean("rare", false)
+                    )
+                )
+            }
+        }
+
+        root.optJSONArray("stationMarkets")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val so = arr.optJSONObject(i) ?: continue
+                val stId = so.optString("id")
+                val st = (systems + engine.currentSystem()).flatMap { it.stations }.firstOrNull { it.id == stId } ?: continue
+                StationSpecialization.fromId(so.optString("spec"))?.let { st.specialization = it }
+                st.techTier = so.optInt("tier", st.techTier).coerceIn(1, 4)
+                st.fuelReservesPct = so.optDouble("fuel", 100.0).toFloat().coerceIn(0f, 100f)
+                so.optJSONObject("stock")?.let { stockObj ->
+                    for (res in ResourceType.entries) st.stock[res] = stockObj.optInt(res.id, st.stock[res] ?: 0)
+                }
+                so.optJSONObject("demand")?.let { demandObj ->
+                    for (res in ResourceType.entries) st.demand[res] = demandObj.optInt(res.id, st.demand[res] ?: 0)
+                }
+                st.vault.clear()
+                so.optJSONObject("vault")?.let { vaultObj ->
+                    for (res in ResourceType.entries) {
+                        val qty = vaultObj.optInt(res.id, 0)
+                        if (qty > 0) st.vault[res] = qty
+                    }
+                }
+            }
+        }
+
+        // Section 9 station auctions, sieges & rare goods restore
+        root.optJSONArray("auctions")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val lo = arr.optJSONObject(i) ?: continue
+                val host = (systems + engine.currentSystem()).firstOrNull { it.seed == lo.optLong("sysSeed", 0L) } ?: continue
+                val shipId = lo.optString("ship", "")
+                host.auctions.add(
+                    AuctionLot(
+                        id = lo.optString("id"),
+                        titleAr = lo.optString("titleAr"),
+                        titleEn = lo.optString("titleEn"),
+                        currentBid = lo.optInt("bid", 0),
+                        isBlueprint = lo.optBoolean("isBlueprint", false),
+                        ship = ShipHullType.entries.firstOrNull { it.id == shipId },
+                        blueprintId = lo.optString("blueprintId", "").takeIf { it.isNotEmpty() },
+                        hoursLeft = lo.optDouble("hoursLeft", 24.0).toFloat()
+                    )
+                )
+            }
+        }
+        root.optJSONArray("marketSieges")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val so = arr.optJSONObject(i) ?: continue
+                val host = (systems + engine.currentSystem()).firstOrNull { it.seed == so.optLong("sysSeed", 0L) } ?: continue
+                val res = ResourceType.entries.firstOrNull { it.id == so.optString("resource") } ?: continue
+                host.marketSieges.add(
+                    MarketSiege(
+                        stationId = so.optString("stationId"),
+                        resource = res,
+                        hoursLeft = so.optDouble("hoursLeft", 4.0).toFloat(),
+                        priceMultiplier = so.optDouble("mult", 2.2).toFloat()
+                    )
+                )
+            }
+        }
+        root.optJSONArray("rareGoodsMarket")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val ro = arr.optJSONObject(i) ?: continue
+                val host = (systems + engine.currentSystem()).firstOrNull { it.seed == ro.optLong("sysSeed", 0L) } ?: continue
+                val res = ResourceType.entries.firstOrNull { it.id == ro.optString("resource") } ?: ResourceType.LUXURY_GOODS
+                if (host.rareGoodsMarket.none { it.id == ro.optString("id") }) {
+                    host.rareGoodsMarket.add(
+                        RareGood(
+                            id = ro.optString("id"),
+                            nameAr = ro.optString("nameAr"),
+                            nameEn = ro.optString("nameEn"),
+                            resource = res,
+                            originSeed = host.seed,
+                            originAr = ro.optString("originAr"),
+                            originEn = ro.optString("originEn"),
+                            exportBonus = ro.optInt("bonus", 420)
+                        )
+                    )
+                }
+            }
+        }
 
         return LoadedSettings(lang, gyro, assist, muted)
     }

@@ -601,7 +601,9 @@ object ProceduralGalaxy {
             marketMultipliers = market,
             faction = summary.controllingFaction,
             hasBlackMarket = summary.lawLevel == SystemLawLevel.ANARCHY || summary.dangerLevel >= 3,
-            government = govType
+            government = govType,
+            specialization = GalaxyGenerator.specializationFor(summary.storyIndex, summary.controllingFaction),
+            techTier = (2 + (summary.dangerLevel / 2)).coerceIn(1, 4)
         )
 
         val returnSeed = storySystems.firstOrNull()?.seed ?: 1001L
@@ -1727,7 +1729,9 @@ object GalaxyGenerator {
             marketMultipliers = market,
             faction = storyFaction,
             hasBlackMarket = index >= 1,
-            government = storyGov
+            government = storyGov,
+            specialization = specializationFor(index, storyFaction),
+            techTier = (2 + (danger / 2)).coerceIn(1, 4)
         )
 
         val gates = gateSpecs.mapIndexed { idx, g ->
@@ -2052,6 +2056,186 @@ object GalaxyGenerator {
             )
         )
         sys.forbiddenResources = forbidden
+        populateSection9Economy(sys, rng)
+    }
+
+    // =========================================================================
+    // Section 9 (#401-#450): Economy, Trade, Industry & Manufacturing
+    // =========================================================================
+    val ALL_GENERIC_BLUEPRINTS: List<ShipBlueprint> = listOf(
+        ShipBlueprint("bp_railgun", "مخطط مدفع ريلغن العسكري", "Military Railgun Blueprint", 2, 2100, "يفتح تصنيع مدفع ريلغن طويل المدى", "Unlocks long-range railgun fabrication", WeaponType.RAILGUN),
+        ShipBlueprint("bp_plasma", "مخطط مسرّع البلازما", "Plasma Accelerator Blueprint", 3, 3400, "يفتح مسرّع بلازما حراري-حركي", "Unlocks thermal-kinetic plasma accelerator", WeaponType.PLASMA_ACCEL),
+        ShipBlueprint("bp_repulsor", "مخطط شعاع الجاذبية العكسية", "Repulsor Beam Blueprint", 3, 3900, "يفتح شعاع جاذبية عكسي", "Unlocks repulsor gravity beam", WeaponType.REPULSOR_BEAM),
+        ShipBlueprint("bp_emp", "مخطط مدفع EMP التعطيلي", "EMP Cannon Blueprint", 2, 2600, "يفتح مدفع تعطيل EMP", "Unlocks EMP disruption cannon", WeaponType.EMP_CANNON)
+    )
+
+    fun specializationFor(index: Int, faction: MajorFaction): StationSpecialization = when {
+        faction == MajorFaction.MINING_SYNDICATE -> StationSpecialization.MINING_OUTPOST
+        faction == MajorFaction.AURELIAN_CONSORTIUM -> StationSpecialization.HIGH_TECH
+        faction == MajorFaction.INDEPENDENT_TRADERS -> StationSpecialization.INDUSTRIAL
+        faction == MajorFaction.EXPLORERS_GUILD -> StationSpecialization.TOURISM
+        faction == MajorFaction.CORSAIR_CLANS -> StationSpecialization.EXTRACTION
+        faction == MajorFaction.FRONTIER_EMPIRE -> StationSpecialization.MILITARY
+        faction == MajorFaction.ROGUE_AI_COLLECTIVE -> StationSpecialization.INDUSTRIAL
+        else -> when (index % 6) {
+            0 -> StationSpecialization.AGRICULTURAL
+            1 -> StationSpecialization.HIGH_TECH
+            2 -> StationSpecialization.MINING_OUTPOST
+            3 -> StationSpecialization.EXTRACTION
+            4 -> StationSpecialization.INDUSTRIAL
+            else -> StationSpecialization.MILITARY
+        }
+    }
+
+    /** (#402, #405, #436) Commodities a specialization naturally produces / consumes. */
+    fun producedGoods(spec: StationSpecialization): List<ResourceType> = when (spec) {
+        StationSpecialization.AGRICULTURAL -> listOf(ResourceType.HYDRO_FOOD, ResourceType.PURE_WATER, ResourceType.ANIMAL_MEAT, ResourceType.BIO_WASTE, ResourceType.TERRAFORM_KITS)
+        StationSpecialization.MINING_OUTPOST -> listOf(ResourceType.IRON, ResourceType.SILVER, ResourceType.GOLD, ResourceType.RARE_METALS, ResourceType.TITANIUM)
+        StationSpecialization.INDUSTRIAL -> listOf(ResourceType.ROBOTICS, ResourceType.POLYMERS, ResourceType.HULL_PLATES, ResourceType.CONSUMER_TECH, ResourceType.FUSION_CELLS)
+        StationSpecialization.HIGH_TECH -> listOf(ResourceType.QUANTUM_CHIPS, ResourceType.DATA_CORES, ResourceType.CONSUMER_TECH, ResourceType.MED_SUPPLIES, ResourceType.ROBOTICS)
+        StationSpecialization.EXTRACTION -> listOf(ResourceType.HYDROGEN_FUEL, ResourceType.URANIUM, ResourceType.PLASMA_CRYSTAL, ResourceType.DARK_MATTER, ResourceType.IRON)
+        StationSpecialization.TOURISM -> listOf(ResourceType.LUXURY_GOODS, ResourceType.GEMSTONES, ResourceType.HYDRO_FOOD, ResourceType.MED_SUPPLIES, ResourceType.PURE_WATER)
+        StationSpecialization.MILITARY -> listOf(ResourceType.WEAPONS, ResourceType.HULL_PLATES, ResourceType.ROBOTICS, ResourceType.FUSION_CELLS, ResourceType.MED_SUPPLIES)
+    }
+
+    fun populateSection9Economy(sys: StarSystem, rng: Random) {
+        for (st in sys.stations) {
+            val spec = specializationFor(sys.index, st.faction)
+            st.specialization = spec
+            st.techTier = when (spec) {
+                StationSpecialization.HIGH_TECH -> 4
+                StationSpecialization.MILITARY -> 3
+                StationSpecialization.INDUSTRIAL, StationSpecialization.TOURISM -> 3
+                StationSpecialization.EXTRACTION, StationSpecialization.MINING_OUTPOST -> 2
+                StationSpecialization.AGRICULTURAL -> 1
+            }.coerceAtMost(4)
+            val produced = producedGoods(spec)
+            val consumed = producedGoods(
+                StationSpecialization.entries[(spec.ordinal + 3) % StationSpecialization.entries.size]
+            )
+            // (#401) Live supply & demand pools for every commodity.
+            for (res in ResourceType.entries) {
+                val isProduced = produced.contains(res)
+                val isConsumed = consumed.contains(res)
+                val supplyBase = when {
+                    isProduced -> 900 + rng.nextInt(1600)
+                    isConsumed -> 40 + rng.nextInt(120)
+                    else -> 180 + rng.nextInt(420)
+                }
+                val demandBase = when {
+                    isConsumed -> 600 + rng.nextInt(1200)
+                    isProduced -> 60 + rng.nextInt(160)
+                    else -> 150 + rng.nextInt(400)
+                }
+                st.stock[res] = supplyBase
+                st.demand[res] = demandBase
+                // (#402, #405) Specializations bias base market multipliers so trade routes exist.
+                val bias = when {
+                    isProduced -> 0.72f + rng.nextFloat() * 0.18f
+                    isConsumed -> 1.14f + rng.nextFloat() * 0.42f
+                    else -> 0.92f + rng.nextFloat() * 0.30f
+                }
+                st.marketMultipliers[res] = ((st.marketMultipliers[res] ?: 1.0f) * 0.4f + bias * 0.6f).coerceIn(0.55f, 1.95f)
+                // (#404) Seed 7 days of price history so the chart is never empty.
+                val hist = ArrayList<PriceHistoryPoint>(7)
+                var drift = 1f
+                for (day in 0 until 7) {
+                    drift *= 1f + (rng.nextFloat() - 0.48f) * 0.06f
+                    hist.add(PriceHistoryPoint(day, (res.baseValue * st.marketMultipliers[res]!! * drift).toInt().coerceAtLeast(10)))
+                }
+                st.priceHistory[res] = hist
+            }
+            // (#442, #420) Blueprints available in the secure vault shop.
+            for (bp in ALL_GENERIC_BLUEPRINTS) {
+                if (bp.tier <= st.techTier && rng.nextFloat() < 0.55f) st.blueprintsOwned.add(bp.id)
+            }
+            // (#420) Station auctions for used hulls & military blueprints.
+            if (rng.nextFloat() < 0.75f) {
+                val hull = ShipHullType.entries.filter { it.price > 0 && st.shipAvailability(it) }.randomOrNull(rng)
+                if (hull != null) {
+                    sys.auctions.add(
+                        AuctionLot(
+                            id = "auc_${st.id}_${sys.auctions.size}",
+                            titleAr = "مزاد سفينة مستعملة: ${hull.nameAr}",
+                            titleEn = "Used Hull Auction: ${hull.nameEn}",
+                            currentBid = (hull.price * (0.55f + rng.nextFloat() * 0.25f)).toInt(),
+                            isBlueprint = false,
+                            ship = hull,
+                            hoursLeft = 18f + rng.nextFloat() * 30f
+                        )
+                    )
+                }
+            }
+            if (rng.nextFloat() < 0.5f) {
+                val bp = ALL_GENERIC_BLUEPRINTS.randomOrNull(rng) ?: ALL_GENERIC_BLUEPRINTS[0]
+                sys.auctions.add(
+                    AuctionLot(
+                        id = "aucbp_${st.id}_${sys.auctions.size}",
+                        titleAr = "مخطط عسكري سري: ${bp.nameAr}",
+                        titleEn = "Classified Blueprint: ${bp.nameEn}",
+                        currentBid = bp.price + rng.nextInt(900),
+                        isBlueprint = true,
+                        blueprintId = bp.id,
+                        hoursLeft = 12f + rng.nextFloat() * 24f
+                    )
+                )
+            }
+            st.dockedShipsHere = 2 + rng.nextInt(9)
+            st.fuelReservesPct = 55f + rng.nextFloat() * 45f
+        }
+
+        // (#437) Giant automated trade haulers moving between ports.
+        val anchor = sys.stations.firstOrNull()?.pos ?: Vec3d.ZERO
+        repeat(1 + rng.nextInt(2)) { i ->
+            val cargoRes = ResourceType.entries.random(rng)
+            sys.giantHaulers.add(
+                GiantTradeHauler(
+                    id = "hauler_${sys.id}_$i",
+                    nameAr = "سفينة الشحن العملاقة ${if (i == 0) "أطلس" else "بحرية"}",
+                    nameEn = "Giant Freighter ${if (i == 0) "Atlas" else "Leviathan"}",
+                    pos = anchor + Vec3d(18_000.0 + i * 9_000.0, 1_200.0, -22_000.0),
+                    cargoResource = cargoRes,
+                    cargoTons = 900 + rng.nextInt(2400)
+                )
+            )
+        }
+
+        // (#444) Stranded ships awaiting fuel in open space.
+        if (rng.nextFloat() < 0.65f) {
+            sys.refuelJobs.add(
+                RefuelJob(
+                    id = "refuel_${sys.id}",
+                    shipNameAr = "ناقلة ${sys.nameEn} المنقطعة",
+                    shipNameEn = "${sys.nameEn} Stranded Tanker",
+                    fuelNeeded = 22f + rng.nextFloat() * 30f,
+                    rewardCredits = 900 + rng.nextInt(900),
+                    pos = anchor + Vec3d(-32_000.0, -1_500.0, 24_000.0)
+                )
+            )
+        }
+
+        // (#445) One planetary rare export exclusive to this world.
+        val planet = sys.planets.firstOrNull()
+        if (planet != null) {
+            val rareRes = when (sys.index % 4) {
+                0 -> ResourceType.LUXURY_GOODS
+                1 -> ResourceType.GEMSTONES
+                2 -> ResourceType.MED_SUPPLIES
+                else -> ResourceType.CONSUMER_TECH
+            }
+            sys.rareGoodsMarket.add(
+                RareGood(
+                    id = "rare_${sys.id}",
+                    nameAr = "منتج ${planet.nameAr} الحصري",
+                    nameEn = "${planet.nameEn} Exclusive Export",
+                    resource = rareRes,
+                    originSeed = sys.seed,
+                    originAr = sys.nameAr,
+                    originEn = sys.nameEn,
+                    exportBonus = 320 + rng.nextInt(680)
+                )
+            )
+        }
     }
 
     fun generateLocalAsteroidCluster(

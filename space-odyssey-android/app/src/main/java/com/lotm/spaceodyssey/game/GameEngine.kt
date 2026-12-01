@@ -637,6 +637,7 @@ class GameEngine(
             updateSection6Subsystems(dt, sys)
             updateSection7Systems(dt, sys)
             updateSection8Systems(dt, sys)
+            updateSection9Economy(dt, sys)
             updateWingman(dt, sys)
             updateProbesAndDebris(dt, sys)
             updateWeaponsAndMining(dt, sys)
@@ -1893,6 +1894,11 @@ class GameEngine(
                     )
                 )
             }
+        }
+        // Section 9 (#422): Freshly mined ore is graded for purity (low/medium/99% pure).
+        if (ast.oreType.appliesPurityGrades) {
+            val purity = 30 + Random.nextInt(70)
+            player.oreGrades[ast.oreType] = OreGrade.fromPurity(purity)
         }
         val oreCount = 2 + Random.nextInt(3)
         for (i in 0 until oreCount) {
@@ -3660,17 +3666,145 @@ class GameEngine(
     fun priceAtCurrentStation(res: ResourceType): Int {
         val sys = currentSystem()
         val st = sys.stations.firstOrNull()
-        val mult = st?.marketMultipliers?.get(res) ?: 1.0f
-        val bhResearchBonus = if ((sys.starKind == StarKind.BLACK_HOLE || sys.starKind == StarKind.QUASAR) && !res.isOre) 1.60f else 1.0f
+        return marketPrice(st, res, sys.econState, sys.starKind)
+    }
+
+    /**
+     * Section 9 (#401): Real live supply/demand pricing.
+     * Price = base value x station multiplier x economic state x supply/demand imbalance,
+     * then biased by sieges (#424), fuel shortages (#436) and blockades.
+     */
+    fun marketPrice(st: SpaceStation?, res: ResourceType, econ: SystemEconState, starKind: StarKind): Int {
+        if (st == null) return res.baseValue
+        val mult = st.marketMultipliers[res] ?: 1.0f
+        val supply = (st.stock[res] ?: 400).coerceAtLeast(1)
+        val demand = (st.demand[res] ?: 400).coerceAtLeast(1)
+        // Scarcity multiplier: empty stock + high demand pushes prices far above base.
+        val imbalance = (demand.toFloat() / supply.toFloat()).coerceIn(0.35f, 3.2f)
+        val liveMult = 0.70f + 0.55f * imbalance
+        val bhResearchBonus = if ((starKind == StarKind.BLACK_HOLE || starKind == StarKind.QUASAR) && !res.isOre) 1.60f else 1.0f
         // Section 8 (#358, #377, #384): Economic State & Embargo/Outbreak 300% Surge!
         val econBonus = when {
-            (sys.econState == SystemEconState.OUTBREAK || sys.econState == SystemEconState.QUARANTINE) && res == ResourceType.MED_SUPPLIES -> 3.0f
-            sys.econState == SystemEconState.WAR && (res == ResourceType.TITANIUM || res == ResourceType.FUSION_CELLS) -> 2.4f
-            sys.econState == SystemEconState.FAMINE && res == ResourceType.MED_SUPPLIES -> 2.6f
-            sys.econState == SystemEconState.LOCKDOWN && res == ResourceType.QUANTUM_CHIPS -> 2.1f
-            else -> sys.econState.priceMult
+            (econ == SystemEconState.OUTBREAK || econ == SystemEconState.QUARANTINE) && res == ResourceType.MED_SUPPLIES -> 3.0f
+            econ == SystemEconState.WAR && (res == ResourceType.TITANIUM || res == ResourceType.FUSION_CELLS || res == ResourceType.WEAPONS) -> 2.4f
+            econ == SystemEconState.FAMINE && (res == ResourceType.MED_SUPPLIES || res == ResourceType.HYDRO_FOOD) -> 2.6f
+            econ == SystemEconState.LOCKDOWN && res == ResourceType.QUANTUM_CHIPS -> 2.1f
+            else -> econ.priceMult
         }
-        return (res.baseValue * mult * bhResearchBonus * econBonus).toInt().coerceAtLeast(10)
+        // (#405) Specialization bias: produced goods are cheap, consumed goods are dear.
+        val spec = if (GalaxyGenerator.producedGoods(st.specialization).contains(res)) 0.86f else 1.0f
+        // (#424) Pirate siege / price manipulation cartel premium.
+        val siegeMult = siegeMultiplierFor(st, res)
+        // (#436) Interconnected economy: drained fuel reserves spike hydrogen.
+        val fuelMult = if (res == ResourceType.HYDROGEN_FUEL && st.fuelReservesPct < 35f) 1.85f else 1.0f
+        return (res.baseValue * mult * liveMult * bhResearchBonus * econBonus * spec * siegeMult * fuelMult)
+            .toInt().coerceAtLeast(10)
+    }
+
+    /** (#424) Active siege on a specific station/commodity. */
+    fun currentSiegeFor(stationId: String, res: ResourceType?): MarketSiege? =
+        currentSystem().marketSieges.firstOrNull { it.stationId == stationId && (res == null || it.resource == res) }
+
+    /** (#424) Siege premium resolved in the system that actually owns the station. */
+    fun siegeMultiplierFor(st: SpaceStation, res: ResourceType): Float {
+        val owner = storySystems.firstOrNull { s -> s.stations.any { it.id == st.id } } ?: currentSystem()
+        val siege = owner.marketSieges.firstOrNull { it.stationId == st.id && it.resource == res } ?: return 1.0f
+        return siege.priceMultiplier
+    }
+
+    /** (#426) Neighbouring station comparison without travelling there. */
+    fun neighbouringStationPrices(res: ResourceType, limit: Int = 4): List<Triple<String, Int, Double>> {
+        val here = player.galPosLy
+        return storySystems
+            .filter { it.seed != player.currentSystemSeed }
+            .sortedBy { it.galPosLy.distanceTo(here) }
+            .take(limit)
+            .mapNotNull { sys ->
+                val st = sys.stations.firstOrNull() ?: return@mapNotNull null
+                val p = marketPrice(st, res, sys.econState, sys.starKind)
+                Triple(Localization.text(language, st.nameAr, st.nameEn), p, sys.galPosLy.distanceTo(here))
+            }
+    }
+
+    /** (#403) Trade route planner: best profit between nearby stations. */
+    fun computeTradeRoutes(limit: Int = 6): List<TradeRouteSuggestion> = synchronized(stateLock) {
+        val originSys = currentSystem()
+        val origin = originSys.stations.firstOrNull()
+        val out = ArrayList<TradeRouteSuggestion>()
+        if (origin != null) {
+            val neighbours = storySystems
+                .filter { it.seed != originSys.seed }
+                .sortedBy { it.galPosLy.distanceTo(originSys.galPosLy) }
+                .take(6)
+            for (res in ResourceType.entries) {
+                val buy = marketPrice(origin, res, originSys.econState, originSys.starKind)
+                for (n in neighbours) {
+                    val nst = n.stations.firstOrNull() ?: continue
+                    val sell = marketPrice(nst, res, n.econState, n.starKind)
+                    if (sell > buy + 6) {
+                        out.add(
+                            TradeRouteSuggestion(
+                                resource = res,
+                                fromStationAr = origin.nameAr,
+                                fromStationEn = origin.nameEn,
+                                toStationAr = nst.nameAr,
+                                toStationEn = nst.nameEn,
+                                buyPrice = buy,
+                                sellPrice = sell,
+                                distanceLy = n.galPosLy.distanceTo(originSys.galPosLy)
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        out.sortedByDescending { it.profitPerTon }.take(limit).toMutableList()
+    }
+
+    /** (#404) 7-day price history for a commodity at the current station. */
+    fun priceHistoryFor(res: ResourceType): List<PriceHistoryPoint> {
+        val st = currentSystem().stations.firstOrNull() ?: return emptyList()
+        return st.priceHistory[res] ?: emptyList()
+    }
+
+    /** (#430) Negotiation skill: sells +10% / buys -10% at higher trade skill. */
+    fun negotiatedSellPrice(res: ResourceType): Int {
+        val base = priceAtCurrentStation(res)
+        val bonus = 1f + (player.tradeSkillLevel - 1).coerceIn(0, 5) * 0.022f
+        return (base * bonus).toInt()
+    }
+
+    fun negotiatedBuyPrice(res: ResourceType): Int {
+        val disc = 1.0f - (player.factionTier(currentSystem().controllingFaction).discountPct / 100f)
+        val haggle = 1f - (player.tradeSkillLevel - 1).coerceIn(0, 5) * 0.02f
+        return (priceAtCurrentStation(res) * disc * haggle).toInt().coerceAtLeast(8)
+    }
+
+    fun trainTradeSkill(): Boolean = synchronized(stateLock) {
+        if (player.tradeSkillLevel >= 6) return false
+        val cost = 800 * player.tradeSkillLevel
+        if (player.credits < cost) return false
+        player.credits -= cost
+        player.tradeSkillLevel += 1
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "مهارة التجارة ${player.tradeSkillLevel}/6 — تفاوض أفضل!", "Trade Skill ${player.tradeSkillLevel}/6 — better haggling!"), 2.4f)
+        true
+    }
+
+    /** (#414, #429) Docking sequence: police cargo scan then docking & storage fees. */
+    fun performDockingProcedure(): Boolean = synchronized(stateLock) {
+        if (!canDockAtCurrentStation()) return false
+        val cleared = policeCargoScan()
+        if (!cleared) return false
+        chargeDockingFees()
+        deliverCouriersAndPassengers()
+        true
+    }
+
+    /** (#427, #433) Auto-deliver courier packets & passengers on arrival. */
+    fun deliverCouriersAndPassengers() {
+        deliverCourierContracts()
+        deliverPassengers()
     }
 
     fun canDockAtCurrentStation(): Boolean {
@@ -3680,22 +3814,65 @@ class GameEngine(
     }
 
     fun buyResource(res: ResourceType, amount: Int): Boolean = synchronized(stateLock) {
-        val disc = 1.0f - (player.factionTier(currentSystem().controllingFaction).discountPct / 100f)
-        val unitPrice = (priceAtCurrentStation(res) * disc).toInt().coerceAtLeast(8)
+        val sys = currentSystem()
+        val st = sys.stations.firstOrNull()
+        val unitPrice = negotiatedBuyPrice(res)
         val totalCost = unitPrice * amount
         if (player.credits < totalCost || player.freeCargo() < amount) return false
+        // (#432) Radioactive cargo needs lead-shielded racks.
+        if (res.isRadioactive && !player.radiationShieldingOwned) {
+            showBanner(Localization.text(language, "تحتاج حاويات رصاصية لحمل ${res.nameAr}!", "Lead-shielded racks required for ${res.nameEn}!"), 2.4f)
+            return false
+        }
         player.credits -= totalCost
         player.addCargo(res, amount)
+        // (#401) Live market: buying drains supply & reduces demand.
+        if (st != null) {
+            st.stock[res] = ((st.stock[res] ?: 0) - amount).coerceAtLeast(0)
+            st.demand[res] = ((st.demand[res] ?: 0) - amount).coerceAtLeast(0)
+            st.recordPrice(res, sys.marketDay, marketPrice(st, res, sys.econState, sys.starKind))
+        }
+        // (#422) Purchased ore is graded by purity.
+        if (res.appliesPurityGrades) player.oreGrades[res] = OreGrade.fromPurity(55 + Random.nextInt(45))
+        // (#431) Fuel & plasma lots are volatile: they decay with heat and can detonate.
+        if (res == ResourceType.HYDROGEN_FUEL || res == ResourceType.PLASMA_CRYSTAL) {
+            val existing = player.volatileRuns.firstOrNull { it.resource == res }
+            if (existing != null) existing.amount += amount
+            else player.volatileRuns.add(
+                VolatileCargoRun(res, amount, 100f, heatSensitive = true, explosive = res == ResourceType.PLASMA_CRYSTAL)
+            )
+        }
+        ledgerExpense(totalCost, "شراء ${amount} طن ${res.nameAr}", "Bought $amount t ${res.nameEn}")
+        player.totalTradedTons += amount
         soundEngine?.playPickup()
         return true
     }
 
     fun sellResource(res: ResourceType, amount: Int): Boolean = synchronized(stateLock) {
+        // (#414, #416) Stolen/contaminated lots must go through the black market instead.
+        if ((player.stolenCargoLots[res] ?: 0) > 0) {
+            showBanner(Localization.text(language, "هذه الشحنة مسروقة — بِعها في السوق السوداء!", "Stolen lot — sell it on the Black Market!"), 2.4f)
+            return false
+        }
         val qty = player.removeCargo(res, amount)
         if (qty <= 0) return false
         val sys = currentSystem()
-        val earned = priceAtCurrentStation(res) * qty
+        val st = sys.stations.firstOrNull()
+        // (#422) Ore purity grade multiplies the payout.
+        val gradeMult = if (res.appliesPurityGrades) player.gradeOf(res).valueMult else 1f
+        // (#430) Negotiation bonus on every sale.
+        val earned = (negotiatedSellPrice(res) * qty * gradeMult).toInt()
         player.credits += earned
+        player.totalTradeProfit += earned
+        player.totalTradedTons += qty
+        if (earned > player.biggestDealCredits) player.biggestDealCredits = earned
+        // (#401, #436) Selling floods local supply, lowering future prices.
+        if (st != null) {
+            st.stock[res] = (st.stock[res] ?: 0) + qty
+            st.demand[res] = ((st.demand[res] ?: 0) + qty / 2).coerceAtMost(2_500)
+            st.recordPrice(res, sys.marketDay, marketPrice(st, res, sys.econState, sys.starKind))
+        }
+        ledgerIncome(earned, "بيع $qty طن ${res.nameAr}", "Sold $qty t ${res.nameEn}")
         // Section 8 (#384, #385): Outbreak / Quarantine Medical Aid Relief
         if (res == ResourceType.MED_SUPPLIES && (sys.econState == SystemEconState.OUTBREAK || sys.econState == SystemEconState.QUARANTINE)) {
             player.medicalPermit = true
@@ -3715,16 +3892,33 @@ class GameEngine(
     }
 
     fun sellAllCargo(): Int = synchronized(stateLock) {
+        val sys = currentSystem()
+        val st = sys.stations.firstOrNull()
         var totalEarned = 0
+        val sold = ArrayList<ResourceType>()
         for (res in ResourceType.entries) {
             val qty = player.cargo[res] ?: 0
-            if (qty > 0) {
-                totalEarned += priceAtCurrentStation(res) * qty
+            if (qty > 0 && (player.stolenCargoLots[res] ?: 0) <= 0) {
+                val gradeMult = if (res.appliesPurityGrades) player.gradeOf(res).valueMult else 1f
+                totalEarned += (negotiatedSellPrice(res) * qty * gradeMult).toInt()
+                sold.add(res)
             }
         }
         if (totalEarned > 0) {
-            player.cargo.clear()
+            for (res in sold) {
+                val qty = player.cargo[res] ?: 0
+                player.removeCargo(res, qty)
+                player.totalTradedTons += qty
+                // (#401) Selling floods supply, deflating the local price.
+                if (st != null) {
+                    st.stock[res] = (st.stock[res] ?: 0) + qty
+                    st.recordPrice(res, sys.marketDay, marketPrice(st, res, sys.econState, sys.starKind))
+                }
+            }
             player.credits += totalEarned
+            player.totalTradeProfit += totalEarned
+            if (totalEarned > player.biggestDealCredits) player.biggestDealCredits = totalEarned
+            ledgerIncome(totalEarned, "بيع حمولة كاملة", "Sold full cargo")
             soundEngine?.playPickup()
         }
         return totalEarned
@@ -3774,6 +3968,18 @@ class GameEngine(
     }
 
     fun buyOrEquipShip(ship: ShipHullType): Boolean = synchronized(stateLock) {
+        // (#450) Hull availability is tied to station tech tier & industrial specialization.
+        val station = currentSystem().stations.firstOrNull()
+        if (station != null && !player.unlockedShips.contains(ship) && !station.shipAvailability(ship)) {
+            showBanner(
+                Localization.text(
+                    language,
+                    "هذه المحطة (${station.specialization.nameAr} مستوى ${station.techTier}) لا تبيع ${ship.nameAr}!",
+                    "This ${station.specialization.nameEn} station (tier ${station.techTier}) does not stock the ${ship.nameEn}!"
+                ), 2.8f
+            )
+            return false
+        }
         if (player.hullType != ship) {
             player.storedShips[player.hullType] = currentSystem().seed
         }
@@ -3949,8 +4155,12 @@ class GameEngine(
         val prize = target.bountyCredits * 2 + 450
         target.hp = 0f
         player.credits += prize
-        player.addCargo(ResourceType.ALIEN_RELICS, 1)
+        val relicTaken = player.addCargo(ResourceType.ALIEN_RELICS, 1)
         player.addCargo(ResourceType.TITANIUM, 2)
+        // (#414, #416) Boarded cargo is stolen — it must be laundered on the black market.
+        if (relicTaken > 0) {
+            player.stolenCargoLots[ResourceType.ALIEN_RELICS] = (player.stolenCargoLots[ResourceType.ALIEN_RELICS] ?: 0) + relicTaken
+        }
         player.enemiesDefeatedCount += 1
         gainXp(260)
         advanceMission(MissionType.BOUNTY, 1)
@@ -4955,6 +5165,1399 @@ class GameEngine(
         return Localization.text(language, choice.resultAr, choice.resultEn)
     }
 
+
+    // =========================================================================
+    // Section 9: Economy, Trade, Industry & Manufacturing (401-450)
+    // =========================================================================
+
+    val craftingRecipes: List<CraftingRecipe> = listOf(
+        CraftingRecipe(
+            "craft_missiles", "تصنيع صواريخ موجهة", "Synthesize Homing Missiles",
+            mapOf(ResourceType.IRON to 2, ResourceType.POLYMERS to 1),
+            CraftOutputKind.ORDNANCE, "missiles", 2
+        ),
+        CraftingRecipe(
+            "craft_chaff", "تصنيع رقائق مضللة", "Synthesize Chaff",
+            mapOf(ResourceType.SILVER to 1, ResourceType.POLYMERS to 1),
+            CraftOutputKind.CONSUMABLE, "chaff", 2
+        ),
+        CraftingRecipe(
+            "craft_heatsink", "تصنيع مبردات حرارية", "Synthesize Heat Sinks",
+            mapOf(ResourceType.PURE_WATER to 2, ResourceType.TITANIUM to 1),
+            CraftOutputKind.CONSUMABLE, "heatsink", 1
+        ),
+        CraftingRecipe(
+            "craft_afmu", "تصنيع شحنة إصلاح AFMU", "Synthesize AFMU Charge",
+            mapOf(ResourceType.ROBOTICS to 1, ResourceType.TITANIUM to 1),
+            CraftOutputKind.CONSUMABLE, "afmu", 1
+        ),
+        CraftingRecipe(
+            "refine_titanium", "تكرير سبيكة تيتانيوم نقية", "Refine Pure Titanium Alloy",
+            mapOf(ResourceType.IRON to 4, ResourceType.SILVER to 1),
+            CraftOutputKind.ALLOY, ResourceType.TITANIUM.id, 2
+        ),
+        CraftingRecipe(
+            "refine_gold", "تكرير سبائك ذهبية", "Refine Gold Bullion",
+            mapOf(ResourceType.GOLD to 3, ResourceType.IRON to 2),
+            CraftOutputKind.ALLOY, ResourceType.RARE_METALS.id, 2
+        ),
+        CraftingRecipe(
+            "refine_plasma", "تكرير بلورات بلازما نقية", "Refine Plasma Crystals",
+            mapOf(ResourceType.PLASMA_CRYSTAL to 3, ResourceType.URANIUM to 1),
+            CraftOutputKind.ALLOY, ResourceType.PLASMA_CRYSTAL.id, 2
+        ),
+        CraftingRecipe(
+            "workshop_railgun", "ورشة: مدفع ريلغن أسطوري", "Workshop: Legendary Railgun",
+            mapOf(ResourceType.TITANIUM to 4, ResourceType.QUANTUM_CHIPS to 2, ResourceType.HULL_PLATES to 2),
+            CraftOutputKind.MODULE, "bp_railgun", 1, 1800, true, 2
+        ),
+        CraftingRecipe(
+            "workshop_shield", "ورشة: مصفوفة درع أسطورية", "Workshop: Legendary Shield Matrix",
+            mapOf(ResourceType.TITANIUM to 3, ResourceType.QUANTUM_CHIPS to 3, ResourceType.ROBOTICS to 2),
+            CraftOutputKind.MODULE, "shield_matrix", 1, 2200, true, 3
+        )
+    )
+
+    private var marketTickTimer: Float = 0f
+    private var payrollTimer: Float = 0f
+    private var payrollDay: Int = 1
+
+    /** Writes an expense line into the daily P&L ledger (#411). */
+    fun ledgerExpense(amount: Int, noteAr: String, noteEn: String) {
+        if (amount <= 0) return
+        val day = currentSystem().marketDay
+        val existing = player.pnlLedger.lastOrNull()
+        if (existing != null && existing.day == day) {
+            player.pnlLedger[player.pnlLedger.size - 1] = existing.copy(
+                expenses = existing.expenses + amount,
+                noteAr = noteAr,
+                noteEn = noteEn
+            )
+        } else {
+            player.pnlLedger.add(PnlEntry(day, 0, amount, noteAr, noteEn))
+            while (player.pnlLedger.size > 14) player.pnlLedger.removeAt(0)
+        }
+    }
+
+    /** Writes a revenue line into the daily P&L ledger (#411). */
+    fun ledgerIncome(amount: Int, noteAr: String, noteEn: String) {
+        if (amount <= 0) return
+        val day = currentSystem().marketDay
+        val existing = player.pnlLedger.lastOrNull()
+        if (existing != null && existing.day == day) {
+            player.pnlLedger[player.pnlLedger.size - 1] = existing.copy(
+                revenue = existing.revenue + amount,
+                noteAr = noteAr,
+                noteEn = noteEn
+            )
+        } else {
+            player.pnlLedger.add(PnlEntry(day, amount, 0, noteAr, noteEn))
+            while (player.pnlLedger.size > 14) player.pnlLedger.removeAt(0)
+        }
+    }
+
+    /** (#447) Aggregated trade statistics for the commander. */
+    fun tradeStatistics(): TradeStatistics = TradeStatistics(
+        totalTons = player.totalTradedTons,
+        biggestDealCredits = player.biggestDealCredits,
+        totalProfit = player.totalTradeProfit,
+        profitPerLy = if (player.totalLyTraveled > 1.0) player.totalTradeProfit / player.totalLyTraveled else 0.0,
+        contractsCompleted = player.contractsCompletedCount
+    )
+
+    /** (#429, #418) Docking, storage & clearance fees — waived by licenses & loyalty. */
+    fun chargeDockingFees(): Int = synchronized(stateLock) {
+        val st = currentSystem().stations.firstOrNull() ?: return 0
+        val isHome = st.id == player.homeStationId
+        if (isHome && player.loyaltyFreeTickets > 0) {
+            player.loyaltyFreeTickets -= 1
+            showBanner(Localization.text(language, "تذكرة صيانة الولاء مجانية استُخدمت — رسوم الرسو 0 CR", "Home-station loyalty ticket used — zero docking fees"), 2.6f)
+            return 0
+        }
+        val base = 18 + st.techTier * 9 + (if (st.specialization == StationSpecialization.TOURISM) 22 else 0)
+        val licenseDisc = if (player.tradeLicense) 0.45f else 1f
+        val homeDisc = if (isHome) 0.5f else 1f
+        val fee = (base * licenseDisc * homeDisc).toInt()
+        if (player.credits < fee) {
+            showBanner(Localization.text(language, "رصيد غير كافٍ لرسوم الرسو ($fee CR)", "Not enough credits for docking fee ($fee CR)"), 2.4f)
+            return 0
+        }
+        player.credits -= fee
+        player.dockingFeesPaid += fee
+        ledgerExpense(fee, "رسوم رسو وتوقيف", "Docking & storage fees")
+        st.dockedShipsHere += 1
+        return fee
+    }
+
+    /** (#429) Reserve extra permanent storage at the current station. */
+    fun payStorageFee(): Boolean = synchronized(stateLock) {
+        val cost = 140
+        if (player.credits < cost) return false
+        player.credits -= cost
+        player.dockingFeesPaid += cost
+        ledgerExpense(cost, "رسوم تخزين مستودع", "Station vault storage fee")
+        soundEngine?.playClick()
+        true
+    }
+
+    /** (#409, #442) Deposit cargo and blueprints in the station vault. */
+    fun depositToVault(res: ResourceType, amount: Int): Boolean = synchronized(stateLock) {
+        val st = currentSystem().stations.firstOrNull() ?: return false
+        if ((player.cargo[res] ?: 0) < amount || amount <= 0) return false
+        player.removeCargo(res, amount)
+        st.vault[res] = (st.vault[res] ?: 0) + amount
+        st.vaultGrades[res] = player.gradeOf(res)
+        soundEngine?.playClick()
+        showBanner(Localization.text(language, "أُودع $amount ${res.nameAr} في المستودع (${st.vault[res]} إجمالي)", "Stored $amount ${res.nameEn} in vault (${st.vault[res]} total)"), 2.4f)
+        true
+    }
+
+    fun withdrawFromVault(res: ResourceType, amount: Int): Boolean = synchronized(stateLock) {
+        val st = currentSystem().stations.firstOrNull() ?: return false
+        val stored = st.vault[res] ?: 0
+        if (stored < amount || amount <= 0) return false
+        if (player.freeCargo() < amount) return false
+        st.vault[res] = stored - amount
+        if ((st.vault[res] ?: 0) <= 0) st.vault.remove(res)
+        player.addCargo(res, amount)
+        soundEngine?.playClick()
+        true
+    }
+
+    /** (#442) Buy a secure blueprint into the crash-proof vault. */
+    fun buyBlueprint(bp: ShipBlueprint): Boolean = synchronized(stateLock) {
+        if (player.unlockedBlueprints.contains(bp.id)) return false
+        if (player.credits < bp.price) return false
+        player.credits -= bp.price
+        player.unlockedBlueprints.add(bp.id)
+        player.blueprintVault.add(bp.id)
+        ledgerExpense(bp.price, "شراء مخطط ${bp.nameAr}", "Blueprint purchase ${bp.nameEn}")
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "مخطط ${bp.nameAr} محفوظ بأمان في خزنتك!", "${bp.nameEn} secured in your blueprint vault!"), 2.8f)
+        true
+    }
+
+    fun availableBlueprints(): List<ShipBlueprint> {
+        val st = currentSystem().stations.firstOrNull() ?: return emptyList()
+        return GalaxyGenerator.ALL_GENERIC_BLUEPRINTS.filter { it.tier <= st.techTier && !player.unlockedBlueprints.contains(it.id) }
+    }
+
+    /**
+     * (#406, #407, #408, #425) Crafting / synthesis / refinery / emergency fuel.
+     * Returns a human readable result message, or null on failure.
+     */
+    fun craft(recipe: CraftingRecipe): String? = synchronized(stateLock) {
+        val st = currentSystem().stations.firstOrNull()
+        val inFlight = player.flightDomain == FlightDomain.SPACE
+        if (recipe.requiresBlueprint && !player.unlockedBlueprints.contains(recipe.outputId)) {
+            showBanner(Localization.text(language, "تحتاج مخطط ${recipe.nameAr} أولاً!", "You need the ${recipe.nameEn} blueprint first!"), 2.4f)
+            return null
+        }
+        if (!inFlight && st != null && st.techTier < recipe.stationTierNeeded) {
+            showBanner(Localization.text(language, "هذه الورشة تحتاج محطة بمستوى ${recipe.stationTierNeeded}+", "This workshop needs a tier-${recipe.stationTierNeeded}+ station"), 2.4f)
+            return null
+        }
+        if (player.credits < recipe.creditCost) return null
+        for ((res, qty) in recipe.inputs) {
+            if ((player.cargo[res] ?: 0) < qty) {
+                showBanner(Localization.text(language, "مواد ناقصة: ${res.nameAr} x$qty", "Missing materials: ${res.nameEn} x$qty"), 2.4f)
+                return null
+            }
+        }
+        for ((res, qty) in recipe.inputs) player.removeCargo(res, qty)
+        if (recipe.creditCost > 0) {
+            player.credits -= recipe.creditCost
+            ledgerExpense(recipe.creditCost, "تكلفة تصنيع ${recipe.nameAr}", "Crafting cost ${recipe.nameEn}")
+        }
+        val msgAr: String
+        val msgEn: String
+        when (recipe.outputKind) {
+            CraftOutputKind.ORDNANCE -> {
+                if (recipe.outputId == "missiles") player.missiles = (player.missiles + recipe.outputAmount).coerceAtMost(player.maxMissiles() + 6)
+                else player.specialOrdnanceAmmo = (player.specialOrdnanceAmmo + recipe.outputAmount).coerceAtMost(16)
+                msgAr = "تم تصنيع ${recipe.outputAmount} ذخيرة: ${recipe.nameAr}"
+                msgEn = "Synthesized ${recipe.outputAmount} ordnance: ${recipe.nameEn}"
+            }
+            CraftOutputKind.CONSUMABLE -> {
+                when (recipe.outputId) {
+                    "chaff" -> player.chaffCharges = (player.chaffCharges + recipe.outputAmount).coerceAtMost(10)
+                    "flare" -> player.flareCharges = (player.flareCharges + recipe.outputAmount).coerceAtMost(10)
+                    "heatsink" -> player.heatSinkCharges = (player.heatSinkCharges + recipe.outputAmount).coerceAtMost(6)
+                    "afmu" -> player.afmuCharges = (player.afmuCharges + recipe.outputAmount).coerceAtMost(8)
+                    "limpet" -> player.limpetCharges = (player.limpetCharges + recipe.outputAmount).coerceAtMost(8)
+                }
+                msgAr = "تم تصنيع ${recipe.nameAr}"
+                msgEn = "Fabricated ${recipe.nameEn}"
+            }
+            CraftOutputKind.ALLOY -> {
+                val outRes = ResourceType.entries.firstOrNull { it.id == recipe.outputId } ?: ResourceType.TITANIUM
+                val added = player.addCargo(outRes, recipe.outputAmount)
+                player.oreGrades[outRes] = OreGrade.PURE
+                msgAr = "مصفاة: +$added ${outRes.nameAr} نقي 99%"
+                msgEn = "Refinery: +$added ${outRes.nameEn} (99% pure)"
+            }
+            CraftOutputKind.MODULE -> {
+                when (recipe.outputId) {
+                    "bp_railgun" -> {
+                        player.unlockedWeapons.add(WeaponType.RAILGUN)
+                        player.equippedWeapon = WeaponType.RAILGUN
+                    }
+                    "shield_matrix" -> player.shieldBoostersCount = (player.shieldBoostersCount + 2).coerceAtMost(4)
+                    else -> player.secondaryCurrency += 3
+                }
+                msgAr = "ورشة الهندسة: تمت صناعة ${recipe.nameAr}!"
+                msgEn = "Workshop: ${recipe.nameEn} forged!"
+            }
+            CraftOutputKind.CREDITS -> {
+                player.credits += recipe.outputAmount
+                msgAr = "+${recipe.outputAmount} CR"
+                msgEn = "+${recipe.outputAmount} CR"
+            }
+        }
+        gainXp(45)
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, msgAr, msgEn), 2.8f)
+        Localization.text(language, msgAr, msgEn)
+    }
+
+    /** (#425) Emergency fuel synthesis from hydrogen & crystals scooped in space. */
+    fun synthesizeEmergencyFuel(): Boolean = synchronized(stateLock) {
+        val st = currentSystem().stations.firstOrNull()
+        val nearSt = st != null && st.pos.distanceTo(player.pos) <= st.dockRangeMeters
+        val canField = (player.cargo[ResourceType.PURE_WATER] ?: 0) >= 1 || (player.cargo[ResourceType.HYDROGEN_FUEL] ?: 0) >= 1
+        when {
+            nearSt -> {
+                val cost = 240
+                if (player.credits < cost) false
+                else {
+                    player.credits -= cost
+                    player.fuel = player.maxFuelCapacity()
+                    ledgerExpense(cost, "تعبئة وقود بالمحطة", "Station refuel")
+                    soundEngine?.playPickup()
+                    showBanner(Localization.text(language, "خزانات الوقود ممتلئة من المحطة!", "Fuel tanks topped off at station!"), 2.2f)
+                    true
+                }
+            }
+            canField -> {
+                val fromHydrogen = (player.cargo[ResourceType.HYDROGEN_FUEL] ?: 0) >= 1
+                if (fromHydrogen) player.removeCargo(ResourceType.HYDROGEN_FUEL, 1) else player.removeCargo(ResourceType.PURE_WATER, 1)
+                val gain = if (fromHydrogen) 34f else 22f
+                player.fuel = (player.fuel + gain).coerceAtMost(player.maxFuelCapacity())
+                soundEngine?.playPickup()
+                showBanner(
+                    Localization.text(
+                        language,
+                        "تصنيع وقود طارئ: +${gain.toInt()}% من ${if (fromHydrogen) "الهيدروجين" else "الماء النقي"}!",
+                        "Emergency fuel synthesis: +${gain.toInt()}% from ${if (fromHydrogen) "hydrogen" else "purified water"}!"
+                    ), 2.8f
+                )
+                true
+            }
+            else -> {
+                showBanner(Localization.text(language, "تحتاج هيدروجين أو ماء نقي لتصنيع الوقود!", "Need hydrogen or purified water to synthesize fuel!"), 2.4f)
+                false
+            }
+        }
+    }
+
+    /** (#432) Buy lead-shielded cargo racks enabling radioactive hauls. */
+    fun buyRadiationShielding(): Boolean = synchronized(stateLock) {
+        if (player.radiationShieldingOwned) return false
+        val cost = 2_400
+        if (player.credits < cost) return false
+        player.credits -= cost
+        player.radiationShieldingOwned = true
+        ledgerExpense(cost, "حاويات شحن رصاصية", "Lead-shielded cargo racks")
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "تم تركيب حاويات رصاصية! يمكنك نقل الحمولات الإشعاعية.", "Lead-shielded racks installed! Radioactive cargo unlocked."), 2.8f)
+        true
+    }
+
+    /** (#433) Install passenger cabins (each holds one contract). */
+    fun buyPassengerCabin(): Boolean = synchronized(stateLock) {
+        if (player.passengerCabins >= 3) return false
+        val cost = 1_600 + player.passengerCabins * 900
+        if (player.credits < cost) return false
+        player.credits -= cost
+        player.passengerCabins += 1
+        ledgerExpense(cost, "تركيب مقصورة ركاب", "Passenger cabin install")
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "تم تركيب مقصورة ركاب (${player.passengerCabins}/3)", "Passenger cabin installed (${player.passengerCabins}/3)"), 2.6f)
+        true
+    }
+
+    private var generatedPassengers: List<PassengerContract> = emptyList()
+
+    /** (#433) Generate passenger cabin contracts at the current station. */
+    fun generatePassengerContracts(): List<PassengerContract> = synchronized(stateLock) {
+        val sys = currentSystem()
+        if (sys.stations.isEmpty()) return emptyList()
+        val targets = storySystems.filter { it.seed != sys.seed }
+        val rng = Random(sys.seed + 977L)
+        val out = ArrayList<PassengerContract>()
+        for (i in 0 until 2) {
+            val kind = PassengerKind.entries[rng.nextInt(PassengerKind.entries.size)]
+            val dest = if (targets.isEmpty()) sys else targets[rng.nextInt(targets.size)]
+            val pay = ((260 + rng.nextInt(420)) * kind.payMult).toInt()
+            val (reqAr, reqEn) = when (rng.nextInt(3)) {
+                0 -> "توقف عند معلم سياحي في الطريق" to "Stop at a scenic landmark en route"
+                1 -> "شراء سلعة كمالية من المحطة التالية" to "Buy a luxury good at the next station"
+                else -> "تفادي أي ضرر يلحق بالسفينة" to "Avoid any hull damage during transit"
+            }
+            out.add(
+                PassengerContract(
+                    id = "pax_${sys.seed}_$i",
+                    kind = kind,
+                    nameAr = "مسافر ${kind.nameAr} #${i + 1}",
+                    nameEn = "${kind.nameEn} Passenger #${i + 1}",
+                    rewardCredits = pay,
+                    destNameAr = dest.nameAr,
+                    destNameEn = dest.nameEn,
+                    destSeed = dest.seed,
+                    requestAr = reqAr,
+                    requestEn = reqEn
+                )
+            )
+        }
+        generatedPassengers = out
+        out
+    }
+
+    fun pendingPassengerOffers(): List<PassengerContract> =
+        if (generatedPassengers.isEmpty()) generatePassengerContracts() else generatedPassengers
+
+    fun acceptPassengerContract(id: String): Boolean = synchronized(stateLock) {
+        val offer = pendingPassengerOffers().firstOrNull { it.id == id } ?: return false
+        if (!player.hasPassengerCargoSpace()) {
+            showBanner(Localization.text(language, "لا توجد مقصورة ركاب فارغة! (ركّب مقصورة)", "No free passenger cabin! (install one)"), 2.4f)
+            return false
+        }
+        offer.accepted = true
+        player.passengerContracts.add(offer)
+        generatedPassengers = generatedPassengers.filter { it.id != id }
+        soundEngine?.playClick()
+        true
+    }
+
+    /** (#434) Fulfil a mid-flight passenger request for satisfaction & bonus pay. */
+    fun fulfilPassengerRequest(id: String): Boolean = synchronized(stateLock) {
+        val p = player.passengerContracts.firstOrNull { it.id == id && it.accepted && !it.requestFulfilled } ?: return false
+        p.requestFulfilled = true
+        p.satisfaction = (p.satisfaction + 10).coerceAtMost(130)
+        player.credits += 120
+        soundEngine?.playPickup()
+        showBanner(Localization.text(language, "لبّيت طلب الراكب: +120 CR و +10 رضا!", "Passenger request fulfilled: +120 CR & +10 satisfaction!"), 2.6f)
+        true
+    }
+
+    /** (#433) Deliver passengers at their destination system. */
+    fun deliverPassengers(): Int = synchronized(stateLock) {
+        var paid = 0
+        val sys = currentSystem()
+        val it = player.passengerContracts.iterator()
+        while (it.hasNext()) {
+            val p = it.next()
+            if (p.accepted && !p.delivered && p.destSeed == sys.seed) {
+                val mult = (p.satisfaction / 100f).coerceIn(0.4f, 1.35f)
+                val payout = (p.rewardCredits * mult).toInt()
+                player.credits += payout
+                paid += payout
+                p.delivered = true
+                player.contractsCompletedCount += 1
+                ledgerIncome(payout, "توصيل راكب ${p.nameAr}", "Passenger delivery ${p.nameEn}")
+                gainXp(90)
+                it.remove()
+            }
+        }
+        if (paid > 0) {
+            soundEngine?.playPickup()
+            showBanner(Localization.text(language, "تم توصيل الركاب: +$paid CR!", "Passengers delivered: +$paid CR!"), 3.0f)
+        }
+        paid
+    }
+
+    /** (#413) Generate bulk haul contracts (hundreds of tons over multiple trips). */
+    fun generateHaulContracts(): List<HaulContract> = synchronized(stateLock) {
+        val sys = currentSystem()
+        if (sys.haulOffersSeeded) return sys.haulContracts
+        val rng = Random(sys.seed + 4_211L)
+        val targets = storySystems.filter { it.seed != sys.seed }
+        for (i in 0 until 3) {
+            val dest = if (targets.isEmpty()) sys else targets[rng.nextInt(targets.size)]
+            val res = ResourceType.entries[rng.nextInt(ResourceType.entries.size)]
+            val tons = 240 + rng.nextInt(60) * 10
+            sys.haulContracts.add(
+                HaulContract(
+                    id = "haul_${sys.seed}_$i",
+                    resource = res,
+                    requiredTons = tons,
+                    rewardPerTon = (res.baseValue * (0.55f + rng.nextFloat() * 0.55f)).toInt().coerceAtLeast(18),
+                    deadlineHours = 24f + rng.nextFloat() * 30f,
+                    originNameAr = sys.nameAr,
+                    originNameEn = sys.nameEn,
+                    destNameAr = dest.nameAr,
+                    destNameEn = dest.nameEn,
+                    destSeed = dest.seed
+                )
+            )
+        }
+        sys.haulOffersSeeded = true
+        sys.haulContracts
+    }
+
+    fun acceptHaulContract(id: String): Boolean = synchronized(stateLock) {
+        val c = currentSystem().haulContracts.firstOrNull { it.id == id } ?: return false
+        if (c.completed || c.accepted) return false
+        c.accepted = true
+        player.haulContracts.add(c)
+        soundEngine?.playClick()
+        showBanner(Localization.text(language, "عقد توريد: ${c.requiredTons} طن ${c.resource.nameAr} إلى ${c.destNameAr}", "Haul contract: ${c.requiredTons} t ${c.resource.nameEn} to ${c.destNameEn}"), 3.0f)
+        true
+    }
+
+    /** (#413) Deliver tonnage into the active haul contract at its destination. */
+    fun deliverHaulCargo(id: String): Int = synchronized(stateLock) {
+        val c = player.haulContracts.firstOrNull { it.id == id && it.accepted && !it.completed } ?: return 0
+        if (c.destSeed != player.currentSystemSeed) {
+            showBanner(Localization.text(language, "يجب التسليم في ${c.destNameAr}!", "Delivery must happen at ${c.destNameEn}!"), 2.4f)
+            return 0
+        }
+        val remaining = (c.requiredTons - c.deliveredTons).coerceAtLeast(0)
+        val delivered = player.removeCargo(c.resource, remaining)
+        if (delivered <= 0) return 0
+        c.deliveredTons += delivered
+        val payout = delivered * c.rewardPerTon
+        player.credits += payout
+        player.totalTradedTons += delivered
+        ledgerIncome(payout, "توريد ${c.resource.nameAr} x$delivered", "Haul delivery ${c.resource.nameEn} x$delivered")
+        if (c.deliveredTons >= c.requiredTons) {
+            c.completed = true
+            player.contractsCompletedCount += 1
+            val bonus = 900
+            player.credits += bonus
+            gainXp(260)
+            adjustFactionRep(currentSystem().controllingFaction, 10, "إتمام عقد توريد ضخم", "Bulk haul contract completed")
+            showBanner(Localization.text(language, "اكتمل عقد التوريد! +$payout CR ومكافأة +$bonus CR", "Haul contract complete! +$payout CR & +$bonus CR bonus"), 3.2f)
+        }
+        soundEngine?.playPickup()
+        payout
+    }
+
+    /** (#427) Generate data courier missions (no cargo space needed). */
+    fun generateCourierContracts(): List<CourierContract> = synchronized(stateLock) {
+        val sys = currentSystem()
+        if (sys.courierOffersSeeded) return sys.courierContracts
+        val rng = Random(sys.seed + 9_133L)
+        val targets = storySystems.filter { it.seed != sys.seed }
+        for (i in 0 until 3) {
+            val dest = if (targets.isEmpty()) sys else targets[rng.nextInt(targets.size)]
+            val encrypted = rng.nextBoolean()
+            sys.courierContracts.add(
+                CourierContract(
+                    id = "cour_${sys.seed}_$i",
+                    titleAr = if (encrypted) "حزمة بيانات مشفرة #${i + 1}" else "بريد دبلوماسي #${i + 1}",
+                    titleEn = if (encrypted) "Encrypted Data Packet #${i + 1}" else "Diplomatic Mail #${i + 1}",
+                    rewardCredits = 340 + rng.nextInt(680) + (if (encrypted) 220 else 0),
+                    destSeed = dest.seed,
+                    destNameAr = dest.nameAr,
+                    destNameEn = dest.nameEn,
+                    encrypted = encrypted,
+                    hoursLeft = 12f + rng.nextFloat() * 24f
+                )
+            )
+        }
+        sys.courierOffersSeeded = true
+        sys.courierContracts
+    }
+
+    fun acceptCourierContract(id: String): Boolean = synchronized(stateLock) {
+        val c = currentSystem().courierContracts.firstOrNull { it.id == id } ?: return false
+        if (c.delivered || c.accepted) return false
+        c.accepted = true
+        player.courierContracts.add(c)
+        soundEngine?.playClick()
+        true
+    }
+
+    fun deliverCourierContracts(): Int = synchronized(stateLock) {
+        var paid = 0
+        val sys = currentSystem()
+        val it = player.courierContracts.iterator()
+        while (it.hasNext()) {
+            val c = it.next()
+            if (c.accepted && !c.delivered && c.destSeed == sys.seed) {
+                player.credits += c.rewardCredits
+                paid += c.rewardCredits
+                c.delivered = true
+                player.contractsCompletedCount += 1
+                ledgerIncome(c.rewardCredits, "توصيل ${c.titleAr}", "Courier delivery ${c.titleEn}")
+                gainXp(70)
+                it.remove()
+            }
+        }
+        if (paid > 0) {
+            soundEngine?.playPickup()
+            showBanner(Localization.text(language, "تم توصيل حزم البيانات: +$paid CR!", "Data packets delivered: +$paid CR!"), 2.8f)
+        }
+        paid
+    }
+
+    /** (#410, #411) Buy automated trade fleet ships with hired captains. */
+    fun tradeShipPrice(index: Int): Int = 5_200 + index * 4_100
+
+    fun buyTradeFleetShip(): Boolean = synchronized(stateLock) {
+        if (player.tradeFleetShips.size >= 3) return false
+        val cost = tradeShipPrice(player.tradeFleetShips.size)
+        if (player.credits < cost) return false
+        player.credits -= cost
+        val sys = currentSystem()
+        val neighbour = storySystems.filter { it.seed != sys.seed }.minByOrNull { it.galPosLy.distanceTo(sys.galPosLy) }
+        val target = neighbour ?: sys
+        val res = GalaxyGenerator.producedGoods(sys.stations.firstOrNull()?.specialization ?: StationSpecialization.INDUSTRIAL)
+            .firstOrNull() ?: ResourceType.HYDRO_FOOD
+        player.tradeFleetShips.add(
+            TradeFleetShip(
+                id = "fleet_${player.tradeFleetShips.size + 1}_${sys.seed}",
+                nameAr = "أسطول الشحن الآلي ${player.tradeFleetShips.size + 1}",
+                nameEn = "Automated Trade Ship ${player.tradeFleetShips.size + 1}",
+                captainAr = "القبطان الآلي ${player.tradeFleetShips.size + 1}",
+                captainEn = "Autonomous Captain ${player.tradeFleetShips.size + 1}",
+                cargoTons = 120 + player.tradeFleetShips.size * 60,
+                buyPrice = cost,
+                routeFromSeed = sys.seed,
+                routeToSeed = target.seed,
+                resource = res
+            )
+        )
+        ledgerExpense(cost, "شراء سفينة شحن آلي", "Automated trade ship purchase")
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "تم تعيين قبطان آلي! أسطولك يتاجر لحسابك تلقائياً.", "Autonomous captain hired! Your fleet now trades for you."), 3.2f)
+        true
+    }
+
+    /** (#410) Assign a new route/commodity to a fleet ship. */
+    fun setTradeFleetRoute(index: Int, res: ResourceType): Boolean = synchronized(stateLock) {
+        val ship = player.tradeFleetShips.getOrNull(index) ?: return false
+        ship.resource = res
+        val sys = currentSystem()
+        ship.routeFromSeed = sys.seed
+        val neighbour = storySystems.filter { it.seed != sys.seed }.minByOrNull { it.galPosLy.distanceTo(sys.galPosLy) }
+        ship.routeToSeed = neighbour?.seed ?: sys.seed
+        soundEngine?.playClick()
+        true
+    }
+
+    /** (#419) Hire an armed escort for high-risk hauls. */
+    fun hireEscort(): Boolean = synchronized(stateLock) {
+        if (player.escortContracts.size >= 2) return false
+        val cost = 980
+        if (player.credits < cost) return false
+        player.credits -= cost
+        player.escortContracts.add(
+            EscortContract(
+                id = "escort_${player.escortContracts.size}_${totalTime.toInt()}",
+                callsignAr = "الملاك الحارس ${player.escortContracts.size + 1}",
+                callsignEn = "Guardian Angel ${player.escortContracts.size + 1}",
+                firepower = 55 + player.escortContracts.size * 20,
+                dailyCost = 240
+            )
+        )
+        ledgerExpense(cost, "استئجار حراسة مسلحة", "Armed escort hire")
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "تم استئجار مرافقة مسلحة لمدة 3 أيام!", "Armed escort hired for 3 days!"), 2.8f)
+        true
+    }
+
+    /** (#412) Galactic stock exchange listings for the current system. */
+    fun stockListings(): List<StockListing> {
+        val sys = currentSystem()
+        return StockSector.entries.map { sector ->
+            sys.stockMarket.getOrPut(sector) { StockListing(sector) }
+        }
+    }
+
+    fun buyShares(sector: StockSector, shares: Int): Boolean = synchronized(stateLock) {
+        val listing = stockListings().first { it.sector == sector }
+        val cost = (listing.price * shares).toInt()
+        if (shares <= 0 || player.credits < cost) return false
+        player.credits -= cost
+        val holding = player.stockHoldings.getOrPut(sector) { StockHolding() }
+        val totalShares = holding.shares + shares
+        holding.avgPrice = ((holding.avgPrice * holding.shares) + listing.price * shares) / totalShares.coerceAtLeast(1)
+        holding.shares = totalShares
+        ledgerExpense(cost, "شراء $shares سهم ${sector.nameAr}", "Bought $shares ${sector.nameEn} shares")
+        soundEngine?.playClick()
+        true
+    }
+
+    fun sellShares(sector: StockSector, shares: Int): Int = synchronized(stateLock) {
+        val holding = player.stockHoldings[sector] ?: return 0
+        if (shares <= 0 || holding.shares < shares) return 0
+        val listing = stockListings().first { it.sector == sector }
+        val payout = (listing.price * shares).toInt()
+        holding.shares -= shares
+        player.credits += payout
+        player.totalTradeProfit += (payout - (holding.avgPrice * shares).toInt())
+        ledgerIncome(payout, "بيع $shares سهم ${sector.nameAr}", "Sold $shares ${sector.nameEn} shares")
+        soundEngine?.playPickup()
+        payout
+    }
+
+    /** (#417) Galactic bank loans with interest schedules. */
+    fun loanOffer(): Int = (1_500 + player.level * 900 + (player.loanCreditScore - 600) * 12).coerceIn(1_200, 42_000)
+
+    fun takeBankLoan(amount: Int): Boolean = synchronized(stateLock) {
+        if (player.bankLoans.size >= 2) return false
+        if (amount > loanOffer() || amount < 500) return false
+        val rate = 12f + player.bankLoans.size * 4f - (player.loanCreditScore - 700) / 60f
+        player.bankLoans.add(
+            BankLoan(
+                id = "loan_${player.bankLoans.size}_${totalTime.toInt()}",
+                principal = amount,
+                remaining = (amount * (1f + rate / 100f)).toInt(),
+                interestRatePct = rate.coerceAtLeast(5f),
+                daysLeft = 12
+            )
+        )
+        player.credits += amount
+        soundEngine?.playPickup()
+        showBanner(Localization.text(language, "تم صرف قرض $amount CR — سدّده خلال 12 يوماً!", "Loan of $amount CR issued — repay within 12 days!"), 3.0f)
+        true
+    }
+
+    fun repayLoan(amount: Int): Boolean = synchronized(stateLock) {
+        val loan = player.bankLoans.firstOrNull { it.remaining > 0 } ?: return false
+        val pay = amount.coerceAtMost(loan.remaining)
+        if (player.credits < pay || pay <= 0) return false
+        player.credits -= pay
+        loan.remaining -= pay
+        player.loanCreditScore = (player.loanCreditScore + 6).coerceAtMost(850)
+        ledgerExpense(pay, "سداد قرض بنكي", "Bank loan repayment")
+        soundEngine?.playClick()
+        if (loan.remaining <= 0) {
+            player.bankLoans.remove(loan)
+            showBanner(Localization.text(language, "تم سداد القرض بالكامل! رفع تقييمك الائتماني.", "Loan fully repaid! Credit score improved."), 2.8f)
+        }
+        true
+    }
+
+    /** (#418) Buy commercial trade license — tax & docking discounts. */
+    fun buyTradeLicense(): Boolean = synchronized(stateLock) {
+        if (player.tradeLicense) return false
+        val cost = 3_200
+        if (player.credits < cost) return false
+        player.credits -= cost
+        player.tradeLicense = true
+        ledgerExpense(cost, "شراء ترخيص تجاري", "Commercial trade license")
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "ترخيص تجاري مُفعّل: -45% رسوم رسو وتخفيض ضرائب!", "Trade license active: -45% docking fees & tax breaks!"), 3.0f)
+        true
+    }
+
+    /** (#438) Charity donations raise faction standing fast. */
+    fun donateToCharity(amount: Int): Boolean = synchronized(stateLock) {
+        if (amount <= 0 || player.credits < amount) return false
+        val sys = currentSystem()
+        player.credits -= amount
+        player.charityDonated += amount
+        ledgerExpense(amount, "تبرع خيري وإغاثي", "Charitable relief donation")
+        val rep = (amount / 60).coerceIn(1, 20)
+        adjustFactionRep(sys.controllingFaction, rep, "تبرع خيري بسخاء", "Generous charitable donation")
+        gainXp(40)
+        soundEngine?.playPickup()
+        showBanner(Localization.text(language, "تبرعك رفع سمعتك +${rep}!", "Charitable donation raised standing +${rep}!"), 2.6f)
+        true
+    }
+
+    /** (#439) Gate tolls paid at privately owned jump gates. */
+    fun gateTollFor(index: Int): Int {
+        val sys = storySystems.getOrNull(index) ?: return 0
+        val privateGate = sys.controllingFaction == MajorFaction.INDEPENDENT_TRADERS || sys.government == GovernmentType.CORPORATE
+        val disc = if (player.tradeLicense) 0.5f else 1f
+        return if (privateGate) ((120 + sys.dangerLevel * 45) * disc).toInt() else 0
+    }
+
+    fun payGateToll(index: Int): Boolean = synchronized(stateLock) {
+        val toll = gateTollFor(index)
+        if (toll <= 0) return true
+        if (player.credits < toll) {
+            showBanner(Localization.text(language, "عبور البوابة يتطلب $toll CR رسوم!", "Gate transit requires a $toll CR toll!"), 2.4f)
+            return false
+        }
+        player.credits -= toll
+        player.gateTollsPaid += toll
+        ledgerExpense(toll, "ضرائب عبور بوابة خاصة", "Private gate toll")
+        showBanner(Localization.text(language, "دُفعت رسوم عبور $toll CR", "Gate toll of $toll CR paid"), 2.0f)
+        true
+    }
+
+    /** (#448) Pirate sabotage missions against rival trade convoys. */
+    fun sabotageRivalConvoy(): Boolean = synchronized(stateLock) {
+        val sys = currentSystem()
+        val hauler = sys.giantHaulers.firstOrNull { it.alive && !it.sabotaged } ?: return false
+        hauler.sabotaged = true
+        hauler.alive = false
+        player.pirateSabotageMissionsDone += 1
+        val payout = 1_400
+        player.credits += payout
+        player.notorietyLevel = (player.notorietyLevel + 1).coerceAtMost(5)
+        val rival = sys.controllingFaction
+        adjustFactionRep(rival, -14, "تخريب قافلة تجارية", "Trade convoy sabotage")
+        val enemyFaction = MajorFaction.entries.firstOrNull { it.isOutlaw && it != rival } ?: MajorFaction.CORSAIR_CLANS
+        adjustFactionRep(enemyFaction, 16, "تخريب قافلة العدو", "Sabotaged enemy convoy")
+        // (#424) Destroyed convoys tighten supply and spike prices.
+        for (station in sys.stations) station.stock[hauler.cargoResource] = ((station.stock[hauler.cargoResource] ?: 0) * 0.5f).toInt()
+        val siegeStation = sys.stations.firstOrNull()
+        if (siegeStation != null) {
+            sys.marketSieges.add(MarketSiege(siegeStation.id, hauler.cargoResource, 6f, 2.4f))
+        }
+        ledgerIncome(payout, "مكافأة تخريب قافلة", "Convoy sabotage bounty")
+        soundEngine?.playExplosion()
+        showBanner(Localization.text(language, "دُمّرت قافلة ${hauler.nameAr}! +$payout CR (زيادة شهرة سيئة)", "Rival convoy ${hauler.nameEn} destroyed! +$payout CR (notoriety up)"), 3.2f)
+        true
+    }
+
+    /** (#435) Buy exclusive mining rights in a local asteroid field. */
+    fun buyMiningRights(): Boolean = synchronized(stateLock) {
+        if (player.miningRightsClaims.size >= 2) return false
+        val sys = currentSystem()
+        val field = sys.asteroids.firstOrNull() ?: return false
+        if (player.miningRightsClaims.any { it.fieldId == field.id }) return false
+        val cost = 2_100
+        if (player.credits < cost) return false
+        player.credits -= cost
+        player.miningRightsClaims.add(
+            MiningRightsClaim(
+                fieldId = field.id,
+                systemSeed = sys.seed,
+                nameAr = "حقوق تنقيب ${sys.nameAr}",
+                nameEn = "${sys.nameEn} Mining Rights",
+                resource = field.oreType,
+                dailyYield = 3 + Random.nextInt(4),
+                daysLeft = 7
+            )
+        )
+        ledgerExpense(cost, "شراء حقوق تنقيب حصرية", "Exclusive mining rights")
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "حقوق تنقيب حصرية لـ 7 أيام بعائد مستمر!", "Exclusive mining rights for 7 days with recurring yield!"), 3.0f)
+        true
+    }
+
+    /** (#441) Designate the current station as your home station. */
+    fun setHomeStation(): Boolean = synchronized(stateLock) {
+        val st = currentSystem().stations.firstOrNull() ?: return false
+        if (st.id == player.homeStationId) return false
+        player.homeStationId = st.id
+        player.homeStationLoyaltyPts = 0
+        player.loyaltyFreeTickets = (player.loyaltyFreeTickets + 1).coerceAtMost(5)
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "أصبحت ${st.nameAr} محطتك الأم! مكافآت ولاء قادمة.", "${st.nameEn} is now your home station! Loyalty rewards incoming."), 3.0f)
+        true
+    }
+
+    /** (#440) Scrap unused modules into rare metals & components. */
+    fun recycleModules(kind: String): Int = synchronized(stateLock) {
+        val payoutRes: ResourceType
+        val amount: Int
+        when (kind) {
+            "weapon" -> {
+                val spare = (player.unlockedWeapons.size - 1).coerceAtLeast(0)
+                if (spare <= 0) return 0
+                payoutRes = ResourceType.RARE_METALS
+                amount = spare * 2
+            }
+            "engine" -> {
+                if (player.fsdEngLevel <= 0 && player.engineerOverdriveCount <= 0) return 0
+                payoutRes = ResourceType.TITANIUM
+                amount = 3
+            }
+            else -> {
+                if (player.secondaryCurrency < 2) return 0
+                payoutRes = ResourceType.POLYMERS
+                amount = 4
+            }
+        }
+        val added = player.addCargo(payoutRes, amount)
+        player.moduleScrap[payoutRes] = (player.moduleScrap[payoutRes] ?: 0) + added
+        player.salvagedModuleCount += 1
+        player.secondaryCurrency += 1
+        ledgerIncome(added * 25, "تدوير وحدات قديمة", "Recycled old modules")
+        soundEngine?.playPickup()
+        showBanner(Localization.text(language, "تدوير: +$added ${payoutRes.nameAr} و +1 عملة نخبة", "Recycled: +$added ${payoutRes.nameEn} & +1 elite credit"), 2.6f)
+        amount
+    }
+
+    /** (#449) Save a quick re-arm preset for one-tap resupply. */
+    fun saveRearmPreset(): Boolean = synchronized(stateLock) {
+        val preset = "MISSILES:${player.maxMissiles()}|CHAFF:6|FLARE:6|SCB:3|AFMU:4|HS:3"
+        player.repoPresets.add(preset)
+        while (player.repoPresets.size > 4) player.repoPresets.removeAt(0)
+        soundEngine?.playClick()
+        true
+    }
+
+    /** (#449) One-tap quick re-arm & supply preset. */
+    fun quickRearm(): Boolean = synchronized(stateLock) {
+        val st = currentSystem().stations.firstOrNull() ?: return false
+        if (st.pos.distanceTo(player.pos) > st.dockRangeMeters) {
+            showBanner(Localization.text(language, "اقترب من المحطة لإعادة التسليح السريع", "Approach the station for quick re-arm"), 2.4f)
+            return false
+        }
+        val cost = 420
+        if (player.credits < cost) return false
+        player.credits -= cost
+        player.missiles = player.maxMissiles()
+        player.specialOrdnanceAmmo = 6
+        player.chaffCharges = 6
+        player.flareCharges = 6
+        player.scbCharges = 3
+        player.afmuCharges = 4
+        player.limpetCharges = 4
+        player.heatSinkCharges = 3
+        player.multiCannonAmmo = player.maxMultiCannonAmmo
+        player.quickRearmCount += 1
+        ledgerExpense(cost, "إعادة تسليح سريع", "Quick re-arm")
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "إعادة تسليح سريعة مكتملة بضغطة واحدة!", "Quick re-arm complete in a single tap!"), 2.6f)
+        true
+    }
+
+    /** (#428, #446) Consumable supply shop purchase. */
+    fun buyConsumable(type: ConsumableType): Boolean = synchronized(stateLock) {
+        val st = currentSystem().stations.firstOrNull() ?: return false
+        if (st.techTier < type.minTechTier) return false
+        if (type.engineerPrice > 0) {
+            if (player.secondaryCurrency < type.engineerPrice) return false
+            player.secondaryCurrency -= type.engineerPrice
+            player.shieldBoostersCount = (player.shieldBoostersCount + 1).coerceAtMost(4)
+            soundEngine?.playScanComplete()
+            showBanner(Localization.text(language, "نواة نخبوية مركّبة! (رصيد المهندسين)", "Elite core module installed! (engineer credits)"), 2.6f)
+            return true
+        }
+        if (player.credits < type.price) return false
+        player.credits -= type.price
+        ledgerExpense(type.price, "شراء ${type.nameAr}", "Bought ${type.nameEn}")
+        when (type) {
+            ConsumableType.MISSILE_PACK -> player.missiles = (player.missiles + 4).coerceAtMost(player.maxMissiles())
+            ConsumableType.CHAFF_PACK -> player.chaffCharges = (player.chaffCharges + 2).coerceAtMost(8)
+            ConsumableType.FLARE_PACK -> player.flareCharges = (player.flareCharges + 2).coerceAtMost(8)
+            ConsumableType.BATTERY_CELL -> player.emergencyBatteryActive = true
+            ConsumableType.MEAL_PACK -> player.oxygen = player.maxOxygen
+            ConsumableType.SCANNER_KIT -> player.thermalScannerActive = true
+            ConsumableType.HEAT_SINK_PACK -> player.heatSinkCharges = (player.heatSinkCharges + 1).coerceAtMost(6)
+            ConsumableType.AFMU_PACK -> player.afmuCharges = (player.afmuCharges + 1).coerceAtMost(8)
+            ConsumableType.LIMPET_PACK -> player.limpetCharges = (player.limpetCharges + 2).coerceAtMost(8)
+            ConsumableType.ELITE_MODULE -> Unit
+        }
+        soundEngine?.playPickup()
+        true
+    }
+
+    /** (#420) Bid on a station auction lot (used ships & military blueprints). */
+    fun placeAuctionBid(lotId: String, bid: Int): Boolean = synchronized(stateLock) {
+        val lot = currentSystem().auctions.firstOrNull { it.id == lotId && !it.sold } ?: return false
+        val minBid = lot.currentBid + 60
+        if (bid < minBid || player.credits < bid) return false
+        player.credits -= bid
+        ledgerExpense(bid, "مزاد محطة: ${lot.titleAr}", "Station auction bid")
+        lot.currentBid = bid
+        lot.sold = true
+        if (lot.isBlueprint) {
+            lot.blueprintId?.let { player.unlockedBlueprints.add(it) }
+        } else {
+            lot.ship?.let { player.unlockedShips.add(it) }
+        }
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "فزت بالمزاد: ${lot.titleAr}!", "Auction won: ${lot.titleEn}!"), 3.0f)
+        true
+    }
+
+    /** (#421) Replace a worn component instead of only repairing the hull. */
+    fun replaceWornComponent(componentId: String): Boolean = synchronized(stateLock) {
+        val comp = player.wearComponents.firstOrNull { it.id == componentId } ?: return false
+        if (player.credits < comp.replacementCost) return false
+        player.credits -= comp.replacementCost
+        comp.wearPct = 0f
+        ledgerExpense(comp.replacementCost, "تبديل ${comp.nameAr}", "Replaced ${comp.nameEn}")
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "تم تبديل ${comp.nameAr} — كفاءة 100%", "${comp.nameEn} replaced — 100% efficiency"), 2.6f)
+        true
+    }
+
+    /** (#423) Sell collected alien artifacts to collectors & universities. */
+    fun sellArtifactsToCollectors(): Int = synchronized(stateLock) {
+        val held = (player.cargo[ResourceType.ALIEN_RELICS] ?: 0) + player.guardianArtifactsCollected
+        if (held <= 0) return 0
+        val removed = player.removeCargo(ResourceType.ALIEN_RELICS, held)
+        if (removed <= 0) return 0
+        val payout = removed * 1_150
+        player.credits += payout
+        player.totalTradeProfit += payout
+        ledgerIncome(payout, "بيع آثار فضائية لهواة الجمع", "Alien artifacts sold to collectors")
+        soundEngine?.playPickup()
+        showBanner(Localization.text(language, "هواة الجمع دفعوا $payout CR مقابل الآثار!", "Collectors paid $payout CR for the artifacts!"), 2.8f)
+        payout
+    }
+
+    /** (#443) Scan & list unregistered planets on the free geographic data market. */
+    fun listGeographicData(): Int = synchronized(stateLock) {
+        val sys = currentSystem()
+        val unscanned = sys.planets.firstOrNull { !it.scanned } ?: return 0
+        val value = 260 + (unscanned.radiusMeters / 100_000.0).toInt().coerceIn(0, 900)
+        player.geoDataListings.add(
+            GeoDataListing(
+                id = "geo_${unscanned.id}",
+                planetNameAr = unscanned.nameAr,
+                planetNameEn = unscanned.nameEn,
+                systemNameAr = sys.nameAr,
+                systemNameEn = sys.nameEn,
+                valueCredits = value,
+                rare = unscanned.specialClass != PlanetSpecialClass.NONE
+            )
+        )
+        unscanned.scanned = true
+        soundEngine?.playScanComplete()
+        showBanner(Localization.text(language, "تم إدراج بيانات ${unscanned.nameAr} في سوق البيانات ($value CR)", "Listed ${unscanned.nameEn} data on the market ($value CR)"), 2.6f)
+        value
+    }
+
+    fun sellGeoData(listingId: String): Int = synchronized(stateLock) {
+        val listing = player.geoDataListings.firstOrNull { it.id == listingId && !it.sold } ?: return 0
+        listing.sold = true
+        val payout = listing.valueCredits * (if (listing.rare) 2 else 1)
+        player.credits += payout
+        player.geoDataCredits += payout
+        ledgerIncome(payout, "بيع بيانات جغرافية", "Geographic data sold")
+        player.geoDataListings.remove(listing)
+        soundEngine?.playPickup()
+        payout
+    }
+
+    /** (#445) Export planetary rare goods for premium prices. */
+    fun sellRareGoods(goodId: String, amount: Int = 1): Int = synchronized(stateLock) {
+        val held = player.rareGoodsHeld[goodId] ?: 0
+        if (held < amount) return 0
+        val good = currentSystem().rareGoodsMarket.firstOrNull { it.id == goodId }
+        val bonus = good?.exportBonus ?: 420
+        val payout = bonus * amount
+        player.rareGoodsHeld[goodId] = held - amount
+        if ((player.rareGoodsHeld[goodId] ?: 0) <= 0) player.rareGoodsHeld.remove(goodId)
+        player.credits += payout
+        player.rareGoodsSoldCredit += payout
+        ledgerIncome(payout, "تصدير سلعة نادرة", "Rare good export")
+        soundEngine?.playPickup()
+        showBanner(Localization.text(language, "تصدير نادر: +$payout CR!", "Rare export: +$payout CR!"), 2.6f)
+        payout
+    }
+
+    fun buyRareGood(goodId: String): Boolean = synchronized(stateLock) {
+        val good = currentSystem().rareGoodsMarket.firstOrNull { it.id == goodId } ?: return false
+        val cost = 220
+        if (player.credits < cost || player.freeCargo() < 1) return false
+        player.credits -= cost
+        player.rareGoodsHeld[goodId] = (player.rareGoodsHeld[goodId] ?: 0) + 1
+        player.addCargo(good.resource, 1)
+        soundEngine?.playClick()
+        true
+    }
+
+    /** (#444) Stranded ship currently within tractor/contact range. */
+    fun strandedShipInRange(): RefuelJob? = currentSystem().refuelJobs
+        .filter { !it.rescued }
+        .minByOrNull { it.pos.distanceSqTo(player.pos) }
+        ?.takeIf { it.pos.distanceTo(player.pos) <= 18_000.0 }
+
+    /** (#444) Rescue a stranded ship by transferring fuel for a reward. */
+    fun rescueStrandedShip(): Int = synchronized(stateLock) {
+        val sys = currentSystem()
+        val job = strandedShipInRange() ?: sys.refuelJobs.firstOrNull { !it.rescued } ?: return 0
+        if (player.fuel < job.fuelNeeded) {
+            showBanner(Localization.text(language, "وقودك غير كافٍ لتزويد السفينة المنقطعة!", "Not enough fuel to refuel the stranded ship!"), 2.4f)
+            return 0
+        }
+        player.fuel -= job.fuelNeeded
+        job.rescued = true
+        player.credits += job.rewardCredits
+        player.contractsCompletedCount += 1
+        ledgerIncome(job.rewardCredits, "تزويد سفينة منقطعة بالوقود", "Stranded ship refuelled")
+        adjustFactionRep(sys.controllingFaction, 8, "إنقاذ سفينة منقطعة", "Stranded ship rescue")
+        soundEngine?.playPickup()
+        showBanner(Localization.text(language, "أنقذت ${job.shipNameAr}: +${job.rewardCredits} CR!", "Rescued ${job.shipNameEn}: +${job.rewardCredits} CR!"), 3.0f)
+        job.rewardCredits
+    }
+
+    /** (#415) Jettison cargo to shed mass or appease pirates. */
+    fun jettisonCargo(res: ResourceType, amount: Int): Int = synchronized(stateLock) {
+        val qty = player.removeCargo(res, amount)
+        if (qty <= 0) return 0
+        player.cargoJettisonCount += qty
+        // Jettisoned pods drift into space and can be scooped back up.
+        val right = player.orientation.rightDouble()
+        val fwd = player.orientation.forwardDouble()
+        repeat(qty.coerceAtMost(4)) { i ->
+            val offset = right * (60.0 * (i + 1)) - fwd * (40.0 * (i + 1)) + Vec3d(0.0, -30.0, 0.0)
+            lootPods.add(
+                LootPod(
+                    id = "jettison_${totalTime.toInt()}_$i",
+                    pos = player.pos + offset,
+                    vel = offset * 0.4,
+                    resourceType = res,
+                    resourceAmount = 1,
+                    credits = 0
+                )
+            )
+        }
+        soundEngine?.playClick()
+        showBanner(Localization.text(language, "تم إسقاط $qty ${res.nameAr} في الفضاء!", "Jettisoned $qty ${res.nameEn} into space!"), 2.4f)
+        qty
+    }
+
+    /** (#414) Arm a stealth smuggling approach into the station. */
+    fun armStealthSmuggling(): Boolean = synchronized(stateLock) {
+        val sys = currentSystem()
+        val contrabandHeld = sys.forbiddenResources.any { (player.cargo[it] ?: 0) > 0 } || player.stolenCargoLots.isNotEmpty()
+        if (!contrabandHeld) {
+            showBanner(Localization.text(language, "لا تحمل أي بضائع ممنوعة للتهريب!", "You carry no contraband to smuggle!"), 2.4f)
+            return false
+        }
+        if (player.silentRunning) {
+            player.stealthSmuggleArmed = true
+            showBanner(Localization.text(language, "وضع التخفي مُسلّح — الرسو بدون مسح شرطة!", "Stealth approach armed — docking without a police scan!"), 2.8f)
+            true
+        } else {
+            showBanner(Localization.text(language, "شغّل الوضع الصامت (Silent Running) أولاً ثم اقترب!", "Engage Silent Running first, then approach!"), 2.8f)
+            false
+        }
+    }
+
+    /** (#414, #416) Run the police cargo scan on docking approach. */
+    fun policeCargoScan(): Boolean = synchronized(stateLock) {
+        val sys = currentSystem()
+        val st = sys.stations.firstOrNull() ?: return true
+        if (sys.lawLevel == SystemLawLevel.ANARCHY) return true
+        if (st.pos.distanceTo(player.pos) > st.dockRangeMeters) return true
+        val contraband = (sys.forbiddenResources.filter { (player.cargo[it] ?: 0) > 0 } + player.stolenCargoLots.keys).distinct()
+        if (contraband.isEmpty()) return true
+        if (player.stealthSmuggleArmed || (player.silentRunning && Random.nextFloat() < 0.72f)) {
+            player.stealthSmuggleArmed = false
+            player.silentRunning = false
+            adjustFactionRep(sys.controllingFaction, 6, "تهريب ناجح عبر التخفي", "Successful stealth smuggling")
+            player.credits += 180
+            showBanner(Localization.text(language, "تهريب ناجح! تجاوزت مسح الشرطة (+180 CR)", "Smuggling success! Evaded the police scan (+180 CR)"), 3.0f)
+            return true
+        }
+        player.stealthSmuggleArmed = false
+        val fine = (contraband.sumOf { player.cargo[it] ?: 0 } * 140 + 260)
+        player.credits = (player.credits - fine).coerceAtLeast(0)
+        player.notorietyLevel = (player.notorietyLevel + 1).coerceAtMost(5)
+        adjustFactionRep(sys.controllingFaction, -12, "ضبط بضائع ممنوعة", "Contraband confiscated")
+        for (res in contraband) {
+            player.removeCargo(res, player.cargo[res] ?: 0)
+            player.stolenCargoLots.remove(res)
+        }
+        ledgerExpense(fine, "غرامة تهريب", "Smuggling fine")
+        soundEngine?.playAlert()
+        showBanner(Localization.text(language, "مسح الشرطة: غرامة $fine CR ومصادرة البضائع!", "Police scan: $fine CR fine & cargo confiscated!"), 3.4f)
+        false
+    }
+
+    /** (#416) Fair black-market pricing for stolen / contaminated metals. */
+    fun blackMarketPrice(res: ResourceType, condition: CargoCondition): Int {
+        val base = priceAtCurrentStation(res)
+        return (base * 1.45f * condition.priceMult).toInt().coerceAtLeast(6)
+    }
+
+    fun sellToBlackMarket(res: ResourceType, amount: Int): Int = synchronized(stateLock) {
+        val st = currentSystem().stations.firstOrNull()
+        val hasBm = st?.hasBlackMarket == true || nearestAsteroidBaseInRange() != null
+        if (!hasBm) return 0
+        var budget = amount
+        val stolen = (player.stolenCargoLots[res] ?: 0).coerceAtMost(budget)
+        budget -= stolen
+        val contaminated = (player.contaminatedLots[res] ?: 0).coerceAtMost(budget)
+        budget -= contaminated
+        val clean = budget.coerceAtLeast(0)
+        var payout = 0
+        if (stolen > 0) {
+            player.removeCargo(res, stolen)
+            player.stolenCargoLots[res] = (player.stolenCargoLots[res] ?: 0) - stolen
+            if ((player.stolenCargoLots[res] ?: 0) <= 0) player.stolenCargoLots.remove(res)
+            payout += blackMarketPrice(res, CargoCondition.STOLEN) * stolen
+            player.notorietyLevel = (player.notorietyLevel + 1).coerceAtMost(5)
+        }
+        if (contaminated > 0) {
+            player.removeCargo(res, contaminated)
+            player.contaminatedLots[res] = (player.contaminatedLots[res] ?: 0) - contaminated
+            if ((player.contaminatedLots[res] ?: 0) <= 0) player.contaminatedLots.remove(res)
+            payout += blackMarketPrice(res, CargoCondition.CONTAMINATED) * contaminated
+        }
+        if (clean > 0) {
+            val sold = player.removeCargo(res, clean)
+            payout += blackMarketPrice(res, CargoCondition.CLEAN) * sold
+        }
+        if (payout <= 0) return 0
+        player.credits += payout
+        player.totalTradeProfit += payout
+        ledgerIncome(payout, "بيع في السوق السوداء", "Black market sale")
+        soundEngine?.playPickup()
+        showBanner(Localization.text(language, "السوق السوداء: +$payout CR", "Black market: +$payout CR"), 2.4f)
+        payout
+    }
+
+    /** (#414) True when illegal goods are aboard and a police scan would be a problem. */
+    fun contrabandAboardCheck(): Boolean {
+        val sys = currentSystem()
+        return sys.forbiddenResources.any { (player.cargo[it] ?: 0) > 0 } || player.stolenCargoLots.isNotEmpty()
+    }
+
+    /** (#414, #416) Mark freshly pirated cargo as stolen — black market only. */
+    fun registerStolenCargo(res: ResourceType, amount: Int) {
+        player.stolenCargoLots[res] = (player.stolenCargoLots[res] ?: 0) + amount
+    }
+
+    /** (#424) Trigger a pirate blockade that squeezes prices on a commodity. */
+    fun launchMarketSiege(res: ResourceType): Boolean = synchronized(stateLock) {
+        val sys = currentSystem()
+        val st = sys.stations.firstOrNull() ?: return false
+        if (sys.marketSieges.any { it.stationId == st.id && it.resource == res }) return false
+        sys.marketSieges.add(MarketSiege(st.id, res, 8f, 2.3f))
+        st.stock[res] = ((st.stock[res] ?: 0) * 0.35f).toInt()
+        showBanner(Localization.text(language, "حصار على ${res.nameAr}: الأسعار +130%!", "Blockade on ${res.nameEn}: prices +130%!"), 3.0f)
+        true
+    }
+
+    /** (#450) Ship availability report for the current station tier/specialization. */
+    fun stationShipCatalog(): List<Pair<ShipHullType, Boolean>> {
+        val st = currentSystem().stations.firstOrNull() ?: return emptyList()
+        return ShipHullType.entries.map { it to st.shipAvailability(it) }
+    }
+
+    /** (#436) Interconnected economy simulation tick: fuel, supply, convoys, banks, wear. */
+    private fun updateSection9Economy(dt: Float, sys: StarSystem) {
+        marketTickTimer -= dt
+        val st = sys.stations.firstOrNull()
+
+        // (#437) Giant trade haulers physically cruise between ports.
+        for (h in sys.giantHaulers) {
+            if (!h.alive) continue
+            h.phase += dt * 0.18f
+            val anchor = st?.pos ?: Vec3d.ZERO
+            h.pos = anchor + Vec3d(cos(h.phase.toDouble()) * 26_000.0, 1_800.0 + sin(h.phase * 2f) * 900.0, sin(h.phase.toDouble()) * 22_000.0)
+        }
+
+        if (marketTickTimer > 0f) return
+        marketTickTimer = 6f
+
+        // (#401) Live market regeneration: stations restock & consume over time.
+        if (st != null) {
+            val produced = GalaxyGenerator.producedGoods(st.specialization)
+            for (res in ResourceType.entries) {
+                val restock = if (produced.contains(res)) 40 + Random.nextInt(45) else 8 + Random.nextInt(18)
+                st.stock[res] = ((st.stock[res] ?: 0) + restock).coerceAtMost(4_500)
+                val consumption = 12 + Random.nextInt(38)
+                st.demand[res] = ((st.demand[res] ?: 0) + consumption).coerceAtMost(3_000)
+                // (#436) Docked ships drain the station's fuel reserves.
+                st.fuelReservesPct = (st.fuelReservesPct - st.dockedShipsHere * 0.05f).coerceAtLeast(0f)
+            }
+            if (st.fuelReservesPct < 30f && !sys.stationFuelShortage) {
+                sys.stationFuelShortage = true
+                st.marketMultipliers[ResourceType.HYDROGEN_FUEL] =
+                    ((st.marketMultipliers[ResourceType.HYDROGEN_FUEL] ?: 1f) * 1.35f).coerceAtMost(2.4f)
+                addGalNetNews(
+                    "نقص وقود في ${sys.nameAr}",
+                    "Fuel Shortage in ${sys.nameEn}",
+                    "استنزاف احتياطي الهيدروجين رفع أسعار الوقود في المحطة.",
+                    "Hydrogen reserves drained — fuel prices are surging."
+                )
+            }
+            if (st.fuelReservesPct > 70f) sys.stationFuelShortage = false
+            st.dockedShipsHere = (st.dockedShipsHere + if (Random.nextFloat() < 0.6f) 1 else -1).coerceIn(1, 18)
+            // (#437) Giant haulers unload cargo here, shifting supply like the player does.
+            for (h in sys.giantHaulers) {
+                if (!h.alive || h.pos.distanceTo(st.pos) > 60_000.0) continue
+                val dump = (h.cargoTons * 0.02f).toInt().coerceAtLeast(1)
+                st.stock[h.cargoResource] = ((st.stock[h.cargoResource] ?: 0) + dump).coerceAtMost(4_500)
+                st.demand[h.cargoResource] = ((st.demand[h.cargoResource] ?: 0) - dump / 2).coerceAtLeast(20)
+            }
+            // (#436) Stations periodically refuel from their supply chains.
+            st.fuelReservesPct = (st.fuelReservesPct + 12f).coerceAtMost(100f)
+        }
+
+        // (#410, #411) Automated fleet trade runs & pirate attack reports.
+        for (ship in player.tradeFleetShips) {
+            ship.legProgress += 0.18f
+            if (ship.legProgress < 1f) continue
+            val from = storySystems.firstOrNull { it.seed == ship.routeFromSeed }
+            val to = storySystems.firstOrNull { it.seed == ship.routeToSeed }
+            val buy = from?.stations?.firstOrNull()?.let { marketPrice(it, ship.resource, from.econState, from.starKind) } ?: ship.resource.baseValue
+            val sell = to?.stations?.firstOrNull()?.let { marketPrice(it, ship.resource, to.econState, to.starKind) } ?: (ship.resource.baseValue * 1.2f).toInt()
+            var profit = ((sell - buy) * ship.cargoTons).coerceAtLeast(90)
+            if (Random.nextFloat() < 0.22f) {
+                // (#411) Pirate attack report on your convoy.
+                val loss = (profit * (0.35f + Random.nextFloat() * 0.45f)).toInt()
+                profit -= loss
+                ship.attackedRuns += 1
+                ship.damagedPct = (ship.damagedPct + 12f).coerceAtMost(100f)
+                addGalNetNews(
+                    "هجوم قراصنة على قافلة ${ship.nameAr}",
+                    "Pirates Attacked Convoy ${ship.nameEn}",
+                    "تعرضت سفينة الشحن الآلي لهجوم وخسرت $loss CR من الأرباح.",
+                    "Your automated freighter was raided and lost $loss CR of profit."
+                )
+            }
+            ship.lastRunProfit = profit
+            ship.earnedTotal += profit
+            player.credits += profit
+            player.totalTradeProfit += profit
+            ledgerIncome(profit, "أرباح أسطول الشحن الآلي", "Automated fleet profit")
+            ship.legProgress = 0f
+        }
+
+        // (#413) Haul contract deadlines
+        val haulIt = player.haulContracts.iterator()
+        while (haulIt.hasNext()) {
+            val c = haulIt.next()
+            if (c.completed) { haulIt.remove(); continue }
+            c.hoursLeft -= 0.16f
+            if (c.hoursLeft <= 0f) {
+                haulIt.remove()
+                adjustFactionRep(sys.controllingFaction, -10, "فشل عقد توريد", "Failed haul contract")
+                showBanner(Localization.text(language, "فشل عقد التوريد ${c.resource.nameAr}! عقوبة سمعة.", "Haul contract for ${c.resource.nameEn} failed! Rep penalty."), 2.8f)
+            }
+        }
+        // (#427) Courier deadlines
+        val courIt = player.courierContracts.iterator()
+        while (courIt.hasNext()) {
+            val c = courIt.next()
+            c.hoursLeft -= 0.16f
+            if (c.hoursLeft <= 0f) courIt.remove()
+        }
+        // (#433) Passenger satisfaction decay
+        for (p in player.passengerContracts) {
+            if (p.accepted && !p.delivered) p.satisfaction = (p.satisfaction - 1).coerceAtLeast(0)
+        }
+
+        // (#431) Volatile cargo integrity — heat & shock damage degrade the lot.
+        val volIt = player.volatileRuns.iterator()
+        while (volIt.hasNext()) {
+            val run = volIt.next()
+            if (run.heatSensitive && player.heat > 70f) run.integrityPct -= (player.heat - 70f) * 0.35f
+            if (run.explosive && run.integrityPct < 40f && Random.nextFloat() < 0.06f) {
+                damagePlayer(28f, sys)
+                val lost = player.removeCargo(run.resource, run.amount)
+                run.amount -= lost
+                showBanner(Localization.text(language, "انفجار حمولة متطايرة! خسرت $lost", "Volatile cargo detonated! Lost $lost"), 2.8f)
+            }
+            if (run.integrityPct <= 0f || run.amount <= 0) volIt.remove()
+        }
+        player.cargoScanCooldown = (player.cargoScanCooldown - 1f).coerceAtLeast(0f)
+
+        // (#421) Component wear grows with accumulated flight time.
+        if (player.flightDomain == FlightDomain.SPACE) {
+            for (comp in player.wearComponents) comp.wearPct = (comp.wearPct + Random.nextFloat() * 0.35f).coerceAtMost(100f)
+        }
+
+        // (#412) Stock exchange price walk with sector volatility.
+        for (listing in stockListings()) {
+            listing.previousClose = listing.price
+            val drift = (Random.nextFloat() - 0.48f) * 2f * listing.sector.volatility * listing.price
+            listing.price = (listing.price + drift + listing.sector.initialPrice * 0.006f)
+                .coerceIn(listing.sector.initialPrice * 0.35f, listing.sector.initialPrice * 4.5f)
+        }
+
+        // (#417) Loan schedule & legal default consequences.
+        val loanIt = player.bankLoans.iterator()
+        while (loanIt.hasNext()) {
+            val loan = loanIt.next()
+            loan.daysLeft -= 1
+            if (loan.daysLeft < 0) {
+                loan.daysOverdue += 1
+                loan.remaining = (loan.remaining * 1.08f).toInt()
+                if (loan.daysOverdue >= 3 && !loan.defaulted) {
+                    loan.defaulted = true
+                    player.loanCreditScore = (player.loanCreditScore - 80).coerceAtLeast(300)
+                    player.notorietyLevel = (player.notorietyLevel + 1).coerceAtMost(5)
+                    addGalNetNews(
+                        "تخلف عن سداد قرض بنكي",
+                        "Galactic Bank Loan Default",
+                        "تجاوزت مهلة السداد — فوائد متصاعدة وتقييم ائتماني منخفض.",
+                        "Repayment overdue — compounding interest & a damaged credit score."
+                    )
+                }
+            }
+            if (loan.remaining <= 0) loanIt.remove()
+        }
+
+        // (#435) Mining rights recurring yields.
+        val claimIt = player.miningRightsClaims.iterator()
+        while (claimIt.hasNext()) {
+            val claim = claimIt.next()
+            claim.daysLeft -= 1
+            val added = player.addCargo(claim.resource, claim.dailyYield)
+            if (added > 0) player.credits += added * 12
+            if (claim.daysLeft <= 0) claimIt.remove()
+        }
+
+        // (#419) Escort contracts expire & charge their retainer.
+        val escIt = player.escortContracts.iterator()
+        while (escIt.hasNext()) {
+            val e = escIt.next()
+            e.daysLeft -= 1
+            if (e.daysLeft <= 0) escIt.remove()
+            else if (player.credits >= e.dailyCost) {
+                player.credits -= e.dailyCost
+                ledgerExpense(e.dailyCost, "أجر مرافقة مسلحة", "Escort retainer")
+            }
+        }
+
+        // (#420) Auction expiry
+        for (lot in sys.auctions) lot.hoursLeft -= 0.16f
+        sys.auctions.removeAll { it.hoursLeft <= 0f && !it.sold }
+
+        // (#424) Siege expiry
+        for (siege in sys.marketSieges) siege.hoursLeft -= 0.16f
+        sys.marketSieges.removeAll { it.hoursLeft <= 0f }
+
+        // (#404) Advance the market day & roll the 7-day price history.
+        sys.marketDay += 1
+        if (st != null) {
+            for (res in ResourceType.entries) {
+                st.recordPrice(res, sys.marketDay, marketPrice(st, res, sys.econState, sys.starKind))
+            }
+        }
+
+        // (#441) Home-station loyalty accrual & free maintenance tickets.
+        if (st != null && st.id == player.homeStationId) {
+            player.homeStationLoyaltyPts += 4
+            if (player.homeStationLoyaltyPts >= 40) {
+                player.homeStationLoyaltyPts = 0
+                player.loyaltyFreeTickets = (player.loyaltyFreeTickets + 1).coerceAtMost(5)
+                showBanner(Localization.text(language, "مكافأة ولاء: تذكرة صيانة مجانية!", "Loyalty reward: free maintenance ticket!"), 2.6f)
+            }
+        }
+
+        // (#446) Secondary currency trickles in from active trade.
+        if (player.totalTradeProfit > 0 && Random.nextFloat() < 0.20f) player.secondaryCurrency += 1
+
+        // (#411) Daily P&L summary banner.
+        payrollTimer += 6f
+        if (payrollTimer >= 60f) {
+            payrollTimer = 0f
+            payrollDay += 1
+            val lastDay = player.pnlLedger.lastOrNull()
+            if (lastDay != null && lastDay.day < payrollDay) {
+                val sign = if (lastDay.net >= 0) "+" else ""
+                showBanner(
+                    Localization.text(
+                        language,
+                        "تقرير الأرباح اليومي: $sign${lastDay.net} CR",
+                        "Daily P&L report: $sign${lastDay.net} CR"
+                    ), 2.8f
+                )
+            }
+        }
+    }
+
     fun createHudSnapshot(): HudSnapshot = synchronized(stateLock) {
         val sys = currentSystem()
         val blips = ArrayList<RadarBlip>(64)
@@ -4985,6 +6588,9 @@ class GameEngine(
         for (ms in sys.motherships) if (ms.alive) addBlip(ms.pos, if (ms.isHostile) 0xFFEF4444.toInt() else 0xFF2DD4BF.toInt(), 7.5f)
         for (ab in sys.asteroidBases) addBlip(ab.pos, 0xFFF97316.toInt(), 5.8f)
         for (env in sys.envoyShips) if (env.alive) addBlip(env.pos, 0xFFFACC15.toInt(), 4.5f)
+        // Section 9 (#437, #444): Giant haulers & stranded ships on radar
+        for (hg in sys.giantHaulers) if (hg.alive) addBlip(hg.pos, 0xFF34D399.toInt(), 7.0f)
+        for (job in sys.refuelJobs) if (!job.rescued) addBlip(job.pos, 0xFFF97316.toInt(), 5.0f)
         // Nebula Sensor Disruption (#331) obscures far enemy radar blips
         val enemyRadarLimit = if (nebulaSensorDisruption) 18_000.0 else 95_000.0
         for (e in sys.enemies) {
@@ -5374,7 +6980,30 @@ class GameEngine(
             nearEntityInteractLabel = if (isOnSurface) null else nearestSection8InteractLabel(),
             nearAsteroidBaseName = if (isOnSurface) null else nearestAsteroidBaseInRange()?.let { Localization.text(language, it.nameAr, it.nameEn) },
             activeDistressTrader = player.activeTraderDistressId != null,
-            festivalRaceAvailable = !isOnSurface && sys.festivalRaceActive && !festivalRaceActive && nearStation != null
+            festivalRaceAvailable = !isOnSurface && sys.festivalRaceActive && !festivalRaceActive && nearStation != null,
+            stationSpecialization = sys.stations.firstOrNull()?.specialization ?: StationSpecialization.INDUSTRIAL,
+            stationTechTier = sys.stations.firstOrNull()?.techTier ?: 1,
+            marketDay = sys.marketDay,
+            tradeSkillLevel = player.tradeSkillLevel,
+            stolenLotsCount = player.stolenCargoLots.values.sum(),
+            volatileCargoActive = player.volatileRuns.isNotEmpty(),
+            volatileIntegrityPct = player.volatileRuns.minOfOrNull { it.integrityPct } ?: 100f,
+            passengerContractsActive = player.passengerContracts.count { it.accepted && !it.delivered },
+            fleetShipCount = player.tradeFleetShips.size,
+            fleetLastProfit = player.tradeFleetShips.sumOf { it.lastRunProfit },
+            loanDebtTotal = player.loanDebtTotal(),
+            stockPortfolioValue = player.stockHoldings.values.sumOf { (it.shares * it.avgPrice).toInt() },
+            homeStationLoyalty = player.homeStationLoyaltyPts,
+            secondaryCurrency = player.secondaryCurrency,
+            wearAlertActive = player.wearComponents.any { it.needsReplacement },
+            nearGiantHaulerName = if (isOnSurface) null else sys.giantHaulers
+                .filter { it.alive }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?.takeIf { it.pos.distanceTo(player.pos) < 16_000.0 }
+                ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+            strandedShipNearby = !isOnSurface && strandedShipInRange() != null,
+            contrabandAboard = sys.forbiddenResources.any { (player.cargo[it] ?: 0) > 0 } || player.stolenCargoLots.isNotEmpty(),
+            dockingFeeDue = if (nearStation != null) 18 + (sys.stations.firstOrNull()?.techTier ?: 1) * 9 else 0
         )
     }
 }
