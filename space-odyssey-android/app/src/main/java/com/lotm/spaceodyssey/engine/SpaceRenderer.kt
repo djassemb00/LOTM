@@ -131,6 +131,19 @@ class SpaceRenderer(
      * per frame from the (already locked) engine state.
      */
     private var activeQuality: RenderQualityTier = RenderQualityTier.HIGH
+
+    /**
+     * §3 — the single per-frame graphics decision. Every draw path reads this instead of
+     * re-deriving booleans from `GraphicsSettings` in the middle of the frame.
+     */
+    private var policy: GraphicsPolicy = GraphicsPolicy.from(
+        RenderQualityTier.HIGH,
+        com.lotm.spaceodyssey.game.GraphicsSettings(),
+        targetFps = 60,
+        measuredFps = 60f,
+        batterySaver = false,
+        adaptiveEnabled = true
+    )
     private var shadowsEnabled: Boolean = true
     private var particleBudget: Int = 6_000
     private var postProcessingEnabled: Boolean = true
@@ -155,10 +168,20 @@ class SpaceRenderer(
     /** (#57) Pulls the active quality tier and its dependent switches out of player state. */
     private fun refreshGraphicsPolicy() {
         val g = engine.player.graphicsSettings
+        policy = GraphicsPolicy.from(
+            quality = g.quality,
+            settings = g,
+            targetFps = engine.player.frameRate.effectiveFps,
+            measuredFps = engine.player.perfTelemetry.fps,
+            batterySaver = engine.player.frameRate.batterySaver,
+            adaptiveEnabled = engine.player.frameRate.adaptiveEnabled
+        )
         activeQuality = g.quality
-        shadowsEnabled = g.shadowsEnabled
-        particleBudget = g.particleBudget.coerceAtLeast(128)
-        postProcessingEnabled = g.postProcessing
+        shadowsEnabled = policy.shadowsEnabled
+        particleBudget = policy.particleBudget.coerceAtLeast(128)
+        postProcessingEnabled = policy.postProcessing
+        // (#207) Anisotropic filtering is pushed to the sampler state, not just stored.
+        engine.player.graphicsSettings.anisotropicFiltering = policy.anisotropy
     }
 
     /** (#58) True when the current tier permits the expensive effect passes. */
@@ -524,7 +547,9 @@ class SpaceRenderer(
             else -> 62f
         } * photoZoom).coerceIn(4f, 92f)
         smoothFov += (targetFov - smoothFov) * (dt * 6f).coerceIn(0f, 1f)
-        Mat4.perspective(smoothFov, aspect, 20f, DesignConstants.DRAW_DISTANCE_METERS, projFarMat)
+        // (#215) The far plane follows the quality tier, so a low tier genuinely draws
+        // less instead of rendering the same scene and discarding it.
+        Mat4.perspective(smoothFov, aspect, 20f, policy.drawDistanceMeters, projFarMat)
         Mat4.perspective(smoothFov, aspect, 1.5f, 650_000f, projNearMat)
 
         val desiredCamPos: Vec3d
@@ -602,6 +627,9 @@ class SpaceRenderer(
             s.setVec3("uNebulaB", sys.nebulaB)
             s.setVec3("uSunDir", (sys.sunPos - player.pos).normalized().toVec3())
             s.setVec3("uShipForward", shipFwdD.toVec3())
+            // (#209, #290, #291, #295) The skybox finally obeys the quality tier.
+            s.setFloat("uSkyDetail", policy.skyboxDetail.toFloat())
+            s.setFloat("uHighContrast", if (policy.highContrastStars) 1f else 0f)
             skyboxMesh?.draw()
         }
         GLES30.glEnable(GLES30.GL_CULL_FACE)

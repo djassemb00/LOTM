@@ -8,6 +8,50 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
     var programId: Int = 0
         private set
 
+    /** (#274) True when this program is a degraded fallback rather than the authored one. */
+    var isFallback: Boolean = false
+        private set
+
+    /** (#275) Programs that failed to build, so the count is a measurement. */
+    companion object {
+        var fallbackCount: Int = 0
+            private set
+
+        /**
+         * (#275) A deliberately minimal program used when a shader fails to compile.
+         *
+         * Before this, a failed compile left `programId == 0` and every draw using it
+         * quietly did nothing — a black ship, an invisible planet, no error path. The
+         * fallback draws a flat untextured surface so the scene stays legible and the
+         * log says exactly which program degraded.
+         */
+        val FALLBACK_VS = """
+            #version 300 es
+            layout(location = 0) in vec3 aPosition;
+            layout(location = 1) in vec3 aNormal;
+            uniform mat4 uViewProj;
+            uniform mat4 uModel;
+            out vec3 vNormal;
+            void main() {
+                vNormal = mat3(uModel) * aNormal;
+                gl_Position = uViewProj * uModel * vec4(aPosition, 1.0);
+            }
+        """.trimIndent()
+
+        val FALLBACK_FS = """
+            #version 300 es
+            precision highp float;
+            in vec3 vNormal;
+            uniform vec3 uSunDir;
+            uniform vec3 uBaseColor;
+            out vec4 fragColor;
+            void main() {
+                float lambert = max(dot(normalize(vNormal), normalize(uSunDir)), 0.15);
+                fragColor = vec4(uBaseColor * lambert, 1.0);
+            }
+        """.trimIndent()
+    }
+
     private val uniformCache = HashMap<String, Int>()
 
     init {
@@ -28,6 +72,30 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
         }
         GLES30.glDeleteShader(vs)
         GLES30.glDeleteShader(fs)
+
+        // (#274, #275) If the authored program did not build, fall back to the minimal
+        // one instead of leaving nothing bound. Both the name and the kind are logged.
+        if (programId == 0 && name != "fallback") {
+            val fvs = compileShader(GLES30.GL_VERTEX_SHADER, FALLBACK_VS)
+            val ffs = compileShader(GLES30.GL_FRAGMENT_SHADER, FALLBACK_FS)
+            val fallbackId = GLES30.glCreateProgram()
+            GLES30.glAttachShader(fallbackId, fvs)
+            GLES30.glAttachShader(fallbackId, ffs)
+            GLES30.glLinkProgram(fallbackId)
+            val ok = IntArray(1)
+            GLES30.glGetProgramiv(fallbackId, GLES30.GL_LINK_STATUS, ok, 0)
+            GLES30.glDeleteShader(fvs)
+            GLES30.glDeleteShader(ffs)
+            if (ok[0] != 0) {
+                programId = fallbackId
+                isFallback = true
+                fallbackCount += 1
+                Log.w(TAG, "Program '$name' degraded to the fallback shader")
+            } else {
+                GLES30.glDeleteProgram(fallbackId)
+                Log.e(TAG, "Fallback shader also failed for '$name'")
+            }
+        }
     }
 
     private fun compileShader(type: Int, src: String): Int {
@@ -125,6 +193,10 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
             uniform vec3 uNebulaB;
             uniform vec3 uSunDir;
             uniform vec3 uShipForward;
+            // (#209, #290, #291, #295) 0 = flat gradient, 1 = sparse stars, 2 = full field.
+            uniform float uSkyDetail;
+            // (#295) High-contrast mode for outdoor readability.
+            uniform float uHighContrast;
 
             float hash31(vec3 p) {
                 p = fract(p * vec3(443.897, 441.423, 437.195));
@@ -225,11 +297,28 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                 float sunAlign = max(dot(dir, normalize(uSunDir)), 0.0);
                 bg += vec3(1.0, 0.85, 0.65) * pow(sunAlign, 20.0) * 0.30;
 
-                // Multi-scale crisp colored stars
-                vec3 s1 = starLayer(dir, 55.0, 0.955);
-                vec3 s2 = starLayer(dir + vec3(0.37), 115.0, 0.968);
-                vec3 s3 = starLayer(dir - vec3(0.71), 195.0, 0.978);
-                vec3 starCol = s1 * 1.45 + s2 * 0.95 + s3 * 0.65;
+                // (#209, #290, #291) Star density now follows the quality setting.
+                // Before this the skybox ignored `skyboxDetail` completely, so the
+                // cheapest tier still evaluated three star layers per pixel.
+                vec3 starCol = vec3(0.0);
+                if (uSkyDetail > 1.5) {
+                    // Multi-scale crisp colored stars
+                    vec3 s1 = starLayer(dir, 55.0, 0.955);
+                    vec3 s2 = starLayer(dir + vec3(0.37), 115.0, 0.968);
+                    vec3 s3 = starLayer(dir - vec3(0.71), 195.0, 0.978);
+                    starCol = s1 * 1.45 + s2 * 0.95 + s3 * 0.65;
+                    // (#295) High contrast raises the floor so faint stars stay visible
+                    // on a dim or glare-washed display.
+                    starCol *= mix(1.0, 1.55, uHighContrast);
+                } else if (uSkyDetail > 0.5) {
+                    vec3 s1 = starLayer(dir, 55.0, 0.972);
+                    starCol = s1 * 1.25;
+                    starCol *= mix(1.0, 1.55, uHighContrast);
+                } else {
+                    // Flat gradient sky: one broad wash, no per-cell hashing at all.
+                    float band = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
+                    starCol = mix(uNebulaA, uNebulaB, band) * 0.30;
+                }
 
                 // Relativistic Optical Doppler Shift (#70): Blueshift ahead, Redshift behind
                 vec3 dopplerTint = mix(

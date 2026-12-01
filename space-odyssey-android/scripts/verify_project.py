@@ -236,8 +236,9 @@ def check_glsl_shaders():
 
     # Extract all triple-quoted GLSL shader blocks
     blocks = re.findall(r'val\s+(\w+_(?:VS|FS))\s*=\s*"""(.*?)"""', shader_src, re.DOTALL)
-    if len(blocks) != 10:
-        errors.append(f"Expected 10 shader blocks (5 VS + 5 FS), found {len(blocks)}")
+    # 5 authored VS/FS pairs plus the §3 degraded-mode fallback pair (#275).
+    if len(blocks) != 12:
+        errors.append(f"Expected 12 shader blocks (6 VS + 6 FS), found {len(blocks)}")
 
     declared_uniforms = set()
     for name, raw_body in blocks:
@@ -351,7 +352,7 @@ def main():
     check_top_level_membership(kt_files)
     check_glsl_shaders()
 
-    print(f"Checked {len(kt_files)} Kotlin files, XML manifests/resources, and 10 GLSL ES 3.00 shaders.")
+    print(f"Checked {len(kt_files)} Kotlin files, XML manifests/resources, and 12 GLSL ES 3.00 shaders.")
     if warnings:
         print("Warnings:")
         for w in warnings:

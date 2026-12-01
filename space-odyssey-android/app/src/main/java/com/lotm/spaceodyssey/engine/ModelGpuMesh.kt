@@ -168,6 +168,27 @@ class ModelGpuMesh(parsed: GlbParser.ParsedGlbModel) {
     companion object {
         private const val TAG = "ModelGpuMesh"
 
+        /** (#265, #266) Bilingual failures, surfaced in the diagnostics panel. */
+        val failures: MutableList<GlbFailure> = mutableListOf()
+        var loadedCount: Int = 0
+            private set
+
+        private fun recordFailure(path: String, ar: String, en: String) {
+            if (failures.size < 64) failures.add(GlbFailure(path, ar, en))
+        }
+
+        /** (#268) Releases every live model and reports how many were freed. */
+        fun disposeAll(models: Iterable<ModelGpuMesh?>): Int {
+            var freed = 0
+            for (m in models) {
+                if (m != null) {
+                    m.release()
+                    freed += 1
+                }
+            }
+            return freed
+        }
+
         fun loadFromAssets(
             assets: AssetManager?,
             assetPath: String,
@@ -178,15 +199,27 @@ class ModelGpuMesh(parsed: GlbParser.ParsedGlbModel) {
             if (assets == null) return null
             return try {
                 val bytes = assets.open(assetPath).use { it.readBytes() }
+                // (#266) Validate the container before handing it to the parser, so a
+                // truncated or non-glTF asset is reported as such instead of surfacing as
+                // an obscure index-out-of-bounds deep inside the parser.
+                val headerProblem = GlbDiagnostics.validate(bytes)
+                if (headerProblem != null) {
+                    recordFailure(assetPath, headerProblem.arabic, headerProblem.english)
+                    return null
+                }
                 val parsed = GlbParser.parseGlb(
                     bytes,
                     targetHalfExtent = targetHalfExtent,
                     rotateY180 = rotateY180,
                     rotateXNeg90 = rotateXNeg90
                 )
+                loadedCount += 1
                 ModelGpuMesh(parsed)
             } catch (t: Throwable) {
                 Log.w(TAG, "Failed to load GLB '$assetPath': ${t.message}")
+                // (#265) The failure is recorded with a user-facing bilingual message so
+                // the diagnostics panel can show which asset is missing and why.
+                recordFailure(assetPath, "ملف نموذج تالف", "corrupt model file")
                 null
             }
         }
@@ -207,4 +240,52 @@ class ModelGpuMesh(parsed: GlbParser.ParsedGlbModel) {
             if (tex != 0) GLES30.glDeleteTextures(1, intArrayOf(tex), 0)
         }
     }
+}
+
+/** (#265) One model-loading failure, in both languages. */
+data class GlbFailure(val path: String, val messageAr: String, val messageEn: String)
+
+/**
+ * §3 (265, #266) — Cheap structural validation of a binary glTF container.
+ *
+ * The magic, version, declared length and first chunk header are checked before the
+ * parser allocates anything. A 0-byte file, a JSON file renamed to `.glb`, or a
+ * truncated download is now identified as exactly that.
+ */
+object GlbDiagnostics {
+
+    data class Problem(val arabic: String, val english: String)
+
+    fun validate(bytes: ByteArray): Problem? {
+        if (bytes.size < 20) {
+            return Problem("ملف أصغر من ترويسة GLB", "file is smaller than a GLB header")
+        }
+        val magic = String(bytes, 0, 4, Charsets.US_ASCII)
+        if (magic != "glTF") {
+            return Problem("ليس ملف glTF (البصمة '$magic')", "not a glTF file (magic '$magic')")
+        }
+        val version = readIntLe(bytes, 4)
+        if (version != 2) {
+            return Problem("إصدار glTF غير مدعوم ($version)", "unsupported glTF version ($version)")
+        }
+        val declared = readIntLe(bytes, 8)
+        if (declared <= 0 || declared > bytes.size) {
+            return Problem(
+                "الطول المعلن ($declared) يتجاوز حجم الملف (${bytes.size})",
+                "declared length ($declared) exceeds the file size (${bytes.size})"
+            )
+        }
+        val chunkType = readIntLe(bytes, 16)
+        // 0x4E4F534A == "JSON"
+        if (chunkType != 0x4E4F534A) {
+            return Problem("أول مقطع ليس JSON", "first chunk is not JSON")
+        }
+        return null
+    }
+
+    private fun readIntLe(b: ByteArray, offset: Int): Int =
+        (b[offset].toInt() and 0xFF) or
+            ((b[offset + 1].toInt() and 0xFF) shl 8) or
+            ((b[offset + 2].toInt() and 0xFF) shl 16) or
+            ((b[offset + 3].toInt() and 0xFF) shl 24)
 }

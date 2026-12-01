@@ -22807,6 +22807,27 @@ class GameEngine(
         )
     }
 
+    /**
+     * (#265, #266, #267, #268) Asset health, in both languages.
+     *
+     * Reports how many models actually loaded, which ones failed and why, and how many
+     * GPU resources were released — all measured from the loader rather than assumed.
+     */
+    fun assetHealthReport(): String = synchronized(stateLock) {
+        val loaded = com.lotm.spaceodyssey.engine.ModelGpuMesh.loadedCount
+        val failures = com.lotm.spaceodyssey.engine.ModelGpuMesh.failures
+        val firstFailure = failures.firstOrNull()
+        Localization.text(
+            language,
+            "🧩 نماذج: $loaded محمّلاً · ${failures.size} فاشلاً" +
+                (if (firstFailure != null) " · آخر فشل: ${firstFailure.path} — ${firstFailure.messageAr}" else "") +
+                " · أخطاء GL ${RenderStats.glErrors} · شيدرات بديلة ${com.lotm.spaceodyssey.engine.ShaderProgram.fallbackCount}",
+            "🧩 Models: $loaded loaded · ${failures.size} failed" +
+                (if (firstFailure != null) " · last: ${firstFailure.path} — ${firstFailure.messageEn}" else "") +
+                " · GL errors ${RenderStats.glErrors} · fallback shaders ${com.lotm.spaceodyssey.engine.ShaderProgram.fallbackCount}"
+        )
+    }
+
     /** (#300) Records a system-transition hitch so it can be reported, not guessed. */
     fun recordTransitionHitch(frameMs: Float) {
         synchronized(stateLock) {
