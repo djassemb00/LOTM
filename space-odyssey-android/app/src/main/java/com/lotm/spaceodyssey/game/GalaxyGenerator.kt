@@ -2243,10 +2243,10 @@ object GalaxyGenerator {
 
         // (#473) Rival NPC miners working the same belt.
         val rivalNames = listOf(
-            ("المستكشف روك", "Rock Prospector"),
-            ("كابتن شظية", "Captain Shard"),
-            ("صائد العروق", "Vein Hunter"),
-            ("غبار الحديد", "Iron Dust")
+            "المستكشف روك" to "Rock Prospector",
+            "كابتن شظية" to "Captain Shard",
+            "صائد العروق" to "Vein Hunter",
+            "غبار الحديد" to "Iron Dust"
         )
         repeat(1 + rng.nextInt(3)) { ri ->
             val rn = rivalNames[ri % rivalNames.size]

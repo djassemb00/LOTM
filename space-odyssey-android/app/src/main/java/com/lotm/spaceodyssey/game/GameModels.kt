@@ -1667,6 +1667,7 @@ class PlayerState {
     var lowTempDiamondsFound: Int = 0 // (#477)
     var painiteFound: Int = 0 // (#478)
     var darkMatterScooped: Int = 0 // (#470)
+    var deuteriumScooped: Int = 0
     var tritiumScooped: Int = 0 // (#492)
     var neutroniumHarvested: Int = 0
     var scavengerSalvageTons: Int = 0 // (#490)
@@ -2546,7 +2547,7 @@ class MiningContest(
     val targetTons: Int,
     var progressTons: Int = 0,
     val rewardCredits: Int,
-    val rivalGuildProgress: Int = 0,
+    var rivalGuildProgress: Int = 0,
     var completed: Boolean = false
 )
 

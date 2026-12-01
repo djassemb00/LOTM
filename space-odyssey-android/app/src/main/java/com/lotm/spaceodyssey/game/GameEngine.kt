@@ -7088,7 +7088,7 @@ class GameEngine(
             val sys = currentSystem()
             val disk = sys.neutronDebrisDisks.firstOrNull()
                 ?: return Localization.text(language, "لا يوجد قرص حطام نجمي هنا", "No stellar debris disk here")
-            val dist = player.pos.distance()
+            val dist = player.pos.length()
             val horizon = sys.sunRadiusMeters * 3.2
             if (dist > disk.outerRadiusMeters * 1.25) {
                 return Localization.text(
@@ -7831,7 +7831,7 @@ class GameEngine(
         }
 
         // (#491) Bio-energy from magnetic crystals recharges shields inside stellar storms.
-        val inStorm = sys.solarFlares.any { it.life > 0f }
+        val inStorm = solarFlares.any { it.life > 0f }
         if (inStorm) {
             val crystalNear = sys.asteroids.any {
                 it.alive && it.oreType == ResourceType.PLASMA_CRYSTAL &&
