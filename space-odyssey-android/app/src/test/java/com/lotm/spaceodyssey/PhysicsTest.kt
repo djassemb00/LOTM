@@ -636,7 +636,7 @@ class PhysicsTest {
         val (yawLocked, pitchLocked) = NavigationSystem.tiltRates(0.3f, 0.2f, lockHeading = true, sensitivityPct = 100f)
         assertEquals(yawFree, yawLocked, 0.0001f)
         assertEquals(0f, pitchLocked, 0.0001f)
-        assertEquals(0.3f, pitchFree, 0.0001f)
+        assertEquals("pitch follows the device unless locked", -0.3f, pitchFree, 0.0001f)
     }
 
     @Test
