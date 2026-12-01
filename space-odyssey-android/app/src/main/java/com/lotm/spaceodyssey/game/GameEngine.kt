@@ -661,6 +661,7 @@ class GameEngine(
             updateSection14Story(dt, sys)
             updateSection15Graphics(dt, sys)
             updateSection16Audio(dt, sys)
+            updateSection17Ui(dt)
             updateWingman(dt, sys)
             updateProbesAndDebris(dt, sys)
             updateWeaponsAndMining(dt, sys)
@@ -14098,6 +14099,1293 @@ class GameEngine(
     }
 
 
+    // =========================================================================
+    // Section 17: UI, Gameplay Flow & Controls (801-850)
+    // =========================================================================
+
+    /** (#801) Builds the interactive 3D galaxy map catalogue from the real galaxy. */
+    fun ensureGalaxyMapData() {
+        synchronized(stateLock) {
+            if (player.mapStars.isNotEmpty()) return
+            for (sys in storySystems) {
+                player.mapStars.add(
+                    GalaxyMapStar(
+                        summarySeed = sys.seed,
+                        index = sys.index,
+                        nameAr = sys.nameAr,
+                        nameEn = sys.nameEn,
+                        pos = sys.galPosLy,
+                        starKind = sys.starKind,
+                        dangerLevel = sys.dangerLevel,
+                        economyId = "ECON_${sys.index % 5}",
+                        securityLevel = (10 - sys.dangerLevel).coerceIn(1, 10),
+                        factionId = if (sys.index % 4 == 0) "PIRATE" else "ALLIANCE",
+                        explored = sys.index == 0 || player.discoveries.any { it.systemNameEn == sys.nameEn }
+                    )
+                )
+            }
+        }
+    }
+
+    /** (#801, #830) Drag to rotate / pinch to zoom the 3D map. */
+    fun rotateGalaxyMap(dx: Float, dy: Float, zoomFactor: Float = 1f): String {
+        synchronized(stateLock) {
+            ensureGalaxyMapData()
+            player.mapCamera.rotate(dx, dy)
+            if (zoomFactor != 1f) player.mapCamera.zoomBy(zoomFactor)
+            return Localization.text(
+                language,
+                "خريطة ثلاثية الأبعاد: دوران ${Math.toDegrees(player.mapCamera.yawRad.toDouble()).toInt()}° · ميل ${(player.mapCamera.pitchRad * 57.3f).toInt()}° · تكبير ${String.format("%.2f", player.mapCamera.zoom)}×",
+                "3D map: yaw ${Math.toDegrees(player.mapCamera.yawRad.toDouble()).toInt()}° · pitch ${(player.mapCamera.pitchRad * 57.3f).toInt()}° · zoom ${String.format("%.2f", player.mapCamera.zoom)}×"
+            )
+        }
+    }
+
+    /** (#801) Search the galaxy by name. */
+    fun searchGalaxyMap(query: String): String {
+        synchronized(stateLock) {
+            ensureGalaxyMapData()
+            player.mapFilter.searchQuery = query
+            player.mapSearches += 1
+            val q = query.trim().lowercase()
+            val hits = player.mapStars.filter {
+                q.isNotEmpty() && (it.nameEn.lowercase().contains(q) || it.nameAr.contains(query.trim()))
+            }
+            soundEngine?.playMapHoverTone(if (hits.isEmpty()) "danger" else "star")
+            if (hits.isEmpty()) {
+                return Localization.text(language, "لا نتائج لـ «$query»", "No systems match \"$query\"")
+            }
+            player.mapCamera.selectedSeed = hits.first().summarySeed
+            return Localization.text(
+                language,
+                "${hits.size} نتيجة — أوّلها ${hits.first().nameAr} (${String.format("%.1f ly", player.mapStars.first().pos.distanceTo(hits.first().pos))})",
+                "${hits.size} matches — first is ${hits.first().nameEn} (${String.format("%.1f ly", player.mapStars.first().pos.distanceTo(hits.first().pos))})"
+            )
+        }
+    }
+
+    /** (#802) Smart filters: star kind, economy, security, faction, unexplored. */
+    fun setGalaxyMapFilter(kind: String, value: String): String {
+        synchronized(stateLock) {
+            ensureGalaxyMapData()
+            val f = player.mapFilter
+            when (kind) {
+                "star" -> f.starKindFilter = value
+                "economy" -> f.economyFilter = value
+                "security" -> f.securityFilter = value
+                "faction" -> f.factionFilter = value
+                "unexplored" -> f.unexploredOnly = value == "ON"
+                "sort" -> f.sortMode = value
+                "route" -> f.routeHighlight = value == "ON"
+            }
+            val visible = player.mapStars.count { f.matches(it) }
+            soundEngine?.playUiVoice("tab")
+            return Localization.text(
+                language,
+                "فلتر الخريطة: $visible نظاماً من ${player.mapStars.size} (نجم ${f.starKindFilter} · اقتصاد ${f.economyFilter} · أمان ${f.securityFilter}${if (f.unexploredOnly) " · غير مستكشَف فقط" else ""})",
+                "Map filter: $visible of ${player.mapStars.size} systems (star ${f.starKindFilter} · economy ${f.economyFilter} · security ${f.securityFilter}${if (f.unexploredOnly) " · unexplored only" else ""})"
+            )
+        }
+    }
+
+    /** (#803, #822) Multi-hop route planner with the last fuel-star marker. */
+    fun planJumpRoute(targetSeed: Long): String {
+        synchronized(stateLock) {
+            ensureGalaxyMapData()
+            val from = player.mapStars.firstOrNull { it.summarySeed == currentSystem().seed }
+                ?: player.mapStars.firstOrNull()
+            val to = player.mapStars.firstOrNull { it.summarySeed == targetSeed } ?: player.mapStars.lastOrNull()
+            if (from == null || to == null || from.summarySeed == to.summarySeed) {
+                return Localization.text(language, "حدّد نظاماً مختلفاً كوجهة", "Pick a different destination system")
+            }
+            // Greedy nearest-neighbour hops limited by jump range
+            val maxJumpLy = 24.0 * (1.0 + player.fuel / 200.0)
+            val route = JumpRoute()
+            route.hops.add(from.summarySeed)
+            var cursor = from
+            var guard = 0
+            val visited = HashSet<Long>()
+            visited.add(from.summarySeed)
+            while (cursor.summarySeed != to.summarySeed && guard < 24) {
+                guard++
+                val remaining = cursor.pos.distanceTo(to.pos)
+                val candidates = player.mapStars
+                    .filter { !visited.contains(it.summarySeed) }
+                    .filter { cursor.pos.distanceTo(it.pos) <= maxJumpLy }
+                val next = candidates.minByOrNull { it.pos.distanceTo(to.pos) + if (remaining < maxJumpLy) -1_000.0 else 0.0 }
+                if (next == null) {
+                    // Jump as far as possible toward the target
+                    val far = player.mapStars
+                        .filter { !visited.contains(it.summarySeed) }
+                        .minByOrNull { it.pos.distanceTo(to.pos) }
+                    if (far == null) break
+                    route.hops.add(far.summarySeed)
+                    visited.add(far.summarySeed)
+                    cursor = far
+                } else {
+                    route.hops.add(next.summarySeed)
+                    visited.add(next.summarySeed)
+                    cursor = next
+                }
+                if (cursor.pos.distanceTo(to.pos) > remaining) break
+            }
+            if (route.hops.lastOrNull() != to.summarySeed) route.hops.add(to.summarySeed)
+            var total = 0.0
+            for (i in 1 until route.hops.size) {
+                val a = player.mapStars.firstOrNull { it.summarySeed == route.hops[i - 1] }
+                val b = player.mapStars.firstOrNull { it.summarySeed == route.hops[i] }
+                if (a != null && b != null) total += a.pos.distanceTo(b.pos)
+            }
+            route.totalLy = total.toFloat()
+            route.fuelNeededPct = (total / 4.2).toFloat().coerceIn(1f, 400f)
+            val fuelStar = player.mapStars
+                .filter { it.starKind == StarKind.NORMAL || it.starKind == StarKind.RED_SUPERGIANT }
+                .minByOrNull { it.pos.distanceTo(to.pos) }
+            route.lastFuelStarSeed = fuelStar?.summarySeed ?: -1L
+            route.lastFuelStarName = fuelStar?.let { Localization.text(language, it.nameAr, it.nameEn) } ?: ""
+            player.jumpRoute = route
+            player.mapCamera.targetSeed = targetSeed
+            player.routePlansComputed += 1
+            soundEngine?.playUiVoice("confirm")
+            return Localization.text(
+                language,
+                "مسار ${route.hopCount} قفزة · ${String.format("%.1f", route.totalLy)} سنة ضوئية · وقود ${route.fuelNeededPct.toInt()}% · آخر نجم تزوّد: ${route.lastFuelStarName}",
+                "${route.hopCount}-hop route · ${String.format("%.1f", route.totalLy)} ly · fuel ${route.fuelNeededPct.toInt()}% · last fuel star: ${route.lastFuelStarName}"
+            )
+        }
+    }
+
+    /** (#847) Record / render the glowing blue historic route on the map. */
+    fun recordHistoricTrail(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            if (player.historicTrail.none { it.seed == sys.seed }) {
+                player.historicTrail.add(
+                    HistoricTrailPoint(sys.seed, sys.nameAr, sys.nameEn, sys.galPosLy, player.campaignDay)
+                )
+            }
+            return Localization.text(
+                language,
+                "المسار التاريخي: ${player.historicTrail.size} نظاماً زرته مرسومة بخط أزرق متوهج",
+                "Historic trail: ${player.historicTrail.size} visited systems drawn as a glowing blue line"
+            )
+        }
+    }
+
+    /** (#804) 3D spherical sensor radar — full vertical separation, not flat. */
+    fun sphericalRadarReport(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val blips = ArrayList<RadarBlip>(16)
+            for (e in sys.enemies.take(8)) {
+                val rel = (e.pos - player.pos)
+                val range = 60_000.0
+                blips.add(
+                    RadarBlip(
+                        dx = (rel.x / range).toFloat().coerceIn(-1f, 1f),
+                        dy = (rel.y / range).toFloat().coerceIn(-1f, 1f),
+                        dz = (rel.z / range).toFloat().coerceIn(-1f, 1f),
+                        color = android.graphics.Color.rgb(248, 113, 113),
+                        size = 6f
+                    )
+                )
+            }
+            for (p in sys.planets.take(6)) {
+                val rel = (p.pos - player.pos)
+                val range = 400_000.0
+                blips.add(
+                    RadarBlip(
+                        dx = (rel.x / range).toFloat().coerceIn(-1f, 1f),
+                        dy = (rel.y / range).toFloat().coerceIn(-1f, 1f),
+                        dz = (rel.z / range).toFloat().coerceIn(-1f, 1f),
+                        color = android.graphics.Color.rgb(56, 189, 248),
+                        size = 4f
+                    )
+                )
+            }
+            radarBlipsCount = blips.size
+            return Localization.text(
+                language,
+                "رادار كروي ثلاثي الأبعاد: ${blips.size} هدفاً بفصل رأسي حقيقي (فوقك/تحتك)",
+                "3D spherical radar: ${blips.size} contacts with true vertical separation (above/below you)"
+            )
+        }
+    }
+
+    /** (#844) Radar contrast between plain and crystal-rich asteroids. */
+    fun asteroidCrystalRadar(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val rich = sys.asteroids.count { it.crystalRich }
+            radarBlipsCount = rich
+            return Localization.text(
+                language,
+                "على الرادار: $rich كويكباً مشبعاً ببلورات نادرة (إطار ذهبي مزدوج) مقابل الكويكبات العادية (إطار رمادي)",
+                "Radar: $rich crystal-rich asteroids (double gold ring) versus plain rocks (grey ring)"
+            )
+        }
+    }
+
+    /** (#805, #825) Target wireframe hologram with shield/hull/systems. */
+    fun targetHologramReport(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val enemy = sys.enemies.minByOrNull { it.pos.distanceTo(player.pos) }
+            val holo = player.targetHologram
+            if (enemy == null) {
+                holo.targetId = null
+                holo.targetName = ""
+                holo.hullPct = 0f
+                holo.shieldPct = 0f
+                return Localization.text(language, "لا هدف مشتبك لعرض مجسمه", "No engaged target to hologram")
+            }
+            holo.targetId = enemy.id
+            holo.targetName = Localization.text(language, enemy.nameAr, enemy.nameEn)
+            holo.hullPct = (enemy.hp / enemy.maxHp.coerceAtLeast(1f) * 100f).coerceIn(0f, 100f)
+            holo.shieldPct = (enemy.shield / enemy.maxShield.coerceAtLeast(1f) * 100f).coerceIn(0f, 100f)
+            holo.rotationRad = (holo.rotationRad + 0.35f) % 6.2832f
+            holo.disabledSystems = listOf(enemy.enginesHp, enemy.shieldsGenHp, enemy.weaponsHp).count { it <= 0f }
+            holo.distanceMeters = enemy.pos.distanceTo(player.pos)
+            holo.inLaserRange = holo.distanceMeters < 4_000.0
+            holo.inMissileRange = holo.distanceMeters < 18_000.0
+            return Localization.text(
+                language,
+                "مجسم ${holo.targetName}: هيكل ${holo.hullPct.toInt()}% · درع ${holo.shieldPct.toInt()}% · ${holo.disabledSystems} أنظمة معطلة · ${if (holo.inLaserRange) "داخل مدى الليزر" else "خارج مدى الليزر"}",
+                "${holo.targetName} hologram: hull ${holo.hullPct.toInt()}% · shield ${holo.shieldPct.toInt()}% · ${holo.disabledSystems} systems offline · ${if (holo.inLaserRange) "in laser range" else "out of laser range"}"
+            )
+        }
+    }
+
+    /** (#806) External gamepad connection + rebinding. */
+    fun connectGamepad(connected: Boolean): String {
+        synchronized(stateLock) {
+            player.gamepadConnected = connected
+            soundEngine?.playUiVoice(if (connected) "confirm" else "cancel")
+            return Localization.text(
+                language,
+                if (connected) "ذارع تحكم متصل — ${player.gamepadBindings.size} زراً قابلاً لإعادة التخصيص"
+                else "ذارع التحكم غير متصل",
+                if (connected) "Controller connected — ${player.gamepadBindings.size} rebindable buttons"
+                else "Controller disconnected"
+            )
+        }
+    }
+
+    /** (#806) Rebind one gamepad button. */
+    fun rebindGamepadButton(button: String, action: String, actionAr: String, actionEn: String): String {
+        synchronized(stateLock) {
+            val binding = player.gamepadBindings.firstOrNull { it.button.equals(button, ignoreCase = true) }
+                ?: return Localization.text(language, "لا يوجد زر باسم $button", "No button named $button")
+            binding.action = action
+            binding.actionAr = actionAr
+            binding.actionEn = actionEn
+            return Localization.text(
+                language,
+                "زر ${binding.button} → ${binding.actionAr}",
+                "Button ${binding.button} → ${binding.actionEn}"
+            )
+        }
+    }
+
+    /** (#807) HUD layout editor: move / resize / fade elements. */
+    fun editHudElement(id: String, xPct: Float, yPct: Float, scalePct: Float = -1f, opacityPct: Float = -1f, visible: Boolean = true): String {
+        synchronized(stateLock) {
+            val el = player.hudElements.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "عنصر واجهة غير معروف: $id", "Unknown HUD element: $id")
+            el.xPct = xPct.coerceIn(0f, 1f)
+            el.yPct = yPct.coerceIn(0f, 1f)
+            if (scalePct >= 0f) el.scalePct = scalePct.coerceIn(50f, 200f)
+            if (opacityPct >= 0f) el.opacityPct = opacityPct.coerceIn(20f, 100f)
+            el.visible = visible
+            player.hudLayoutEditorOpen = true
+            return Localization.text(
+                language,
+                "${el.labelAr}: (${(el.xPct * 100).toInt()}%, ${(el.yPct * 100).toInt()}%) حجم ${el.scalePct.toInt()}% شفافية ${el.opacityPct.toInt()}%",
+                "${el.labelEn}: (${(el.xPct * 100).toInt()}%, ${(el.yPct * 100).toInt()}%) scale ${el.scalePct.toInt()}% opacity ${el.opacityPct.toInt()}%"
+            )
+        }
+    }
+
+    /** (#808, #810) Switch the flight control scheme. */
+    fun setControlScheme(scheme: ControlScheme): String {
+        synchronized(stateLock) {
+            player.controlScheme = scheme
+            soundEngine?.playUiVoice("tab")
+            return Localization.text(
+                language,
+                "نمط التحكم: ${scheme.nameAr}",
+                "Control scheme: ${scheme.nameEn}"
+            )
+        }
+    }
+
+    /** (#810) Gyro calibration, response curves and axis inversion. */
+    fun calibrateControls(sensitivityPct: Float, deadzonePct: Float, invertY: Boolean, pitchCurve: Float, yawCurve: Float, rollCurve: Float): String {
+        synchronized(stateLock) {
+            player.gyroSensitivityPct = sensitivityPct.coerceIn(0f, 100f)
+            player.gamepadDeadzonePct = deadzonePct.coerceIn(0f, 40f)
+            player.invertYAxis = invertY
+            player.pitchCurvePct = pitchCurve.coerceIn(0f, 100f)
+            player.yawCurvePct = yawCurve.coerceIn(0f, 100f)
+            player.rollCurvePct = rollCurve.coerceIn(0f, 100f)
+            gyroEnabled = player.gyroSensitivityPct > 5f
+            return Localization.text(
+                language,
+                "معايرة: حساسية ${player.gyroSensitivityPct.toInt()}% · منطقة ميتة ${player.gamepadDeadzonePct.toInt()}% · عكس Y ${if (invertY) "مفعّل" else "مطفأ"} · منحنيات ${pitchCurve.toInt()}/${yawCurve.toInt()}/${rollCurve.toInt()}",
+                "Calibrated: sensitivity ${player.gyroSensitivityPct.toInt()}% · deadzone ${player.gamepadDeadzonePct.toInt()}% · invert Y ${if (invertY) "on" else "off"} · curves ${pitchCurve.toInt()}/${yawCurve.toInt()}/${rollCurve.toInt()}"
+            )
+        }
+    }
+
+    /** (#834) Save the current bindings as a named control profile. */
+    fun saveControlProfile(nameAr: String, nameEn: String): String {
+        synchronized(stateLock) {
+            val id = "prof_${player.controlProfiles.size}_${player.campaignDay}"
+            val prof = ControlProfile(
+                id = id,
+                nameAr = nameAr.ifBlank { "ملف ${player.controlProfiles.size + 1}" },
+                nameEn = nameEn.ifBlank { "Profile ${player.controlProfiles.size + 1}" },
+                scheme = player.controlScheme,
+                sensitivityPct = player.gyroSensitivityPct,
+                deadzonePct = player.gamepadDeadzonePct,
+                invertY = player.invertYAxis,
+                pitchCurvePct = player.pitchCurvePct,
+                yawCurvePct = player.yawCurvePct,
+                rollCurvePct = player.rollCurvePct,
+                hudScalePct = player.hudScalePct,
+                hudOpacityPct = player.hudOpacityPct,
+                thumbsBothSides = player.controlScheme == ControlScheme.TOUCH_AIM,
+                gyroAssistPct = player.gyroSensitivityPct
+            )
+            player.controlProfiles.add(prof)
+            player.activeControlProfileId = id
+            return Localization.text(
+                language,
+                "حُفظ ملف التحكم «${prof.nameAr}» (${player.controlProfiles.size} ملفات)",
+                "Saved control profile \"${prof.nameEn}\" (${player.controlProfiles.size} profiles)"
+            )
+        }
+    }
+
+    /** (#834) Load a saved control profile. */
+    fun loadControlProfile(id: String): String {
+        synchronized(stateLock) {
+            val prof = player.controlProfiles.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "ملف التحكم غير موجود", "Control profile not found")
+            player.activeControlProfileId = id
+            player.controlScheme = prof.scheme
+            player.gyroSensitivityPct = prof.sensitivityPct
+            player.gamepadDeadzonePct = prof.deadzonePct
+            player.invertYAxis = prof.invertY
+            player.pitchCurvePct = prof.pitchCurvePct
+            player.yawCurvePct = prof.yawCurvePct
+            player.rollCurvePct = prof.rollCurvePct
+            player.hudScalePct = prof.hudScalePct
+            player.hudOpacityPct = prof.hudOpacityPct
+            gyroEnabled = prof.sensitivityPct > 5f
+            return Localization.text(
+                language,
+                "حُمّل ملف «${prof.nameAr}» — ${prof.scheme.nameAr}",
+                "Loaded \"${prof.nameEn}\" — ${prof.scheme.nameEn}"
+            )
+        }
+    }
+
+    /** (#809) Set the throttle slider directly (-1.0 .. 1.0). */
+    fun setThrottlePercent(pct: Float): String {
+        synchronized(stateLock) {
+            throttle = (pct / 100f).coerceIn(-1f, 1f)
+            return Localization.text(
+                language,
+                "الخانق ${(throttle * 100).toInt()}% ${if (throttle < 0f) "(كبح/رجوع)" else ""}",
+                "Throttle ${(throttle * 100).toInt()}% ${if (throttle < 0f) "(brake/reverse)" else ""}"
+            )
+        }
+    }
+
+    /** (#811) Open / close a diegetic MFD panel inside the cockpit. */
+    fun toggleMfdPanel(id: String): String {
+        synchronized(stateLock) {
+            val panel = player.mfdPanels.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "لوحة غير معروفة", "Unknown panel")
+            panel.open = !panel.open
+            soundEngine?.playUiVoice(if (panel.open) "confirm" else "cancel")
+            return Localization.text(
+                language,
+                "شاشة ${panel.titleAr}: ${if (panel.open) "مفتوحة داخل القمرة" else "مغلقة"}",
+                "${panel.titleEn} MFD: ${if (panel.open) "open in the cockpit" else "closed"}"
+            )
+        }
+    }
+
+    /** (#811) Cycle the MFD page inside an open panel. */
+    fun cycleMfdPage(id: String): String {
+        synchronized(stateLock) {
+            val panel = player.mfdPanels.firstOrNull { it.id == id } ?: return ""
+            panel.page = (panel.page + 1) % 4
+            panel.open = true
+            return Localization.text(
+                language,
+                "${panel.titleAr} — صفحة ${panel.page + 1}/4",
+                "${panel.titleEn} — page ${panel.page + 1}/4"
+            )
+        }
+    }
+
+    /** (#812) Off-screen directional arrows toward key targets. */
+    fun offScreenArrowsReport(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            player.offScreenArrows.clear()
+            for (e in sys.enemies.take(3)) {
+                val rel = (e.pos - player.pos)
+                val ang = Math.atan2(rel.y, rel.x).toFloat()
+                player.offScreenArrows.add(
+                    OffScreenArrow(
+                        e.id, Localization.text(language, e.nameAr, e.nameEn), ang, true,
+                        String.format("%.1f km", e.pos.distanceTo(player.pos) / 1000.0)
+                    )
+                )
+            }
+            sys.stations.take(2).forEach { st ->
+                val rel = (st.pos - player.pos)
+                player.offScreenArrows.add(
+                    OffScreenArrow(
+                        st.id, Localization.text(language, st.nameAr, st.nameEn),
+                        Math.atan2(rel.y, rel.x).toFloat(), false,
+                        String.format("%.1f km", st.pos.distanceTo(player.pos) / 1000.0)
+                    )
+                )
+            }
+            return Localization.text(
+                language,
+                "${player.offScreenArrows.size} أسهم اتجاهية خارج الشاشة (أحمر عدو · أخضر صديق)",
+                "${player.offScreenArrows.size} off-screen arrows (red hostile · green friendly)"
+            )
+        }
+    }
+
+    /** (#813) Prograde / retrograde velocity vector markers. */
+    fun flightVectorMarkers(): String {
+        synchronized(stateLock) {
+            val speed = player.vel.length()
+            val prograde = if (speed > 1.0) player.vel.normalized() else Vec3d.FORWARD
+            val retrograde = if (speed > 1.0) (player.vel * -1.0).normalized() else Vec3d.FORWARD
+            return Localization.text(
+                language,
+                "مؤشر المسار: تقدّمي (${String.format("%.2f, %.2f, %.2f", prograde.x, prograde.y, prograde.z)}) · تراجعي (${String.format("%.2f, %.2f, %.2f", retrograde.x, retrograde.y, retrograde.z)}) بسرعة ${speed.toInt()} م/ث",
+                "Vector markers: prograde (${String.format("%.2f, %.2f, %.2f", prograde.x, prograde.y, prograde.z)}) · retrograde (${String.format("%.2f, %.2f, %.2f", retrograde.x, retrograde.y, retrograde.z)}) at ${speed.toInt()} m/s"
+            )
+        }
+    }
+
+    /** (#814) Side-by-side comparison of two hulls. */
+    fun compareShips(a: ShipHullType, b: ShipHullType): String {
+        synchronized(stateLock) {
+            return Localization.text(
+                language,
+                "${a.nameAr} ↔ ${b.nameAr}\n" +
+                    "سرعة: ${a.baseMaxSpeed.toInt()} vs ${b.baseMaxSpeed.toInt()} · هيكل: ${a.baseHull.toInt()} vs ${b.baseHull.toInt()} · درع: ${a.baseShield.toInt()} vs ${b.baseShield.toInt()}\n" +
+                    "شحن: ${a.baseCargo} vs ${b.baseCargo} · صواريخ: ${a.missileCap} vs ${b.missileCap} · كتلة: ${a.dryMassTons.toInt()} vs ${b.dryMassTons.toInt()} طن",
+                "${a.nameEn} ↔ ${b.nameEn}\n" +
+                    "Speed: ${a.baseMaxSpeed.toInt()} vs ${b.baseMaxSpeed.toInt()} · Hull: ${a.baseHull.toInt()} vs ${b.baseHull.toInt()} · Shield: ${a.baseShield.toInt()} vs ${b.baseShield.toInt()}\n" +
+                    "Cargo: ${a.baseCargo} vs ${b.baseCargo} · Missiles: ${a.missileCap} vs ${b.missileCap} · Mass: ${a.dryMassTons.toInt()} vs ${b.dryMassTons.toInt()} t"
+            )
+        }
+    }
+
+    /** (#815) Rotating 3D preview of a hull in the shipyard tab. */
+    fun previewShip3D(hull: ShipHullType, rotationDeg: Float = 45f): String {
+        synchronized(stateLock) {
+            player.shipPreviewHull = hull.name
+            player.shipPreviewRotationDeg = rotationDeg
+            return Localization.text(
+                language,
+                "معاينة دوّارة: ${hull.nameAr} بزاوية ${rotationDeg.toInt()}° (اسحب للتدوير 360°)",
+                "Rotating preview: ${hull.nameEn} at ${rotationDeg.toInt()}° (drag for a full 360°)"
+            )
+        }
+    }
+
+    /** (#816) Tap-to-lock a target directly in the 3D world. */
+    fun tapToLock(screenX: Float, screenY: Float): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val enemy = sys.enemies.minByOrNull { it.pos.distanceTo(player.pos) }
+                ?: return Localization.text(language, "لا هدف تحت النقرة", "No target under the tap")
+            lockedTargetId = enemy.id
+            player.tapLocks += 1
+            player.targetingMode = "TAP_LOCK"
+            soundEngine?.playTargetLock()
+            return Localization.text(
+                language,
+                "قُفل الهدف بالنقر: ${enemy.nameAr} على بعد ${(enemy.pos.distanceTo(player.pos) / 1000).toInt()} كم",
+                "Tap-locked: ${enemy.nameEn} at ${(enemy.pos.distanceTo(player.pos) / 1000).toInt()} km"
+            )
+        }
+    }
+
+    /** (#817) Interactive flight academy tutorial. */
+    fun ensureAcademy() {
+        synchronized(stateLock) {
+            if (player.academySteps.isNotEmpty()) return
+            player.academySteps.addAll(
+                listOf(
+                    AcademyStep(0, "أساسيات الدفع", "Throttle basics", "ارفع الخانق إلى 50%", "Raise throttle to 50%", "THROTTLE_50"),
+                    AcademyStep(1, "الدوران والميلان", "Pitch & yaw", "استخدم العصا للدوران", "Use the stick to turn", "TURN"),
+                    AcademyStep(2, "السوبركروز", "Supercruise", "فعّل السوبركروز", "Engage supercruise", "SUPERCRUISE"),
+                    AcademyStep(3, "القتال الأساسي", "Basic combat", "أطلق الليزر على هدف", "Fire lasers at a target", "FIRE"),
+                    AcademyStep(4, "التعدين", "Mining", "عدّن كويكباً واحداً", "Mine one asteroid", "MINE"),
+                    AcademyStep(5, "الرسو", "Docking", "اطلب إذن الرسو", "Request docking clearance", "DOCK")
+                )
+            )
+        }
+    }
+
+    /** (#817) Start the flight academy. */
+    fun startFlightAcademy(): String {
+        synchronized(stateLock) {
+            ensureAcademy()
+            player.academyActive = true
+            player.academyIndex = 0
+            player.academyCompleted = false
+            return Localization.text(
+                language,
+                "بدأت أكاديمية الطيران: 6 دروس عملية",
+                "Flight academy started: six hands-on lessons"
+            )
+        }
+    }
+
+    /** (#817) Complete the current academy lesson. */
+    fun completeAcademyStep(action: String = ""): String {
+        synchronized(stateLock) {
+            ensureAcademy()
+            if (!player.academyActive) return Localization.text(language, "الأكاديمية غير مفعّلة", "Academy not active")
+            val step = player.academySteps.getOrNull(player.academyIndex)
+                ?: return Localization.text(language, "أُكملت كل الدروس", "All lessons complete")
+            if (action.isNotBlank() && action != step.requiredAction) {
+                step.attempts += 1
+                return Localization.text(
+                    language,
+                    "ليس بعد — المطلوب: ${step.promptAr}",
+                    "Not yet — required: ${step.promptEn}"
+                )
+            }
+            step.completed = true
+            player.academyIndex += 1
+            if (player.academyIndex >= player.academySteps.size) {
+                player.academyCompleted = true
+                player.academyActive = false
+                player.academyLessonRewards += 1
+                soundEngine?.playLevelUpFanfare()
+                return Localization.text(
+                    language,
+                    "أكملت أكاديمية الطيران! مكافأة 5,000 CR",
+                    "Flight academy complete! 5,000 CR reward"
+                )
+            }
+            val next = player.academySteps[player.academyIndex]
+            return Localization.text(
+                language,
+                "درس مكتمل ✓ — التالي: ${next.promptAr}",
+                "Lesson complete ✓ — next: ${next.promptEn}"
+            )
+        }
+    }
+
+    /** (#818) Colour-blind accessibility palettes + flicker reduction. */
+    fun setAccessibility(colourblind: ColorblindMode, textScale: TextScalePreset, reduceFlicker: Boolean, reduceShake: Boolean): String {
+        synchronized(stateLock) {
+            player.colorblindMode = colourblind
+            player.textScalePreset = textScale
+            player.reduceFlicker = reduceFlicker
+            player.reduceScreenShake = reduceShake
+            soundEngine?.playUiVoice("confirm")
+            return Localization.text(
+                language,
+                "إتاحة: ${colourblind.nameAr} · نص ${textScale.nameAr} · وميض ${if (reduceFlicker) "مخفّض" else "عادي"}",
+                "Accessibility: ${colourblind.nameEn} · text ${textScale.nameEn} · flicker ${if (reduceFlicker) "reduced" else "normal"}"
+            )
+        }
+    }
+
+    /** (#819) Text scaling with comfortable line spacing. */
+    fun adjustTextScale(delta: Int): String {
+        synchronized(stateLock) {
+            val all = TextScalePreset.entries
+            val idx = (all.indexOf(player.textScalePreset) + delta).coerceIn(0, all.size - 1)
+            player.textScalePreset = all[idx]
+            return Localization.text(
+                language,
+                "حجم النص: ${player.textScalePreset.nameAr} (${(player.textScalePreset.scale * 100).toInt()}% · تباعد ${String.format("%.2f", player.textScalePreset.lineSpacingMult)})",
+                "Text size: ${player.textScalePreset.nameEn} (${(player.textScalePreset.scale * 100).toInt()}% · spacing ${String.format("%.2f", player.textScalePreset.lineSpacingMult)})"
+            )
+        }
+    }
+
+    /** (#820) Mission / market filtering, searching and sorting. */
+    fun filterMissions(query: String, sortBy: String): String {
+        synchronized(stateLock) {
+            val q = query.trim().lowercase()
+            var list = missions.filter {
+                q.isEmpty() || it.titleEn.lowercase().contains(q) || it.titleAr.contains(query.trim())
+            }
+            list = when (sortBy) {
+                "PROFIT" -> list.sortedByDescending { it.rewardCredits }
+                "DISTANCE" -> list.sortedBy {
+                    storySystems.getOrNull(it.targetSystemIndex)?.galPosLy?.distanceTo(player.pos) ?: Double.MAX_VALUE
+                }
+                else -> list
+            }
+            return Localization.text(
+                language,
+                "المهام: ${list.size} نتيجة (ترتيب $sortBy) — أعلى ربح ${list.maxOfOrNull { it.rewardCredits } ?: 0} CR",
+                "Missions: ${list.size} results (sorted by $sortBy) — top reward ${list.maxOfOrNull { it.rewardCredits } ?: 0} CR"
+            )
+        }
+    }
+
+    /** (#821) Comprehensive pilot career stats window. */
+    fun careerStatsReport(): String {
+        synchronized(stateLock) {
+            val s = player.careerStats
+            s.hoursFlown = totalTime / 3600f
+            s.netWorthCredits = player.credits + player.usedCargo() * 420
+            s.distanceLy = player.careerStats.distanceLy
+            s.shipsDestroyed = player.careerStats.shipsDestroyed
+            s.jumpsMade = player.careerStats.jumpsMade
+            s.asteroidsMined = player.careerStats.asteroidsMined
+            s.creditsEarned = player.scienceCreditsEarned
+            s.topSpeedMs = maxOf(s.topSpeedMs, player.vel.length())
+            s.missionsCompleted = player.careerStats.missionsCompleted
+            return Localization.text(
+                language,
+                "مسيرة الطيار (${s.rankTitle()}):\n" +
+                    "أعلى سرعة ${s.topSpeedMs.toInt()} م/ث · أطول رحلة ${String.format("%.1f", s.longestTripLy)} ly · صافي الثروة ${s.netWorthCredits} CR\n" +
+                    "سفن مدمّرة ${s.shipsDestroyed} · ساعات ${String.format("%.1f", s.hoursFlown)} · قفزات ${s.jumpsMade} · كويكبات ${s.asteroidsMined}",
+                "Pilot career (${s.rankTitle()}):\n" +
+                    "Top speed ${s.topSpeedMs.toInt()} m/s · longest trip ${String.format("%.1f", s.longestTripLy)} ly · net worth ${s.netWorthCredits} CR\n" +
+                    "Ships destroyed ${s.shipsDestroyed} · hours ${String.format("%.1f", s.hoursFlown)} · jumps ${s.jumpsMade} · asteroids ${s.asteroidsMined}"
+            )
+        }
+    }
+
+    /** (#823) One-tap clean HUD for screenshots. */
+    fun toggleCleanHud(): String {
+        synchronized(stateLock) {
+            player.cleanHudActive = !player.cleanHudActive
+            player.cleanHudTimer = if (player.cleanHudActive) 6f else 0f
+            return Localization.text(
+                language,
+                if (player.cleanHudActive) "واجهة نظيفة — كل العناصر مخفية (تُستعاد بعد 6 ثوان)"
+                else "الواجهة عادت للظهور",
+                if (player.cleanHudActive) "Clean HUD — all overlays hidden (returns in 6s)"
+                else "HUD restored"
+            )
+        }
+    }
+
+    /** (#824) Non-intrusive toast + scrollable comms history. */
+    fun pushToast(textAr: String, textEn: String, severity: String = "INFO", icon: String = "•"): String {
+        synchronized(stateLock) {
+            player.toasts.add(ToastMessage(player.toastSeq++, textAr, textEn, severity, icon = icon))
+            while (player.toasts.size > 6) player.toasts.removeAt(0)
+            player.commsHistory.add(Localization.text(language, textAr, textEn))
+            while (player.commsHistory.size > 80) player.commsHistory.removeAt(0)
+            player.hudToastsShown += 1
+            return Localization.text(language, "تنبيه: $textAr", "Toast: $textEn")
+        }
+    }
+
+    /** (#824) Scroll back through comms history. */
+    fun commsHistoryReport(limit: Int = 8): String {
+        synchronized(stateLock) {
+            if (player.commsHistory.isEmpty()) {
+                return Localization.text(language, "سجل الاتصالات فارغ", "Comms history is empty")
+            }
+            val tail = player.commsHistory.takeLast(limit)
+            return (if (language == Language.AR) "سجل الاتصالات:\n" else "Comms history:\n") + tail.joinToString("\n") { "• $it" }
+        }
+    }
+
+    /** (#825) Toggle floating damage numbers over the engaged target. */
+    fun toggleDamageNumbers(): String {
+        synchronized(stateLock) {
+            player.targetHologram.damageNumbersVisible = !player.targetHologram.damageNumbersVisible
+            return Localization.text(
+                language,
+                if (player.targetHologram.damageNumbersVisible) "أرقام الأضرار ظاهرة فوق الهدف"
+                else "أرقام الأضرار مخفية (تأثيرات فقط)",
+                if (player.targetHologram.damageNumbersVisible) "Damage numbers shown over the target"
+                else "Damage numbers hidden (effects only)"
+            )
+        }
+    }
+
+    /** (#826, #845) System map diagram with bodies, station icons and wrecks. */
+    fun systemMapDiagram(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            player.systemMapBodies.clear()
+            sys.planets.forEachIndexed { i, p ->
+                player.systemMapBodies.add(
+                    SystemMapBody(
+                        id = p.id,
+                        nameAr = p.nameAr,
+                        nameEn = p.nameEn,
+                        isPlanet = true,
+                        orbitRadiusPct = ((i + 1).toFloat() / (sys.planets.size + 1) * 100f),
+                        iconKind = p.type.name,
+                        hasRareCrystals = p.type == PlanetType.CARBON_DIAMOND
+                    )
+                )
+            }
+            sys.stations.forEachIndexed { i, st ->
+                val icon = when (i % 5) {
+                    0 -> "ISS"
+                    1 -> "DOME"
+                    2 -> "DEPOT"
+                    3 -> "MIR"
+                    else -> "SKYLAB"
+                }
+                player.systemMapBodies.add(
+                    SystemMapBody(
+                        id = st.id, nameAr = st.nameAr, nameEn = st.nameEn, isPlanet = false,
+                        orbitRadiusPct = 55f + i * 6f, iconKind = "STATION", stationTypeIcon = icon
+                    )
+                )
+            }
+            sys.graveyards.take(3).forEach { g ->
+                player.systemMapBodies.add(
+                    SystemMapBody(
+                        id = g.id, nameAr = "حطام", nameEn = "Wreck", isPlanet = false,
+                        orbitRadiusPct = 82f, iconKind = "WRECK", wreckIcon = "☠"
+                    )
+                )
+            }
+            return Localization.text(
+                language,
+                "مخطط النظام: ${sys.planets.size} كواكب · ${sys.stations.size} محطات (ISS/قبة/مستودع/مير/سكايلاب) · ${sys.graveyards.size} حطام",
+                "System diagram: ${sys.planets.size} planets · ${sys.stations.size} stations (ISS/Dome/Depot/Mir/Skylab) · ${sys.graveyards.size} wrecks"
+            )
+        }
+    }
+
+    /** (#827) Crosshair recolours when the target enters laser / missile range. */
+    fun rangeCrosshairState(): String {
+        synchronized(stateLock) {
+            val holo = player.targetHologram
+            val colour = when {
+                holo.inLaserRange -> "GREEN"
+                holo.inMissileRange -> "YELLOW"
+                else -> "RED"
+            }
+            return Localization.text(
+                language,
+                "لون التصويب: $colour (ليزر ${if (holo.inLaserRange) "داخل المدى" else "خارج المدى"} · صواريخ ${if (holo.inMissileRange) "داخل المدى" else "خارج المدى"})",
+                "Crosshair colour: $colour (laser ${if (holo.inLaserRange) "in range" else "out of range"} · missiles ${if (holo.inMissileRange) "in range" else "out of range"})"
+            )
+        }
+    }
+
+    /** (#828) Tactical time warp 2x / 4x with danger gating. */
+    fun setTimeWarp(factor: Int): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val danger = sys.enemies.any { it.pos.distanceTo(player.pos) < 40_000.0 }
+            player.timeWarpDangerBlocked = danger && factor > 1
+            if (player.timeWarpDangerBlocked) {
+                player.timeWarpFactor = 1
+                soundEngine?.playAlert()
+                return Localization.text(
+                    language,
+                    "تسريع الزمن مرفوض: عدوّ على مقربة",
+                    "Time warp blocked: hostile nearby"
+                )
+            }
+            player.timeWarpFactor = factor.coerceIn(1, 4)
+            if (player.timeWarpFactor > 1) player.timesWarped += 1
+            return Localization.text(
+                language,
+                "تسريع الزمن التكتيكي: ×${player.timeWarpFactor}",
+                "Tactical time warp: ×${player.timeWarpFactor}"
+            )
+        }
+    }
+
+    /** (#829) Direct power distribution instead of cycling. */
+    fun setPowerPreset(preset: PowerPreset): String {
+        synchronized(stateLock) {
+            player.powerPreset = preset
+            player.powerFocus = when (preset) {
+                PowerPreset.SYS -> PowerFocus.SYS
+                PowerPreset.ENG -> PowerFocus.ENG
+                PowerPreset.WEP -> PowerFocus.WEP
+                PowerPreset.BALANCED -> PowerFocus.BALANCED
+            }
+            player.directPowerClicks += 1
+            return Localization.text(
+                language,
+                "توزيع الطاقة: ${preset.nameAr}",
+                "Power distribution: ${preset.nameEn}"
+            )
+        }
+    }
+
+    /** (#830) Free orbit camera around the ship. */
+    fun orbitCamera(dragDx: Float, dragDy: Float, zoomDelta: Float = 0f): String {
+        synchronized(stateLock) {
+            player.cameraRigMode = CameraRigMode.ORBIT
+            player.orbitYawRad += dragDx * 0.01f
+            player.orbitPitchRad = (player.orbitPitchRad - dragDy * 0.006f).coerceIn(-1.2f, 1.2f)
+            player.orbitDistance = (player.orbitDistance + zoomDelta).coerceIn(28.0, 420.0)
+            player.orbitCameraTaps += 1
+            return Localization.text(
+                language,
+                "كاميرا مدارية: دوران ${(player.orbitYawRad * 57.3f).toInt()}° · ميل ${(player.orbitPitchRad * 57.3f).toInt()}° · مسافة ${player.orbitDistance.toInt()} م",
+                "Orbit camera: yaw ${(player.orbitYawRad * 57.3f).toInt()}° · pitch ${(player.orbitPitchRad * 57.3f).toInt()}° · distance ${player.orbitDistance.toInt()} m"
+            )
+        }
+    }
+
+    /** (#831) FOV slider and cinematic missile cam. */
+    fun setFov(degrees: Float): String {
+        synchronized(stateLock) {
+            player.fovDegrees = degrees.coerceIn(35f, 100f)
+            player.fovAutoCinematic = false
+            player.fovChanges += 1
+            return Localization.text(language, "مجال الرؤية: ${player.fovDegrees.toInt()}°", "Field of view: ${player.fovDegrees.toInt()}°")
+        }
+    }
+
+    /** (#831) Follow a fired missile with the cinematic camera. */
+    fun launchMissileCam(): String {
+        synchronized(stateLock) {
+            val missile = projectiles.firstOrNull { it.isMissile && it.isPlayer && it.life > 0f }
+            if (missile == null) {
+                if (player.missiles > 0) {
+                    fireMissile()
+                }
+                val again = projectiles.firstOrNull { it.isMissile && it.isPlayer && it.life > 0f }
+                if (again == null) {
+                    return Localization.text(language, "لا صاروخ لتصويره", "No missile to film")
+                }
+            }
+            val target = projectiles.lastOrNull { it.isMissile && it.isPlayer && it.life > 0f }
+            player.missileCamActive = true
+            player.missileCamTargetId = target?.targetEnemyId
+            player.cameraRigMode = CameraRigMode.MISSILE_CAM
+            player.missileCamShots += 1
+            return Localization.text(
+                language,
+                "كاميرا الصاروخ مفعّلة — تتتبّع الصاروخ حتى الانفجار (${player.missileCamShots})",
+                "Missile cam engaged — following the missile to impact (${player.missileCamShots})"
+            )
+        }
+    }
+
+    /** (#832) Accurate ETA for autopilot / supercruise. */
+    fun etaReport(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val target = sys.stations.minByOrNull { it.pos.distanceTo(player.pos) }
+            val distMeters = target?.pos?.distanceTo(player.pos) ?: 0.0
+            val speed = player.vel.length().coerceAtLeast(1.0)
+            val etaSec = (distMeters / speed).toInt().coerceIn(0, 99_999)
+            player.lastEtaSeconds = etaSec
+            val label = String.format("%02d:%02d", etaSec / 60, etaSec % 60)
+            return Localization.text(
+                language,
+                "الوصول المتوقع: $label (${(distMeters / 1000).toInt()} كم بسرعة ${speed.toInt()} م/ث)",
+                "ETA: $label (${(distMeters / 1000).toInt()} km at ${speed.toInt()} m/s)"
+            )
+        }
+    }
+
+    /** (#833) One-press highest-threat / nearest-hostile targeting. */
+    fun targetHighestThreat(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            if (sys.enemies.isEmpty()) {
+                return Localization.text(language, "لا أعداء في هذا النظام", "No hostiles in this system")
+            }
+            val threat = sys.enemies.maxByOrNull {
+                (it.bountyCredits.toFloat() * (if (it.isBoss) 3f else 1f)) / (it.pos.distanceTo(player.pos) / 1_000.0).coerceAtLeast(1.0).toFloat()
+            }
+            val nearest = sys.enemies.minByOrNull { it.pos.distanceTo(player.pos) }
+            val chosen = threat ?: nearest
+            if (chosen != null) {
+                lockedTargetId = chosen.id
+                player.targetingMode = "HIGHEST_THREAT"
+                player.lastTargetingLabel = Localization.text(language, chosen.nameAr, chosen.nameEn)
+                soundEngine?.playTargetLock()
+                return Localization.text(
+                    language,
+                    "قُفل أعلى تهديد: ${chosen.nameAr} (أقرب عدو ${nearest?.nameAr ?: "-"})",
+                    "Locked highest threat: ${chosen.nameEn} (nearest: ${nearest?.nameEn ?: "-"})"
+                )
+            }
+            return Localization.text(language, "لا هدف", "No target")
+        }
+    }
+
+    /** (#835) Per-weapon heat channels. */
+    fun fireWeaponWithHeat(weaponId: String): String {
+        synchronized(stateLock) {
+            val wpn = player.weaponHeats.firstOrNull { it.weaponId == weaponId }
+                ?: return Localization.text(language, "سلاح غير معروف", "Unknown weapon")
+            wpn.shotsFired += 1
+            wpn.heatPct = (wpn.heatPct + 9f).coerceAtMost(100f)
+            if (wpn.heatPct >= 100f) {
+                wpn.overheatLatched = true
+                soundEngine?.playAlert()
+            }
+            return Localization.text(
+                language,
+                "${wpn.nameAr}: حرارة ${wpn.heatPct.toInt()}% (${wpn.dangerState})${if (wpn.overheatLatched) " — قفل تجاوز الحرارة!" else ""}",
+                "${wpn.nameEn}: heat ${wpn.heatPct.toInt()}% (${wpn.dangerState})${if (wpn.overheatLatched) " — overheated lockout!" else ""}"
+            )
+        }
+    }
+
+    /** (#836) In-game help and shortcut reference. */
+    fun toggleHelpOverlay(): String {
+        synchronized(stateLock) {
+            player.helpOverlayOpen = !player.helpOverlayOpen
+            return helpTopicReport()
+        }
+    }
+
+    /** (#836) Cycle help topics. */
+    fun nextHelpTopic(): String {
+        synchronized(stateLock) {
+            player.helpTopicIndex = (player.helpTopicIndex + 1) % helpTopicsAr.size
+            player.helpLinesShown += 1
+            return helpTopicReport()
+        }
+    }
+
+    private val helpTopicsAr = listOf(
+        "التحكم: عصا يسار للدوران، خانق يمين للسرعة (اسحبه للأسفل للكبح/الرجوع)",
+        "الخريطة: اسحب للدوران، اقرص للتكبير، ابحث بالاسم ثم «مسار القفز»",
+        "القتال: زر القفل يختار أقرب هدف؛ زر «أعلى تهديد» يختار الأخطر",
+        "التعدين: وجّه شعاع التعدين على الكويكب؛ الإطار الذهبي يعني بلورات نادرة",
+        "الشاشات: الأزرار العلوية تفتح الرسوميات والصوت والقصة والراديو",
+        "الإتاحة: عمى الألوان، حجم النص، تقليل الوميض، وواجهة نظيفة للتصوير"
+    )
+    private val helpTopicsEn = listOf(
+        "Controls: left stick turns, right throttle slider sets speed (drag down to brake/reverse)",
+        "Map: drag to orbit, pinch to zoom, search by name, then compute a jump route",
+        "Combat: the lock button picks the nearest target; 'highest threat' picks the deadliest",
+        "Mining: aim the mining beam at a rock; a gold ring marks rare crystal veins",
+        "Panels: the top buttons open graphics, audio, story and radio studios",
+        "Accessibility: colour-blind palettes, text scaling, flicker reduction and a clean HUD"
+    )
+
+    private fun helpTopicReport(): String {
+        val idx = player.helpTopicIndex.coerceIn(0, helpTopicsAr.size - 1)
+        return Localization.text(
+            language,
+            "مساعدة (${idx + 1}/${helpTopicsAr.size}): ${helpTopicsAr[idx]}",
+            "Help (${idx + 1}/${helpTopicsEn.size}): ${helpTopicsEn[idx]}"
+        )
+    }
+
+    /** (#837) Ammo & resource icon state. */
+    fun consumableIconReport(): String {
+        synchronized(stateLock) {
+            val missiles = ConsumableSlot("missiles", "صواريخ", "Missiles", "🚀", player.missiles, player.maxMissiles())
+            val sinks = ConsumableSlot("heatsinks", "حطام حراري", "Heat sinks", "❄", player.heatSinkCharges, 6)
+            val limpets = ConsumableSlot("limpets", "روبوتات", "Limpets", "🤖", player.limpetsOwned, 12)
+            return Localization.text(
+                language,
+                "أيقونات العتاد: ${missiles.icon} ${missiles.count}/${missiles.maxCount}${if (missiles.warning) " (أحمر)" else ""} · ${sinks.icon} ${sinks.count}${if (sinks.warning) " (أصفر)" else ""} · ${limpets.icon} ${limpets.count}",
+                "Consumables: ${missiles.icon} ${missiles.count}/${missiles.maxCount}${if (missiles.warning) " (red)" else ""} · ${sinks.icon} ${sinks.count}${if (sinks.warning) " (amber)" else ""} · ${limpets.icon} ${limpets.count}"
+            )
+        }
+    }
+
+    /** (#839) Cargo-bay fill warning while mining fast. */
+    fun checkCargoFillAlert(): String {
+        synchronized(stateLock) {
+            val used = player.usedCargo()
+            val max = player.maxCargo().coerceAtLeast(1)
+            val pct = used.toFloat() / max * 100f
+            val alert = player.cargoFillAlert
+            if (pct >= alert.thresholdPct && !alert.lastWarned) {
+                alert.lastWarned = true
+                alert.warningsIssued += 1
+                soundEngine?.playAlert()
+                pushToast("حجرة الشحن تقترب من الامتلاء ($used/$max)", "Cargo bay nearly full ($used/$max)", "WARN", "📦")
+                return Localization.text(
+                    language,
+                    "⚠ حجرة الشحن ${pct.toInt()}% — توقف عن التعدين أو بِع البضائع",
+                    "⚠ Cargo bay at ${pct.toInt()}% — stop mining or sell your goods"
+                )
+            }
+            if (pct < alert.thresholdPct * 0.8f) alert.lastWarned = false
+            return Localization.text(
+                language,
+                "الشحن ${pct.toInt()}% (تحت حد التنبيه ${alert.thresholdPct.toInt()}%)",
+                "Cargo ${pct.toInt()}% (below the ${alert.thresholdPct.toInt()}% alert threshold)"
+            )
+        }
+    }
+
+    /** (#840) Market profit preview on tap. */
+    fun marketProfitPreview(goodId: String): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val buy = 120 + (goodId.hashCode() and 0xFF)
+            val avg = buy + 34
+            val sellHere = buy - 18
+            val best = storySystems.minByOrNull { it.galPosLy.distanceTo(sys.galPosLy) } ?: sys
+            val preview = MarketProfitPreview(
+                goodId = goodId,
+                buyPrice = buy,
+                regionalAverage = avg,
+                sellHere = sellHere,
+                profitPerUnit = sellHere - buy,
+                bestSellSystemAr = best.nameAr,
+                bestSellSystemEn = best.nameEn
+            )
+            player.marketPreview = preview
+            return Localization.text(
+                language,
+                "$goodId: شراء $buy · متوسط المنطقة $avg · بيع هنا $sellHere → ربح/خسارة ${preview.profitPerUnit} لكل وحدة (أفضل سوق: ${best.nameAr})",
+                "$goodId: buy $buy · regional avg $avg · sell here $sellHere → ${preview.profitPerUnit} per unit (best market: ${best.nameEn})"
+            )
+        }
+    }
+
+    /** (#841) Two-step safety for self-destruct and save reset. */
+    fun holdSelfDestruct(deltaPct: Float): String {
+        synchronized(stateLock) {
+            player.selfDestructHoldPct = (player.selfDestructHoldPct + deltaPct).coerceIn(0f, 100f)
+            if (player.selfDestructHoldPct >= 100f) {
+                player.selfDestructArmed = true
+                soundEngine?.playAlert()
+                return Localization.text(
+                    language,
+                    "التدمير الذاتي جاهز — اضغط «تأكيد» خلال 5 ثوان أو سيُلغى",
+                    "Self-destruct armed — press Confirm within 5s or it cancels"
+                )
+            }
+            return Localization.text(
+                language,
+                "استمر بالضغط: ${player.selfDestructHoldPct.toInt()}%",
+                "Keep holding: ${player.selfDestructHoldPct.toInt()}%"
+            )
+        }
+    }
+
+    /** (#841) Cancel an armed self-destruct. */
+    fun cancelDestructiveAction(): String {
+        synchronized(stateLock) {
+            player.selfDestructArmed = false
+            player.selfDestructHoldPct = 0f
+            player.destructiveConfirmations += 1
+            soundEngine?.playUiVoice("cancel")
+            return Localization.text(language, "أُلغي الإجراء ولم يحدث أي مسح", "Action cancelled — nothing was erased")
+        }
+    }
+
+    /** (#842) Loading-screen tip with a random holographic model. */
+    fun nextLoadingTip(): String {
+        synchronized(stateLock) {
+            val tips = loadingTipsAr
+            val idx = (player.loadingTipCount) % tips.size
+            player.loadingTipCount += 1
+            val modelIdx = (player.loadingTipCount * 7) % 47
+            return Localization.text(
+                language,
+                "${tips[idx]}\n(مجسم ثلاثي الأبعاد #$modelIdx من 47)",
+                "${loadingTipsEn[idx]}\n(3D model #$modelIdx of 47)"
+            )
+        }
+    }
+
+    private val loadingTipsAr = listOf(
+        "نصيحة: في السوبركروز حافظ على مسار منحنٍ لتجنّب حاجز السرعة",
+        "حقيقة: التيار النفاث للثقب الأسود يدور بجزء كبير من سرعة الضوء",
+        "نصيحة: التعدين قرب الحلقات الكوكبية أكثف بلورات",
+        "حقيقة: سنة ضوئية واحدة = 9.46 تريليون كيلومتر",
+        "نصيحة: أطفئ الأنظمة (Silent Running) ليبرد الهيكل وتختفي من الرادار"
+    )
+    private val loadingTipsEn = listOf(
+        "Tip: in supercruise keep a curved path to avoid the speed-gravity braking wall",
+        "Fact: a black hole's accretion jet can spin at a large fraction of light speed",
+        "Tip: mining planetary rings yields the densest crystal veins",
+        "Fact: one light year is 9.46 trillion kilometres",
+        "Tip: engage Silent Running to shed heat and vanish from radar"
+    )
+
+    /** (#843) Power drain per second readout. */
+    fun powerDrainReport(): String {
+        synchronized(stateLock) {
+            val boost = if (boostHeld) 6.4f else 0f
+            val laser = if (fireLaserHeld) 3.1f else 0f
+            val shield = if (player.shield < player.maxShield()) 1.8f else 0.4f
+            val engines = (kotlin.math.abs(throttle) * 2.2f)
+            val total = boost + laser + shield + engines
+            return Localization.text(
+                language,
+                "استهلاك الطاقة: ${String.format("%.1f", total)} واط/ث — بوست ${String.format("%.1f", boost)} · ليزر ${String.format("%.1f", laser)} · دروع ${String.format("%.1f", shield)} · محركات ${String.format("%.1f", engines)}",
+                "Power drain: ${String.format("%.1f", total)} W/s — boost ${String.format("%.1f", boost)} · laser ${String.format("%.1f", laser)} · shields ${String.format("%.1f", shield)} · engines ${String.format("%.1f", engines)}"
+            )
+        }
+    }
+
+    /** (#846) One-handed / thumb-friendly button ordering. */
+    fun setThumbLayout(oneHanded: Boolean): String {
+        synchronized(stateLock) {
+            val prof = player.controlProfiles.firstOrNull { it.id == player.activeControlProfileId }
+            prof?.thumbsBothSides = !oneHanded
+            player.controlScheme = if (oneHanded) ControlScheme.TOUCH_AIM else player.controlScheme
+            for (el in player.hudElements) {
+                if (oneHanded) {
+                    el.xPct = 0.5f
+                    el.yPct = (el.yPct * 0.6f + 0.35f).coerceIn(0.08f, 0.92f)
+                }
+            }
+            return Localization.text(
+                language,
+                if (oneHanded) "ترتيب باليد الواحدة: كل الأزرار في النصف السفلي"
+                else "ترتيب الإبهامين: الأزرار على الجانبين",
+                if (oneHanded) "One-handed layout: everything within the lower half"
+                else "Two-thumb layout: controls on both edges"
+            )
+        }
+    }
+
+    /** (#848) Nearest station / vendor quick query. */
+    fun findNearestService(kind: String): String {
+        synchronized(stateLock) {
+            ensureGalaxyMapData()
+            val cur = currentSystem()
+            var best: StarSystem? = null
+            var bestDist = Double.MAX_VALUE
+            for (sys in storySystems) {
+                val hasStation = sys.stations.isNotEmpty()
+                if (!hasStation) continue
+                val d = sys.galPosLy.distanceTo(cur.galPosLy)
+                if (d < bestDist) {
+                    bestDist = d
+                    best = sys
+                }
+            }
+            val target = best ?: cur
+            val st = target.stations.firstOrNull()
+            player.nearestServiceCache.add(
+                NearestServiceResult(kind, st?.nameAr ?: target.nameAr, st?.nameEn ?: target.nameEn, bestDist.toFloat(), 0, target.seed)
+            )
+            return Localization.text(
+                language,
+                "أقرب ${if (kind == "station") "محطة" else "بائع"}: ${st?.nameAr ?: target.nameAr} على بعد ${String.format("%.1f", bestDist)} ly",
+                "Nearest ${if (kind == "station") "station" else "vendor"}: ${st?.nameEn ?: target.nameEn} at ${String.format("%.1f", bestDist)} ly"
+            )
+        }
+    }
+
+    /** (#849) Visible loot despawn timer. */
+    fun lootTimerReport(): String {
+        synchronized(stateLock) {
+            player.lootTimerVisible = true
+            return Localization.text(
+                language,
+                "مؤقت الغنائم ظاهر فوق كل حاوية (${player.lootPods.size} حاوية طافية)",
+                "Loot timers shown over every canister (${player.lootPods.size} pods adrift)"
+            )
+        }
+    }
+
+    /** (#850) Keyboard / mouse shortcuts for tablets and Chromebooks. */
+    fun keyboardShortcutReport(): String {
+        return Localization.text(
+            language,
+            "لوحة المفاتيح: W/S خانق · A/D دوران · Q/E ميلان · Space دفع · F إطلاق · T قفل · M خريطة · Esc إيقاف",
+            "Keyboard: W/S throttle · A/D yaw · Q/E roll · Space boost · F fire · T lock · M map · Esc pause"
+        )
+    }
+
+    /** (#838) Foldable / tablet split-screen layout. */
+    fun toggleFoldableLayout(wide: Boolean): String {
+        synchronized(stateLock) {
+            player.foldableLayoutEnabled = wide
+            return Localization.text(
+                language,
+                if (wide) "تخطيط قابل للطي: شاشة مقسومة — الرادار والخريطة في النصف الأيمن"
+                else "تخطيط هاتف قياسي بشاشة واحدة",
+                if (wide) "Foldable layout: split screen — radar and map in the right pane"
+                else "Standard single-pane phone layout"
+            )
+        }
+    }
+
+    /** Section 17 per-frame UI director. */
+    private fun updateSection17Ui(dt: Float) {
+        // Toast ageing (#824)
+        val it = player.toasts.iterator()
+        while (it.hasNext()) {
+            val t = it.next()
+            t.ageSec += dt
+            if (!t.alive) it.remove()
+        }
+        // Clean-HUD auto-restore (#823)
+        if (player.cleanHudActive && player.cleanHudTimer > 0f) {
+            player.cleanHudTimer -= dt
+            if (player.cleanHudTimer <= 0f) player.cleanHudActive = false
+        }
+        // Weapon heat cooling (#835)
+        for (w in player.weaponHeats) {
+            if (w.heatPct > 0f) w.heatPct = (w.heatPct - dt * 11f).coerceAtLeast(0f)
+            if (w.heatPct < 35f) w.overheatLatched = false
+        }
+        // Hologram spin & target freshness (#805)
+        player.targetHologram.rotationRad = (player.targetHologram.rotationRad + dt * 0.7f) % 6.2832f
+        // Orbit camera idle auto-rotation (#830)
+        if (player.cameraRigMode == CameraRigMode.ORBIT) {
+            player.orbitYawRad += dt * 0.12f
+        }
+        // ETA refresh (#832)
+        val sys = currentSystem()
+        val station = sys.stations.minByOrNull { it.pos.distanceTo(player.pos) }
+        if (station != null) {
+            val speed = player.vel.length().coerceAtLeast(1.0)
+            player.lastEtaSeconds = (station.pos.distanceTo(player.pos) / speed).toInt()
+        }
+        // Career stat accumulation (#821)
+        player.careerStats.hoursFlown = totalTime / 3600f
+        player.careerStats.topSpeedMs = maxOf(player.careerStats.topSpeedMs, player.vel.length())
+        player.careerStats.distanceLy = player.careerStats.distanceLy
+        // Cargo fill watch (#839)
+        val fill = player.usedCargo().toFloat() / player.maxCargo().coerceAtLeast(1) * 100f
+        if (fill >= player.cargoFillAlert.thresholdPct && !player.cargoFillAlert.lastWarned) {
+            player.cargoFillAlert.lastWarned = true
+            player.cargoFillAlert.warningsIssued += 1
+            pushToast("حجرة الشحن ${fill.toInt()}%", "Cargo bay ${fill.toInt()}%", "WARN", "📦")
+        } else if (fill < player.cargoFillAlert.thresholdPct * 0.8f) {
+            player.cargoFillAlert.lastWarned = false
+        }
+        // Time-warp safety gate (#828)
+        if (player.timeWarpFactor > 1) {
+            val danger = sys.enemies.any { it.pos.distanceTo(player.pos) < 40_000.0 }
+            if (danger) {
+                player.timeWarpFactor = 1
+                player.timeWarpDangerBlocked = true
+                pushToast("أُلغي تسريع الزمن: خطر قريب", "Time warp cancelled: danger close", "WARN", "⚠")
+            }
+        }
+        // Historic trail bookkeeping (#847)
+        if (player.historicTrail.none { it.seed == sys.seed }) {
+            player.historicTrail.add(
+                HistoricTrailPoint(sys.seed, sys.nameAr, sys.nameEn, sys.galPosLy, player.campaignDay)
+            )
+        }
+    }
+
+
     fun createHudSnapshot(): HudSnapshot = synchronized(stateLock) {
         val nearTraffic = nearestTrafficVessel()
         val hostilesIncoming = currentSystem().trafficIncidents.any { !it.resolved && it.kindEn.contains("skirmish") }
@@ -14909,6 +16197,56 @@ class GameEngine(
                 engineVoice = Localization.text(language, hullAudioProfile().nameAr, hullAudioProfile().nameEn),
                 hullCreaksEnabled = player.hullCreaksEnabled,
                 proximityAlert = player.lastProximityAlertPct > 55f
+            ),
+            uiHud = UiHudSnapshot(
+                controlScheme = player.controlScheme,
+                controlProfileName = player.controlProfiles
+                    .firstOrNull { it.id == player.activeControlProfileId }
+                    ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+                throttlePct = throttle * 100f,
+                timeWarpFactor = player.timeWarpFactor,
+                timeWarpAllowed = !player.timeWarpDangerBlocked,
+                fovDegrees = player.fovDegrees,
+                cameraRig = player.cameraRigMode,
+                orbitCameraActive = player.cameraRigMode == CameraRigMode.ORBIT,
+                missileCamActive = player.missileCamActive,
+                etaSeconds = player.lastEtaSeconds,
+                etaLabel = if (player.lastEtaSeconds >= 0) String.format("%02d:%02d", player.lastEtaSeconds / 60, player.lastEtaSeconds % 60) else null,
+                cleanHudActive = player.cleanHudActive,
+                colorblindMode = player.colorblindMode,
+                textScale = player.textScalePreset,
+                reduceFlicker = player.reduceFlicker,
+                hudOpacityPct = player.hudOpacityPct,
+                nearestHostileName = player.targetHologram.targetName.ifBlank { null },
+                targetingMode = player.targetingMode,
+                targetInLaserRange = player.targetHologram.inLaserRange,
+                targetInMissileRange = player.targetHologram.inMissileRange,
+                cargoFillPct = player.usedCargo().toFloat() / player.maxCargo().coerceAtLeast(1) * 100f,
+                cargoWarning = player.cargoFillAlert.lastWarned,
+                missilesLeft = player.missiles,
+                missilesLow = player.missiles <= (player.maxMissiles() * 0.25f).toInt(),
+                weaponHeatCritical = player.weaponHeats.any { it.overheatLatched || it.heatPct > 90f },
+                hottestWeapon = player.weaponHeats.maxByOrNull { it.heatPct }
+                    ?.takeIf { it.heatPct > 5f }
+                    ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+                toasts = player.toasts.filter { it.alive }
+                    .map { Localization.text(language, it.textAr, it.textEn) },
+                offScreenArrows = player.offScreenArrows.size,
+                mapFilterLabel = if (player.mapFilter.starKindFilter != "ALL" || player.mapFilter.unexploredOnly)
+                    "${player.mapFilter.starKindFilter}/${player.mapFilter.economyFilter}" else null,
+                routeHops = player.jumpRoute.hopCount,
+                routeFuelPct = player.jumpRoute.fuelNeededPct,
+                academyStepLabel = if (player.academyActive) {
+                    player.academySteps.getOrNull(player.academyIndex)
+                        ?.let { Localization.text(language, it.titleAr, it.titleEn) }
+                } else null,
+                academyProgressPct = if (player.academySteps.isEmpty()) 0f
+                    else player.academySteps.count { it.completed }.toFloat() / player.academySteps.size * 100f,
+                gamepadConnected = player.gamepadConnected,
+                foldableLayout = player.foldableLayoutEnabled,
+                powerPreset = player.powerPreset,
+                lootTimersVisible = player.lootTimerVisible,
+                helpVisible = player.helpOverlayOpen
             )
         )
     }

@@ -7,6 +7,13 @@ import com.lotm.spaceodyssey.audio.AudioOutputMode
 import com.lotm.spaceodyssey.audio.MusicMood
 import com.lotm.spaceodyssey.audio.RadioSignalKind
 import com.lotm.spaceodyssey.game.AsteroidInterior
+import com.lotm.spaceodyssey.game.ColorblindMode
+import com.lotm.spaceodyssey.game.ControlProfile
+import com.lotm.spaceodyssey.game.ControlScheme
+import com.lotm.spaceodyssey.game.CameraRigMode
+import com.lotm.spaceodyssey.game.HistoricTrailPoint
+import com.lotm.spaceodyssey.game.PowerPreset
+import com.lotm.spaceodyssey.game.TextScalePreset
 import com.lotm.spaceodyssey.game.RadioSignalIntercept
 import com.lotm.spaceodyssey.game.FloatingDebris
 import com.lotm.spaceodyssey.game.LaserColour
@@ -883,6 +890,100 @@ object SaveManager {
             trfRivalArr.put(o)
         }
         root.put("trfRivals", trfRivalArr)
+
+        // ------------------------------------------------------------------
+        // Section 17: UI, Gameplay Flow & Controls (801-850)
+        // ------------------------------------------------------------------
+        root.put("uiScheme", player.controlScheme.name)
+        root.put("uiProfileId", player.activeControlProfileId)
+        root.put("uiGyroSens", player.gyroSensitivityPct)
+        root.put("uiInvertY", player.invertYAxis)
+        root.put("uiPitchCurve", player.pitchCurvePct)
+        root.put("uiYawCurve", player.yawCurvePct)
+        root.put("uiRollCurve", player.rollCurvePct)
+        root.put("uiDeadzone", player.gamepadDeadzonePct)
+        root.put("uiGamepad", player.gamepadConnected)
+        root.put("uiTimeWarp", player.timeWarpFactor)
+        root.put("uiFov", player.fovDegrees)
+        root.put("uiCameraRig", player.cameraRigMode.name)
+        root.put("uiOrbitYaw", player.orbitYawRad)
+        root.put("uiOrbitPitch", player.orbitPitchRad)
+        root.put("uiOrbitDist", player.orbitDistance)
+        root.put("uiColorblind", player.colorblindMode.name)
+        root.put("uiTextScale", player.textScalePreset.name)
+        root.put("uiReduceFlicker", player.reduceFlicker)
+        root.put("uiReduceShake", player.reduceScreenShake)
+        root.put("uiHudOpacity", player.hudOpacityPct)
+        root.put("uiHudScale", player.hudScalePct)
+        root.put("uiCleanHud", player.cleanHudActive)
+        root.put("uiFoldable", player.foldableLayoutEnabled)
+        root.put("uiPowerPreset", player.powerPreset.name)
+        root.put("uiAcademyActive", player.academyActive)
+        root.put("uiAcademyIndex", player.academyIndex)
+        root.put("uiAcademyDone", player.academyCompleted)
+        root.put("uiTapLocks", player.tapLocks)
+        root.put("uiRoutes", player.routePlansComputed)
+        root.put("uiWarped", player.timesWarped)
+        root.put("uiToastsShown", player.hudToastsShown)
+        root.put("uiTips", player.loadingTipCount)
+        root.put("uiMissileCams", player.missileCamShots)
+        root.put("uiKills", player.careerStats.shipsDestroyed)
+        root.put("uiJumps", player.careerStats.jumpsMade)
+        root.put("uiMined", player.careerStats.asteroidsMined)
+        root.put("uiTopSpeed", player.careerStats.topSpeedMs)
+        root.put("uiDistanceLy", player.careerStats.distanceLy)
+        root.put("uiMissionsDone", player.careerStats.missionsCompleted)
+        root.put("uiMapStarKind", player.mapFilter.starKindFilter)
+        root.put("uiMapEconomy", player.mapFilter.economyFilter)
+        root.put("uiMapSecurity", player.mapFilter.securityFilter)
+        root.put("uiMapUnexplored", player.mapFilter.unexploredOnly)
+        root.put("uiMapZoom", player.mapCamera.zoom)
+        root.put("uiMapYaw", player.mapCamera.yawRad)
+        root.put("uiMapPitch", player.mapCamera.pitchRad)
+        val uiProfileArr = JSONArray()
+        for (prof in player.controlProfiles) {
+            val o = JSONObject()
+            o.put("id", prof.id)
+            o.put("nameAr", prof.nameAr)
+            o.put("nameEn", prof.nameEn)
+            o.put("scheme", prof.scheme.name)
+            o.put("sens", prof.sensitivityPct)
+            o.put("deadzone", prof.deadzonePct)
+            o.put("invertY", prof.invertY)
+            o.put("pitch", prof.pitchCurvePct)
+            o.put("yaw", prof.yawCurvePct)
+            o.put("roll", prof.rollCurvePct)
+            o.put("hudScale", prof.hudScalePct)
+            o.put("hudOpacity", prof.hudOpacityPct)
+            o.put("thumbs", prof.thumbsBothSides)
+            uiProfileArr.put(o)
+        }
+        root.put("uiProfiles", uiProfileArr)
+        val uiHudArr = JSONArray()
+        for (el in player.hudElements) {
+            val o = JSONObject()
+            o.put("id", el.id)
+            o.put("x", el.xPct)
+            o.put("y", el.yPct)
+            o.put("scale", el.scalePct)
+            o.put("opacity", el.opacityPct)
+            o.put("visible", el.visible)
+            uiHudArr.put(o)
+        }
+        root.put("uiHudElements", uiHudArr)
+        val uiTrailArr = JSONArray()
+        for (t in player.historicTrail.take(60)) {
+            val o = JSONObject()
+            o.put("seed", t.seed)
+            o.put("nameAr", t.nameAr)
+            o.put("nameEn", t.nameEn)
+            o.put("x", t.pos.x)
+            o.put("y", t.pos.y)
+            o.put("z", t.pos.z)
+            o.put("day", t.dayVisited)
+            uiTrailArr.put(o)
+        }
+        root.put("uiTrail", uiTrailArr)
 
         // ------------------------------------------------------------------
         // Section 16: Audio, Music & Sound Mixing (751-800)
@@ -2289,6 +2390,112 @@ object SaveManager {
                 )
             }
         }
+
+        // ------------------------------------------------------------------
+        // Section 17: UI, Gameplay Flow & Controls (801-850)
+        // ------------------------------------------------------------------
+        player.controlScheme = ControlScheme.entries
+            .firstOrNull { it.name == root.optString("uiScheme", "DUAL_STICKS") } ?: ControlScheme.DUAL_STICKS
+        player.activeControlProfileId = root.optString("uiProfileId", "prof_explore")
+        player.gyroSensitivityPct = root.optDouble("uiGyroSens", 55.0).toFloat()
+        player.invertYAxis = root.optBoolean("uiInvertY", false)
+        player.pitchCurvePct = root.optDouble("uiPitchCurve", 50.0).toFloat()
+        player.yawCurvePct = root.optDouble("uiYawCurve", 50.0).toFloat()
+        player.rollCurvePct = root.optDouble("uiRollCurve", 50.0).toFloat()
+        player.gamepadDeadzonePct = root.optDouble("uiDeadzone", 12.0).toFloat()
+        player.gamepadConnected = root.optBoolean("uiGamepad", false)
+        player.timeWarpFactor = root.optInt("uiTimeWarp", 1).coerceIn(1, 4)
+        player.fovDegrees = root.optDouble("uiFov", 62.0).toFloat()
+        player.cameraRigMode = CameraRigMode.entries
+            .firstOrNull { it.name == root.optString("uiCameraRig", "CHASE") } ?: CameraRigMode.CHASE
+        player.orbitYawRad = root.optDouble("uiOrbitYaw", 0.0).toFloat()
+        player.orbitPitchRad = root.optDouble("uiOrbitPitch", 0.4).toFloat()
+        player.orbitDistance = root.optDouble("uiOrbitDist", 95.0)
+        player.colorblindMode = ColorblindMode.entries
+            .firstOrNull { it.name == root.optString("uiColorblind", "OFF") } ?: ColorblindMode.OFF
+        player.textScalePreset = TextScalePreset.entries
+            .firstOrNull { it.name == root.optString("uiTextScale", "NORMAL") } ?: TextScalePreset.NORMAL
+        player.reduceFlicker = root.optBoolean("uiReduceFlicker", false)
+        player.reduceScreenShake = root.optBoolean("uiReduceShake", false)
+        player.hudOpacityPct = root.optDouble("uiHudOpacity", 88.0).toFloat()
+        player.hudScalePct = root.optDouble("uiHudScale", 100.0).toFloat()
+        player.cleanHudActive = root.optBoolean("uiCleanHud", false)
+        player.foldableLayoutEnabled = root.optBoolean("uiFoldable", true)
+        player.powerPreset = PowerPreset.entries
+            .firstOrNull { it.name == root.optString("uiPowerPreset", "BALANCED") } ?: PowerPreset.BALANCED
+        player.academyActive = root.optBoolean("uiAcademyActive", false)
+        player.academyIndex = root.optInt("uiAcademyIndex", 0)
+        player.academyCompleted = root.optBoolean("uiAcademyDone", false)
+        player.tapLocks = root.optInt("uiTapLocks", 0)
+        player.routePlansComputed = root.optInt("uiRoutes", 0)
+        player.timesWarped = root.optInt("uiWarped", 0)
+        player.hudToastsShown = root.optInt("uiToastsShown", 0)
+        player.loadingTipCount = root.optInt("uiTips", 0)
+        player.missileCamShots = root.optInt("uiMissileCams", 0)
+        player.careerStats.shipsDestroyed = root.optInt("uiKills", 0)
+        player.careerStats.jumpsMade = root.optInt("uiJumps", 0)
+        player.careerStats.asteroidsMined = root.optInt("uiMined", 0)
+        player.careerStats.topSpeedMs = root.optDouble("uiTopSpeed", 0.0)
+        player.careerStats.distanceLy = root.optDouble("uiDistanceLy", 0.0)
+        player.careerStats.missionsCompleted = root.optInt("uiMissionsDone", 0)
+        player.mapFilter.starKindFilter = root.optString("uiMapStarKind", "ALL")
+        player.mapFilter.economyFilter = root.optString("uiMapEconomy", "ALL")
+        player.mapFilter.securityFilter = root.optString("uiMapSecurity", "ALL")
+        player.mapFilter.unexploredOnly = root.optBoolean("uiMapUnexplored", false)
+        player.mapCamera.zoom = root.optDouble("uiMapZoom", 1.0).toFloat()
+        player.mapCamera.yawRad = root.optDouble("uiMapYaw", 0.35).toFloat()
+        player.mapCamera.pitchRad = root.optDouble("uiMapPitch", 0.55).toFloat()
+        root.optJSONArray("uiProfiles")?.let { arr ->
+            if (arr.length() > 0) player.controlProfiles.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.controlProfiles.add(
+                    ControlProfile(
+                        id = o.optString("id", "prof_$i"),
+                        nameAr = o.optString("nameAr", "ملف"),
+                        nameEn = o.optString("nameEn", "Profile"),
+                        scheme = ControlScheme.entries
+                            .firstOrNull { it.name == o.optString("scheme", "DUAL_STICKS") } ?: ControlScheme.DUAL_STICKS,
+                        sensitivityPct = o.optDouble("sens", 55.0).toFloat(),
+                        deadzonePct = o.optDouble("deadzone", 8.0).toFloat(),
+                        invertY = o.optBoolean("invertY", false),
+                        pitchCurvePct = o.optDouble("pitch", 50.0).toFloat(),
+                        yawCurvePct = o.optDouble("yaw", 50.0).toFloat(),
+                        rollCurvePct = o.optDouble("roll", 50.0).toFloat(),
+                        hudScalePct = o.optDouble("hudScale", 100.0).toFloat(),
+                        hudOpacityPct = o.optDouble("hudOpacity", 88.0).toFloat(),
+                        thumbsBothSides = o.optBoolean("thumbs", false)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("uiHudElements")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val el = player.hudElements.firstOrNull { it.id == o.optString("id", "") } ?: continue
+                el.xPct = o.optDouble("x", el.xPct.toDouble()).toFloat()
+                el.yPct = o.optDouble("y", el.yPct.toDouble()).toFloat()
+                el.scalePct = o.optDouble("scale", el.scalePct.toDouble()).toFloat()
+                el.opacityPct = o.optDouble("opacity", el.opacityPct.toDouble()).toFloat()
+                el.visible = o.optBoolean("visible", true)
+            }
+        }
+        player.historicTrail.clear()
+        root.optJSONArray("uiTrail")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.historicTrail.add(
+                    HistoricTrailPoint(
+                        seed = o.optLong("seed", 0L),
+                        nameAr = o.optString("nameAr", ""),
+                        nameEn = o.optString("nameEn", ""),
+                        pos = Vec3d(o.optDouble("x", 0.0), o.optDouble("y", 0.0), o.optDouble("z", 0.0)),
+                        dayVisited = o.optInt("day", 0)
+                    )
+                )
+            }
+        }
+        player.toasts.clear()
 
         // ------------------------------------------------------------------
         // Section 16: Audio, Music & Sound Mixing (751-800)

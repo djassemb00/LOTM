@@ -34,6 +34,7 @@ interface HudCallbacks {
     fun onStoryClicked()
     fun onGraphicsClicked()
     fun onAudioClicked()
+    fun onUiStudioClicked()
     fun onMenuClicked()
 }
 
@@ -87,6 +88,12 @@ class GameHudView(
     private var stickCenterX = 0f
     private var stickCenterY = 0f
     private var stickRadius = 0f
+    private var tapLockCooldown = 0
+    private val btnSys = RectF()
+    private val btnEng = RectF()
+    private val btnWep = RectF()
+    private val btnThreat = RectF()
+    private val btnWarp = RectF()
     private var stickKnobX = 0f
     private var stickKnobY = 0f
     private var stickPointerId = -1
@@ -152,6 +159,7 @@ class GameHudView(
     private val btnStory = RectF()
     private val btnGraphics = RectF()
     private val btnAudio = RectF()
+    private val btnUiStudio = RectF()
     private val btnMenu = RectF()
 
     // Context action button
@@ -241,6 +249,13 @@ class GameHudView(
         btnBoarding.set(91f * d, 262f * d, 160f * d, 286f * d)
         btnScanWake.set(165f * d, 262f * d, 236f * d, 286f * d)
 
+        // Section 17 (#829, #833, #828): direct power presets, threat lock, time warp.
+        btnSys.set(12f * d, 291f * d, 62f * d, 313f * d)
+        btnEng.set(67f * d, 291f * d, 117f * d, 313f * d)
+        btnWep.set(122f * d, 291f * d, 172f * d, 313f * d)
+        btnThreat.set(177f * d, 291f * d, 240f * d, 313f * d)
+        btnWarp.set(245f * d, 291f * d, 305f * d, 313f * d)
+
         btnStrafeUp.set(52f * d, this.h * 0.42f, 84f * d, this.h * 0.42f + 34f * d)
         btnStrafeDn.set(52f * d, this.h * 0.42f + 42f * d, 84f * d, this.h * 0.42f + 76f * d)
 
@@ -271,6 +286,8 @@ class GameHudView(
         btnGraphics.set(btnStory.left, btnStory.top - 5f * d - 23f * d, btnStory.right, btnStory.top - 5f * d)
         // Section 16: Audio & Music studio button.
         btnAudio.set(btnGraphics.left, btnGraphics.top - 5f * d - 23f * d, btnGraphics.right, btnGraphics.top - 5f * d)
+        // Section 17: UI & Controls studio button.
+        btnUiStudio.set(btnAudio.left, btnAudio.top - 5f * d - 23f * d, btnAudio.right, btnAudio.top - 5f * d)
         btnMap.set(btnQuests.left - 6f * d - topBtnW, topY, btnQuests.left - 6f * d, topY + topBtnH)
         btnNav.set(btnMap.left - 6f * d - topBtnW, topY, btnMap.left - 6f * d, topY + topBtnH)
         btnCam.set(btnNav.left - 6f * d - topBtnW, topY, btnNav.left - 6f * d, topY + topBtnH)
@@ -290,8 +307,17 @@ class GameHudView(
         val snap = engine.createHudSnapshot()
         lastSnapshot = snap
 
+        // Section 17 (#823): clean HUD hides every overlay except the restore hint.
+        if (snap.uiHud.cleanHudActive) {
+            drawCleanHudHint(canvas, snap)
+            return
+        }
         draw3DMarkers(canvas, snap)
+        drawOffScreenArrows(canvas, snap)
         drawCrosshairAndCockpit(canvas, snap)
+        drawTargetHologram(canvas, snap)
+        drawUiTelemetry(canvas, snap)
+        drawToastFeed(canvas, snap)
         drawTopLeftInfo(canvas, snap)
         drawTacticalPills(canvas, snap)
         drawTopRightStats(canvas, snap)
@@ -870,7 +896,14 @@ class GameHudView(
         drawMiniBtn(btnStory, Localization.btnStoryDialog(snap.language), snap.storyHud.crisisActive)
         drawMiniBtn(btnGraphics, Localization.btnGraphicsDialog(snap.language), snap.graphicsHud.hyperspaceActive)
         drawMiniBtn(btnAudio, Localization.btnAudioDialog(snap.language), snap.audioHud.proximityAlert)
+        drawMiniBtn(btnUiStudio, Localization.btnUiDialog(snap.language), snap.uiHud.helpVisible)
         drawMiniBtn(btnMenu, Localization.btnPause(snap.language))
+        // Section 17 quick-action row
+        drawMiniBtn(btnSys, Localization.text(snap.language, "أنظمة", "SYS"), snap.uiHud.powerPreset == com.lotm.spaceodyssey.game.PowerPreset.SYS)
+        drawMiniBtn(btnEng, Localization.text(snap.language, "محركات", "ENG"), snap.uiHud.powerPreset == com.lotm.spaceodyssey.game.PowerPreset.ENG)
+        drawMiniBtn(btnWep, Localization.text(snap.language, "أسلحة", "WEP"), snap.uiHud.powerPreset == com.lotm.spaceodyssey.game.PowerPreset.WEP)
+        drawMiniBtn(btnThreat, Localization.text(snap.language, "تهديد", "THREAT"), snap.uiHud.nearestHostileName != null)
+        drawMiniBtn(btnWarp, Localization.text(snap.language, "زمن ×${snap.uiHud.timeWarpFactor}", "WARP ×${snap.uiHud.timeWarpFactor}"), snap.uiHud.timeWarpFactor > 1)
         textPaint.textAlign = Paint.Align.LEFT
     }
 
@@ -1054,6 +1087,176 @@ class GameHudView(
         textPaint.textAlign = Paint.Align.LEFT
     }
 
+    /** Section 17 (#812): coloured off-screen direction arrows. */
+    private fun drawOffScreenArrows(canvas: Canvas, snap: HudSnapshot) {
+        val d = density
+        val ui = snap.uiHud
+        if (ui.offScreenArrows <= 0) return
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val radius = min(w, h) * 0.34f
+        var i = 0
+        for (arrow in engine.player.offScreenArrows) {
+            if (i >= 4) break
+            i++
+            val ang = arrow.angleRad
+            val ax = cx + cos(ang) * radius
+            val ay = cy + sin(ang) * radius
+            val col = if (arrow.isHostile) Color.rgb(248, 113, 113) else Color.rgb(74, 222, 128)
+            fillPaint.color = col
+            val path = Path()
+            val dirX = cos(ang)
+            val dirY = sin(ang)
+            val perpX = -dirY
+            val perpY = dirX
+            val tip = 13f * d
+            path.moveTo(ax + dirX * tip, ay + dirY * tip)
+            path.lineTo(ax - dirX * 5f * d + perpX * 7f * d, ay - dirY * 5f * d + perpY * 7f * d)
+            path.lineTo(ax - dirX * 5f * d - perpX * 7f * d, ay - dirY * 5f * d - perpY * 7f * d)
+            path.close()
+            canvas.drawPath(path, fillPaint)
+            if (i == 1) {
+                subTextPaint.color = col
+                subTextPaint.textAlign = Paint.Align.CENTER
+                val tx = (cx + dirX * (radius + 34f * d)).coerceIn(48f * d, w - 48f * d)
+                val ty = (cy + dirY * (radius + 30f * d)).coerceIn(48f * d, h - 30f * d)
+                canvas.drawText("${arrow.label} ${arrow.distanceLabel}", tx, ty, subTextPaint)
+                subTextPaint.textAlign = Paint.Align.LEFT
+            }
+        }
+    }
+
+    /** Section 17 (#824): non-intrusive toast feed in the corner. */
+    private fun drawToastFeed(canvas: Canvas, snap: HudSnapshot) {
+        val d = density
+        val toasts = engine.player.toasts.filter { it.alive }
+        if (toasts.isEmpty()) return
+        var y = h * 0.30f
+        for (t in toasts.takeLast(4)) {
+            val alpha = (t.alpha * 210).toInt().coerceIn(0, 210)
+            val colour = when (t.severity) {
+                "WARN" -> Color.argb(alpha, 250, 204, 21)
+                "CRIT" -> Color.argb(alpha, 248, 113, 113)
+                else -> Color.argb(alpha, 125, 211, 252)
+            }
+            fillPaint.color = Color.argb((alpha * 0.55f).toInt(), 6, 15, 34)
+            val rect = RectF(w * 0.42f, y - 13f * d, w - 10f * d, y + 5f * d)
+            canvas.drawRoundRect(rect, 6f * d, 6f * d, fillPaint)
+            subTextPaint.color = colour
+            subTextPaint.textAlign = Paint.Align.RIGHT
+            canvas.drawText("${t.icon} ${Localization.text(snap.language, t.textAr, t.textEn)}", rect.right - 8f * d, y, subTextPaint)
+            y += 22f * d
+        }
+        subTextPaint.textAlign = Paint.Align.LEFT
+    }
+
+    /** Section 17 (#832, #835, #837, #839, #843): flight telemetry strip. */
+    private fun drawUiTelemetry(canvas: Canvas, snap: HudSnapshot) {
+        val d = density
+        val ui = snap.uiHud
+        if (ui.cleanHudActive) return
+        var y = h * 0.20f
+        val x = w - 12f * d
+        subTextPaint.textAlign = Paint.Align.RIGHT
+        subTextPaint.color = Color.rgb(125, 211, 252)
+        ui.etaLabel?.let { label ->
+            canvas.drawText("ETA $label", x, y, subTextPaint)
+            y += 14f * d
+        }
+        if (ui.timeWarpFactor > 1) {
+            subTextPaint.color = Color.rgb(250, 204, 21)
+            canvas.drawText("×${ui.timeWarpFactor} TIME WARP", x, y, subTextPaint)
+            y += 14f * d
+        }
+        // Per-weapon heat bars (#835)
+        var hx = w - 12f * d
+        for (wp in engine.player.weaponHeats) {
+            val barW = 34f * d
+            val barH = 4f * d
+            fillPaint.color = Color.argb(150, 15, 23, 42)
+            canvas.drawRect(hx - barW, y, hx, y + barH, fillPaint)
+            fillPaint.color = when {
+                wp.heatPct > 90f -> Color.rgb(248, 113, 113)
+                wp.heatPct > 65f -> Color.rgb(250, 204, 21)
+                else -> Color.rgb(52, 211, 153)
+            }
+            canvas.drawRect(hx - barW, y, hx - barW + barW * (wp.heatPct / 100f), y + barH, fillPaint)
+            hx -= barW + 4f * d
+        }
+        y += 10f * d
+        // Missile / resource icons (#837)
+        subTextPaint.color = if (ui.missilesLow) Color.rgb(248, 113, 113) else Color.rgb(148, 163, 184)
+        canvas.drawText("🚀 ${ui.missilesLeft}  ❄ ${engine.player.heatSinkCharges}  🤖 ${engine.player.limpetsOwned}", x, y, subTextPaint)
+        y += 14f * d
+        if (ui.cargoWarning) {
+            subTextPaint.color = Color.rgb(250, 204, 21)
+            canvas.drawText("📦 ${ui.cargoFillPct.toInt()}% FULL", x, y, subTextPaint)
+        }
+        subTextPaint.textAlign = Paint.Align.LEFT
+        subTextPaint.color = Color.rgb(148, 163, 184)
+    }
+
+    /** Section 17 (#805, #827): locked target hologram card. */
+    private fun drawTargetHologram(canvas: Canvas, snap: HudSnapshot) {
+        val d = density
+        val holo = engine.player.targetHologram
+        if (holo.targetId == null || holo.targetName.isEmpty()) return
+        val boxW = 116f * d
+        val boxH = 62f * d
+        val left = 10f * d
+        val top = h * 0.30f
+        fillPaint.color = Color.argb(150, 6, 15, 34)
+        borderPaint.color = when {
+            holo.inLaserRange -> Color.argb(210, 74, 222, 128)
+            holo.inMissileRange -> Color.argb(210, 250, 204, 21)
+            else -> Color.argb(200, 248, 113, 113)
+        }
+        canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 7f * d, 7f * d, fillPaint)
+        canvas.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 7f * d, 7f * d, borderPaint)
+        subTextPaint.color = Color.WHITE
+        canvas.drawText(holo.targetName.take(16), left + 6f * d, top + 13f * d, subTextPaint)
+        // Rotating wireframe diamond
+        val cxp = left + boxW - 22f * d
+        val cyp = top + 26f * d
+        val r = 13f * d
+        val path = Path()
+        for (k in 0 until 8) {
+            val ang = holo.rotationRad + k * (Math.PI / 4).toFloat()
+            val px = cxp + cos(ang) * r
+            val py = cyp + sin(ang) * r * 0.6f
+            if (k == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+        path.close()
+        strokePaint.color = Color.argb(220, 34, 211, 238)
+        strokePaint.strokeWidth = 1.2f * d
+        canvas.drawPath(path, strokePaint)
+        // Hull & shield bars
+        fillPaint.color = Color.rgb(15, 23, 42)
+        canvas.drawRect(left + 6f * d, top + 20f * d, left + boxW - 44f * d, top + 25f * d, fillPaint)
+        fillPaint.color = Color.rgb(248, 113, 113)
+        canvas.drawRect(left + 6f * d, top + 20f * d, left + 6f * d + (boxW - 50f * d) * holo.hullPct / 100f, top + 25f * d, fillPaint)
+        fillPaint.color = Color.rgb(15, 23, 42)
+        canvas.drawRect(left + 6f * d, top + 28f * d, left + boxW - 44f * d, top + 33f * d, fillPaint)
+        fillPaint.color = Color.rgb(56, 189, 248)
+        canvas.drawRect(left + 6f * d, top + 28f * d, left + 6f * d + (boxW - 50f * d) * holo.shieldPct / 100f, top + 33f * d, fillPaint)
+        subTextPaint.color = Color.rgb(148, 163, 184)
+        canvas.drawText("${holo.disabledSystems} sys off", left + 6f * d, top + 44f * d, subTextPaint)
+        canvas.drawText(String.format("%.1f km", holo.distanceMeters / 1000.0), left + 6f * d, top + 56f * d, subTextPaint)
+    }
+
+    /** Section 17 (#823): hide everything when the clean-HUD toggle is active. */
+    private fun drawCleanHudHint(canvas: Canvas, snap: HudSnapshot) {
+        if (!snap.uiHud.cleanHudActive) return
+        val d = density
+        subTextPaint.color = Color.argb(140, 148, 163, 184)
+        subTextPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText(
+            Localization.text(snap.language, "واجهة نظيفة — المس لإعادة العرض", "Clean HUD — tap to restore"),
+            w * 0.5f, h - 16f * d, subTextPaint
+        )
+        subTextPaint.textAlign = Paint.Align.LEFT
+    }
+
     private fun drawWarpEffectOverlay(canvas: Canvas, snap: HudSnapshot) {
         if (snap.warpTimer <= 0f) return
         val intensity = ((1.4f - snap.warpTimer) / 1.4f).coerceIn(0f, 1f)
@@ -1105,7 +1308,21 @@ class GameHudView(
             btnStory.contains(x, y) -> { callbacks.onStoryClicked(); return }
             btnGraphics.contains(x, y) -> { callbacks.onGraphicsClicked(); return }
             btnAudio.contains(x, y) -> { callbacks.onAudioClicked(); return }
+            btnUiStudio.contains(x, y) -> { callbacks.onUiStudioClicked(); return }
             btnMenu.contains(x, y) -> { callbacks.onMenuClicked(); return }
+            btnSys.contains(x, y) -> { engine.setPowerPreset(com.lotm.spaceodyssey.game.PowerPreset.SYS); return }
+            btnEng.contains(x, y) -> { engine.setPowerPreset(com.lotm.spaceodyssey.game.PowerPreset.ENG); return }
+            btnWep.contains(x, y) -> { engine.setPowerPreset(com.lotm.spaceodyssey.game.PowerPreset.WEP); return }
+            btnThreat.contains(x, y) -> { engine.targetHighestThreat(); return }
+            btnWarp.contains(x, y) -> {
+                val next = when (engine.player.timeWarpFactor) {
+                    1 -> 2
+                    2 -> 4
+                    else -> 1
+                }
+                engine.setTimeWarp(next)
+                return
+            }
             btnPwr.contains(x, y) -> { engine.cyclePowerFocus(); return }
             btnAuto.contains(x, y) -> { engine.toggleAutopilot(); return }
             btnAssist.contains(x, y) -> { engine.toggleFlightAssist(); return }
@@ -1243,6 +1460,19 @@ class GameHudView(
             }
         }
 
+        if (lastSnapshot?.uiHud?.cleanHudActive == true) {
+            engine.toggleCleanHud()
+            return
+        }
+        // Section 17 (#816): double-tap style tap-lock on the world centre region.
+        if (hypot(x - w * 0.5f, y - h * 0.45f) < min(w, h) * 0.18f && x > w * 0.44f) {
+            tapLockCooldown -= 1
+            if (tapLockCooldown <= 0) {
+                tapLockCooldown = 12
+                engine.tapToLock(x, y)
+                return
+            }
+        }
         if (lookPointerId == -1) {
             lookPointerId = pid
             lastLookX = x

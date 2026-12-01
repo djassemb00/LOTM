@@ -16,6 +16,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.lotm.spaceodyssey.audio.MusicMood
+import com.lotm.spaceodyssey.game.ColorblindMode
+import com.lotm.spaceodyssey.game.ControlScheme
+import com.lotm.spaceodyssey.game.PowerPreset
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.OrbitalMechanics
 import com.lotm.spaceodyssey.engine.Vec3d
@@ -4656,6 +4659,218 @@ object OverlayDialogs {
             lang,
             "كل منزلق مستقل — الموسيقى والمؤثرات وحاسوب السفينة والبيئة والراديو.",
             "Every fader is independent — music, SFX, ship computer, ambience and radio."
+        )
+
+        val dialog = AlertDialog.Builder(ctx)
+            .setView(root)
+            .setPositiveButton(Localization.text(lang, "إغلاق", "CLOSE"), null)
+            .create()
+        dialog.setOnDismissListener {
+            engine.paused = false
+            onSaved()
+        }
+        dialog.show()
+    }
+
+    // =========================================================================
+    // Section 17: UI, Gameplay Flow & Controls dialog (801-850)
+    // =========================================================================
+    fun showUiStudioDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
+        engine.clearHeldInputs()
+        engine.paused = true
+        val lang = engine.language
+        val player = engine.player
+        engine.ensureGalaxyMapData()
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF070912.toInt())
+            setPadding(24, 18, 24, 14)
+            layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        root.addView(
+            makeText(
+                ctx,
+                Localization.text(lang, "استوديو الواجهة والتحكم", "UI & CONTROLS STUDIO"),
+                16f, 0xFFE879F9.toInt(), true
+            )
+        )
+        val statusTv = makeText(ctx, "", 11.5f, 0xFF94A3B8.toInt())
+        root.addView(statusTv)
+        val infoTv = makeText(ctx, "", 11f, 0xFF38BDF8.toInt())
+        root.addView(infoTv)
+        val scroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (ctx.resources.displayMetrics.heightPixels * 0.62f).toInt().coerceAtLeast(320)
+            ).apply { topMargin = 8 }
+        }
+        val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(body)
+        root.addView(scroll)
+
+        lateinit var refreshInfo: () -> Unit
+
+        fun row(labelAr: String, labelEn: String, action: () -> String) {
+            body.addView(
+                makeButton(ctx, Localization.text(lang, labelAr, labelEn), bgColor = 0xFF2B0F3B.toInt()) {
+                    statusTv.text = action()
+                    refreshInfo()
+                    onSaved()
+                }
+            )
+        }
+
+        fun header(ar: String, en: String) {
+            body.addView(
+                makeText(ctx, Localization.text(lang, ar, en), 13f, 0xFFF59E0B.toInt(), true).apply {
+                    setPadding(0, 12, 0, 2)
+                }
+            )
+        }
+
+        header("— خريطة المجرة ثلاثية الأبعاد (#801, #802, #830) —", "— 3D GALAXY MAP (#801, #802, #830) —")
+        row("دوران الخريطة (سحب)", "Rotate the map (drag)") { engine.rotateGalaxyMap(60f, -20f, 1f) }
+        row("تكبير الخريطة", "Zoom in") { engine.rotateGalaxyMap(0f, 0f, 1.25f) }
+        row("تصغير الخريطة", "Zoom out") { engine.rotateGalaxyMap(0f, 0f, 0.8f) }
+        row("بحث بالاسم: Sol / Tauri", "Search by name") { engine.searchGalaxyMap("Taur") }
+        row("فلتر: نجوم عادية فقط", "Filter: normal stars") { engine.setGalaxyMapFilter("star", "NORMAL") }
+        row("فلتر: ثقوب سوداء فقط", "Filter: black holes") { engine.setGalaxyMapFilter("star", "BLACK_HOLE") }
+        row("فلتر: أمان عالٍ", "Filter: high security") { engine.setGalaxyMapFilter("security", "HIGH") }
+        row("فلتر: أنظمة غير مستكشَفة", "Filter: unexplored only") { engine.setGalaxyMapFilter("unexplored", "ON") }
+        row("مسح كل الفلاتر", "Clear all filters") {
+            engine.setGalaxyMapFilter("star", "ALL") + " · " + engine.setGalaxyMapFilter("security", "ALL") +
+                " · " + engine.setGalaxyMapFilter("unexplored", "OFF")
+        }
+
+        header("— مخطط المسارات والقفزات (#803, #822, #847) —", "— ROUTE PLANNER (#803, #822, #847) —")
+        row("احسب مساراً إلى أبعد نظام", "Compute route to the farthest system") {
+            engine.planJumpRoute(engine.player.mapStars.lastOrNull()?.summarySeed ?: -1L)
+        }
+        row("احسب مساراً إلى أقرب نظام", "Compute route to the nearest system") {
+            val cur = engine.currentSystem()
+            val near = engine.player.mapStars
+                .filter { it.summarySeed != cur.seed }
+                .minByOrNull { it.pos.distanceTo(cur.galPosLy) }
+            engine.planJumpRoute(near?.summarySeed ?: -1L)
+        }
+        row("تسجيل المسار التاريخي (خط أزرق)", "Record the historic trail") { engine.recordHistoricTrail() }
+
+        header("— الرادار والأهداف (#804, #805, #812, #825, #827, #833, #844) —", "— RADAR & TARGETING (#804, #805, #812, #825, #827, #833, #844) —")
+        row("تقرير الرادار الكروي ثلاثي الأبعاد", "3D spherical radar report") { engine.sphericalRadarReport() }
+        row("تمييز الكويكبات البلورية على الرادار", "Crystal asteroid radar contrast") { engine.asteroidCrystalRadar() }
+        row("مجسم الهدف الهولوغرافي", "Target wireframe hologram") { engine.targetHologramReport() }
+        row("أسهم الاتجاه خارج الشاشة", "Off-screen direction arrows") { engine.offScreenArrowsReport() }
+        row("أرقام الأضرار على الهدف", "Damage numbers on the target") { engine.toggleDamageNumbers() }
+        row("لون التصويب حسب المدى", "Range-based crosshair colour") { engine.rangeCrosshairState() }
+        row("قفل أعلى تهديد", "Lock the highest threat") { engine.targetHighestThreat() }
+        row("قفل بالنقر على العالم", "Tap-to-lock in the world") { engine.tapToLock(ctx.resources.displayMetrics.widthPixels / 2f, ctx.resources.displayMetrics.heightPixels / 2f) }
+
+        header("— التحكم والأجهزة (#806-810, #834, #846, #850) —", "— CONTROLS & DEVICES (#806-810, #834, #846, #850) —")
+        row("عصوان افتراضيان", "Dual virtual sticks") { engine.setControlScheme(ControlScheme.DUAL_STICKS) }
+        row("إمالة متدرجة", "Graded tilt") { engine.setControlScheme(ControlScheme.TILT_GRADED) }
+        row("تصويب باللمس المباشر", "Direct touch aim") { engine.setControlScheme(ControlScheme.TOUCH_AIM) }
+        row("معايرة الجيروسكوب والمنحنيات", "Calibrate gyro & response curves") {
+            engine.calibrateControls(72f, 9f, true, 58f, 64f, 50f)
+        }
+        row("حفظ ملف تحكم «قتالي»", "Save a \"Combat\" control profile") {
+            engine.saveControlProfile("قتالي شرس", "Aggressive")
+        }
+        row("تحميل ملف التحكم الأول", "Load the first control profile") {
+            engine.loadControlProfile(player.controlProfiles.firstOrNull()?.id ?: "")
+        }
+        row("ذارع تحكم متصل / غير متصل", "Toggle gamepad connection") {
+            engine.connectGamepad(!player.gamepadConnected)
+        }
+        row("إعادة تخصيص زر A → صاروخ", "Rebind button A to missile") {
+            engine.rebindGamepadButton("A", "MISSILE", "صاروخ", "Missile")
+        }
+        row("ترتيب باليد الواحدة", "One-handed layout") { engine.setThumbLayout(true) }
+        row("ترتيب الإبهامين", "Two-thumb layout") { engine.setThumbLayout(false) }
+        row("اختصارات لوحة المفاتيح", "Keyboard shortcuts") { engine.keyboardShortcutReport() }
+        row("تخطيط الأجهزة القابلة للطي", "Foldable / tablet layout") { engine.toggleFoldableLayout(true) }
+
+        header("— الواجهة والمؤثرات (#807, #811, #823, #824, #836, #842) —", "— HUD & OVERLAYS (#807, #811, #823, #824, #836, #842) —")
+        row("محرر تخطيط الواجهة: تحريك الرادار", "HUD editor: move radar") {
+            engine.editHudElement("radar", 0.46f, 0.12f, 110f, 95f, true)
+        }
+        row("محرر تخطيط الواجهة: تكبير الأسلحة", "HUD editor: enlarge weapons pad") {
+            engine.editHudElement("weapons", 0.80f, 0.70f, 130f, 80f, true)
+        }
+        row("فتح شاشة MFD للسوق", "Open the Market MFD") { engine.toggleMfdPanel("mfd_market") }
+        row("قلب صفحة شاشة الخريطة", "Flip the Map MFD page") { engine.cycleMfdPage("mfd_map") }
+        row("واجهة نظيفة للتصوير", "Clean HUD for screenshots") { engine.toggleCleanHud() }
+        row("إرسال تنبيه تجريبي", "Push a test toast") {
+            engine.pushToast("تم استلام شحنة من المحطة", "Shipment received from the station", "INFO", "📡")
+        }
+        row("سجل الاتصالات", "Comms history") { engine.commsHistoryReport(6) }
+        row("مساعدة واختصارات", "Help & shortcuts") { engine.toggleHelpOverlay() }
+        row("الموضوع التالي في المساعدة", "Next help topic") { engine.nextHelpTopic() }
+        row("نصيحة شاشة التحميل", "Loading-screen tip") { engine.nextLoadingTip() }
+        row("مخطط النظام (كواكب/محطات/حطام)", "System map diagram") { engine.systemMapDiagram() }
+
+        header("— الطيران والكاميرا (#809, #813, #828-832, #843) —", "— FLIGHT & CAMERA (#809, #813, #828-832, #843) —")
+        row("الخانق 0%", "Throttle 0%") { engine.setThrottlePercent(0f) }
+        row("الخانق 100%", "Throttle 100%") { engine.setThrottlePercent(100f) }
+        row("كبح/رجوع -30%", "Brake / reverse -30%") { engine.setThrottlePercent(-30f) }
+        row("مؤشرا المسار التقدّمي/التراجعي", "Prograde / retrograde markers") { engine.flightVectorMarkers() }
+        row("تسريع الزمن ×2", "Time warp ×2") { engine.setTimeWarp(2) }
+        row("تسريع الزمن ×4", "Time warp ×4") { engine.setTimeWarp(4) }
+        row("إلغاء تسريع الزمن", "Cancel time warp") { engine.setTimeWarp(1) }
+        row("توزيع الطاقة: أنظمة", "Power preset SYS") { engine.setPowerPreset(PowerPreset.SYS) }
+        row("توزيع الطاقة: محركات", "Power preset ENG") { engine.setPowerPreset(PowerPreset.ENG) }
+        row("توزيع الطاقة: أسلحة", "Power preset WEP") { engine.setPowerPreset(PowerPreset.WEP) }
+        row("كاميرا مدارية (سحب)", "Orbit camera (drag)") { engine.orbitCamera(120f, 30f, 20f) }
+        row("ضبط مجال الرؤية 78°", "Set FOV to 78°") { engine.setFov(78f) }
+        row("كاميرا الصاروخ", "Missile cam") { engine.launchMissileCam() }
+        row("الوصول المتوقع ETA", "Estimated time of arrival") { engine.etaReport() }
+        row("استهلاك الطاقة بالثانية", "Power drain per second") { engine.powerDrainReport() }
+
+        header("— الحوض والإحصاءات (#814, #815, #821) —", "— SHIPYARD & CAREER (#814, #815, #821) —")
+        row("مقارنة Vanguard ↔ Titan", "Compare Vanguard ↔ Titan") {
+            engine.compareShips(ShipHullType.VANGUARD, ShipHullType.TITAN)
+        }
+        row("معاينة دوّارة للسفينة", "Rotating ship preview") {
+            engine.previewShip3D(player.hullType, 120f)
+        }
+        row("نافذة إحصاءات المسيرة", "Career statistics window") { engine.careerStatsReport() }
+
+        header("— الأكاديمية والإتاحة (#817, #818, #819) —", "— ACADEMY & ACCESSIBILITY (#817, #818, #819) —")
+        row("بدء أكاديمية الطيران", "Start the flight academy") { engine.startFlightAcademy() }
+        row("إنهاء الدرس الحالي", "Complete the current lesson") { engine.completeAcademyStep() }
+        row("عمى الألوان: Deuteranopia", "Colour-blind: deuteranopia") {
+            engine.setAccessibility(ColorblindMode.DEUTERANOPIA, player.textScalePreset, player.reduceFlicker, player.reduceScreenShake)
+        }
+        row("تباين عالٍ + تقليل الوميض", "High contrast + reduced flicker") {
+            engine.setAccessibility(ColorblindMode.HIGH_CONTRAST, player.textScalePreset, true, true)
+        }
+        row("زيادة حجم النص", "Increase text size") { engine.adjustTextScale(1) }
+        row("تصغير حجم النص", "Decrease text size") { engine.adjustTextScale(-1) }
+
+        header("— الاقتصاد والسلامة (#820, #837, #839, #840, #841, #843, #848, #849) —", "— ECONOMY & SAFETY (#820, #837, #839, #840, #841, #843, #848, #849) —")
+        row("تصفية المهام حسب الربح", "Filter missions by profit") { engine.filterMissions("", "PROFIT") }
+        row("تصفية المهام حسب المسافة", "Filter missions by distance") { engine.filterMissions("", "DISTANCE") }
+        row("أيقونات الذخيرة والموارد", "Ammo & resource icons") { engine.consumableIconReport() }
+        row("تنبيه امتلاء الشحن", "Cargo fill alert") { engine.checkCargoFillAlert() }
+        row("تلميح الربح لسلعة", "Market profit preview") { engine.marketProfitPreview("GOLD") }
+        row("إمساك زر التدمير الذاتي +50%", "Hold self-destruct +50%") { engine.holdSelfDestruct(50f) }
+        row("إلغاء الإجراء التدميري", "Cancel destructive action") { engine.cancelDestructiveAction() }
+        row("أقرب محطة", "Nearest station") { engine.findNearestService("station") }
+        row("أقرب بائع", "Nearest vendor") { engine.findNearestService("vendor") }
+        row("مؤقت بقاء الغنائم", "Loot despawn timers") { engine.lootTimerReport() }
+
+        refreshInfo = {
+            val ui = engine.createHudSnapshot().uiHud
+            infoTv.text = Localization.text(
+                lang,
+                "🧭 ${ui.controlScheme.nameAr}${ui.controlProfileName?.let { " · $it" } ?: ""} · 🗺️ ${ui.routeHops} قفزة/${ui.routeFuelPct.toInt()}% · 🎯 ${ui.targetingMode} · ⏱️ ${ui.etaLabel ?: "--:--"} · 📦 ${ui.cargoFillPct.toInt()}% · ⏳ ×${ui.timeWarpFactor}",
+                "🧭 ${ui.controlScheme.nameEn}${ui.controlProfileName?.let { " · $it" } ?: ""} · 🗺️ ${ui.routeHops} hops/${ui.routeFuelPct.toInt()}% · 🎯 ${ui.targetingMode} · ⏱️ ${ui.etaLabel ?: "--:--"} · 📦 ${ui.cargoFillPct.toInt()}% · ⏳ ×${ui.timeWarpFactor}"
+            )
+        }
+        refreshInfo()
+        statusTv.text = Localization.text(
+            lang,
+            "الخريطة تدور باللمس، المسارات تُرسم تلقائياً، وكل زر هنا قابل للتخصيص.",
+            "The map spins under your finger, routes compute themselves, and every control here is rebindable."
         )
 
         val dialog = AlertDialog.Builder(ctx)

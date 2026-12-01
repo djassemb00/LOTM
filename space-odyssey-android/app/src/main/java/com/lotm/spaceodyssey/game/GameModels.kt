@@ -1926,6 +1926,120 @@ class PlayerState {
     var encounterCount: Int = 0
     var ambushesSurvived: Int = 0
     var companionLoyaltyPoints: Int = 0
+    // Section 17: UI, Gameplay Flow & Controls (801-850)
+    var controlScheme: ControlScheme = ControlScheme.DUAL_STICKS
+    var controlProfiles: MutableList<ControlProfile> = mutableListOf(
+        ControlProfile("prof_explore", "استكشافي", "Exploration", ControlScheme.DUAL_STICKS, sensitivityPct = 45f, deadzonePct = 6f),
+        ControlProfile("prof_combat", "قتالي شرس", "Combat", ControlScheme.TILT_GRADED, sensitivityPct = 78f, deadzonePct = 4f),
+        ControlProfile("prof_casual", "مريح باليد الواحدة", "One-handed", ControlScheme.TOUCH_AIM, sensitivityPct = 40f, thumbsBothSides = true)
+    )
+    var activeControlProfileId: String = "prof_explore"
+    var hudElements: MutableList<HudElementLayout> = mutableListOf(
+        HudElementLayout("radar", "الرادار", "Radar", 0.5f, 0.08f),
+        HudElementLayout("throttle", "الخانق", "Throttle", 0.05f, 0.62f),
+        HudElementLayout("stick", "العصا", "Stick", 0.18f, 0.78f),
+        HudElementLayout("power", "توزيع الطاقة", "Power", 0.06f, 0.22f),
+        HudElementLayout("weapons", "الأسلحة", "Weapons", 0.82f, 0.72f),
+        HudElementLayout("mfd", "الشاشات", "MFDs", 0.62f, 0.32f)
+    )
+    var hudLayoutEditorOpen: Boolean = false
+    var gamepadBindings: MutableList<GamepadBinding> = mutableListOf(
+        GamepadBinding("A", "FIRE_LASER", "إطلاق ليزر", "Fire laser"),
+        GamepadBinding("B", "BOOST", "دفع معزز", "Boost"),
+        GamepadBinding("X", "MISSILE", "صاروخ", "Missile"),
+        GamepadBinding("Y", "TARGET_NEXT", "الهدف التالي", "Next target"),
+        GamepadBinding("L1", "ROLL_LEFT", "دوران يسار", "Roll left"),
+        GamepadBinding("R1", "ROLL_RIGHT", "دوران يمين", "Roll right"),
+        GamepadBinding("L2", "THROTTLE_DOWN", "خفض الخانق", "Throttle down"),
+        GamepadBinding("R2", "THROTTLE_UP", "رفع الخانق", "Throttle up"),
+        GamepadBinding("START", "PAUSE", "إيقاف مؤقت", "Pause")
+    )
+    var gamepadConnected: Boolean = false
+    var gamepadDeadzonePct: Float = 12f
+    var gyroSensitivityPct: Float = 55f
+    var invertYAxis: Boolean = false
+    var pitchCurvePct: Float = 50f
+    var yawCurvePct: Float = 50f
+    var rollCurvePct: Float = 50f
+    var timeWarpFactor: Int = 1
+    var timeWarpEnabled: Boolean = true
+    var timeWarpDangerBlocked: Boolean = false
+    var cameraRigMode: CameraRigMode = CameraRigMode.CHASE
+    var orbitYawRad: Float = 0f
+    var orbitPitchRad: Float = 0.4f
+    var orbitDistance: Float = 95.0
+    var missileCamActive: Boolean = false
+    var missileCamTargetId: String? = null
+    var fovDegrees: Float = 62f
+    var fovAutoCinematic: Boolean = true
+    var targetingMode: String = "NONE"
+    var lastTargetingLabel: String = ""
+    var mfdPanels: MutableList<DiegeticMfdPanel> = mutableListOf(
+        DiegeticMfdPanel("mfd_market", "السوق", "Market"),
+        DiegeticMfdPanel("mfd_map", "الخريطة", "Map"),
+        DiegeticMfdPanel("mfd_ship", "السفينة", "Ship"),
+        DiegeticMfdPanel("mfd_comms", "الاتصالات", "Comms")
+    )
+    var mfdModeEnabled: Boolean = true
+    var weaponHeats: MutableList<WeaponHeatChannel> = mutableListOf(
+        WeaponHeatChannel("wpn_laser", "ليزر نبضي", "Pulse Laser"),
+        WeaponHeatChannel("wpn_beam", "شعاع حراري", "Thermal Beam"),
+        WeaponHeatChannel("wpn_rail", "ريلغن", "Railgun"),
+        WeaponHeatChannel("wpn_plasma", "بلازما", "Plasma")
+    )
+    var toasts: MutableList<ToastMessage> = mutableListOf()
+    var commsHistory: MutableList<String> = mutableListOf()
+    var toastSeq: Long = 1L
+    var colorblindMode: ColorblindMode = ColorblindMode.OFF
+    var textScalePreset: TextScalePreset = TextScalePreset.NORMAL
+    var reduceFlicker: Boolean = false
+    var reduceScreenShake: Boolean = false
+    var hudOpacityPct: Float = 88f
+    var hudScalePct: Float = 100f
+    var cleanHudActive: Boolean = false
+    var cleanHudTimer: Float = 0f
+    var foldableLayoutEnabled: Boolean = true
+    var splitScreenSupported: Boolean = true
+    var selfDestructHoldPct: Float = 0f
+    var selfDestructArmed: Boolean = false
+    var destructiveConfirmations: Int = 0
+    var academySteps: MutableList<AcademyStep> = mutableListOf()
+    var academyActive: Boolean = false
+    var academyIndex: Int = 0
+    var academyCompleted: Boolean = false
+    var careerStats: PilotCareerStats = PilotCareerStats()
+    var cargoFillAlert: CargoFillAlert = CargoFillAlert()
+    var helpOverlayOpen: Boolean = false
+    var helpTopicIndex: Int = 0
+    var mapFilter: GalaxyMapFilterState = GalaxyMapFilterState()
+    var mapCamera: GalaxyMapCameraState = GalaxyMapCameraState()
+    var mapStars: MutableList<GalaxyMapStar> = mutableListOf()
+    var jumpRoute: JumpRoute = JumpRoute()
+    var historicTrail: MutableList<HistoricTrailPoint> = mutableListOf()
+    var targetHologram: TargetHologramState = TargetHologramState()
+    var offScreenArrows: MutableList<OffScreenArrow> = mutableListOf()
+    var systemMapBodies: MutableList<SystemMapBody> = mutableListOf()
+    var nearestServiceCache: MutableList<NearestServiceResult> = mutableListOf()
+    var loadingTipCount: Int = 0
+    var marketPreview: MarketProfitPreview? = null
+    var missileCamShots: Int = 0
+    var orbitCameraTaps: Int = 0
+    var routePlansComputed: Int = 0
+    var mapSearches: Int = 0
+    var tapLocks: Int = 0
+    var timesWarped: Int = 0
+    var powerPreset: PowerPreset = PowerPreset.BALANCED
+    var directPowerClicks: Int = 0
+    var helpLinesShown: Int = 0
+    var lootTimerVisible: Boolean = true
+    var lastEtaSeconds: Int = -1
+    var fovChanges: Int = 0
+    var hudToastsShown: Int = 0
+    var academyLessonRewards: Int = 0
+    var radarBlipsCount: Int = 0
+    var shipPreviewHull: String = ""
+    var shipPreviewRotationDeg: Float = 45f
+
     // Section 16: Audio, Music & Sound Mixing (751-800)
     var musicVolumePct: Float = 75f
     var sfxVolumePct: Float = 85f
@@ -2422,7 +2536,9 @@ data class HudSnapshot(
     // Section 15 HUD Snapshot Fields — Graphics, Visual Effects & Engine (grouped)
     val graphicsHud: GraphicsHudSnapshot = GraphicsHudSnapshot(),
     // Section 16 HUD Snapshot Fields — Audio, Music & Sound Mixing (grouped)
-    val audioHud: AudioHudSnapshot = AudioHudSnapshot()
+    val audioHud: AudioHudSnapshot = AudioHudSnapshot(),
+    // Section 17 HUD Snapshot Fields — UI, Gameplay Flow & Controls (grouped)
+    val uiHud: UiHudSnapshot = UiHudSnapshot()
 )
 /** Section 12 HUD group: station docking, megastructures & living-station state. */
 data class StationHudSnapshot(
@@ -4685,4 +4801,407 @@ data class AudioHudSnapshot(
     val engineVoice: String? = null,
     val hullCreaksEnabled: Boolean = true,
     val proximityAlert: Boolean = false
+)
+
+// =============================================================================
+// Section 17: UI, Gameplay Flow & Controls (801-850)
+// =============================================================================
+
+/** (#801) A star plotted on the interactive 3D galaxy map. */
+class GalaxyMapStar(
+    val summarySeed: Long,
+    val index: Int,
+    val nameAr: String,
+    val nameEn: String,
+    val pos: Vec3d,
+    val starKind: StarKind,
+    val dangerLevel: Int,
+    val economyId: String,
+    val securityLevel: Int,
+    val factionId: String,
+    val explored: Boolean,
+    var screenX: Float = 0f,
+    var screenY: Float = 0f,
+    var depthScale: Float = 1f
+)
+
+/** (#802) Smart map filters. */
+class GalaxyMapFilterState(
+    var starKindFilter: String = "ALL",
+    var economyFilter: String = "ALL",
+    var securityFilter: String = "ALL",
+    var factionFilter: String = "ALL",
+    var unexploredOnly: Boolean = false,
+    var searchQuery: String = "",
+    var sortMode: String = "DISTANCE",
+    var routeHighlight: Boolean = true
+) {
+    fun matches(star: GalaxyMapStar): Boolean {
+        if (unexploredOnly && star.explored) return false
+        if (starKindFilter != "ALL" && star.starKind.name != starKindFilter) return false
+        if (economyFilter != "ALL" && star.economyId != economyFilter) return false
+        if (securityFilter != "ALL") {
+            val bucket = when {
+                star.securityLevel >= 7 -> "HIGH"
+                star.securityLevel >= 4 -> "MEDIUM"
+                else -> "LOW"
+            }
+            if (bucket != securityFilter) return false
+        }
+        if (factionFilter != "ALL" && star.factionId != factionFilter) return false
+        if (searchQuery.isNotBlank()) {
+            val q = searchQuery.trim().lowercase()
+            if (!star.nameEn.lowercase().contains(q) && !star.nameAr.contains(searchQuery.trim())) return false
+        }
+        return true
+    }
+}
+
+/** (#801, #830) 3D galaxy-map camera with touch rotation and pinch zoom. */
+class GalaxyMapCameraState(
+    var yawRad: Float = 0.35f,
+    var pitchRad: Float = 0.55f,
+    var zoom: Float = 1f,
+    var targetSeed: Long = -1L,
+    var selectedSeed: Long = -1L,
+    var lastDragDx: Float = 0f,
+    var lastDragDy: Float = 0f,
+    var autoRotate: Boolean = true
+) {
+    fun rotate(dx: Float, dy: Float) {
+        yawRad += dx * 0.006f
+        pitchRad = (pitchRad - dy * 0.005f).coerceIn(0.08f, 1.45f)
+        lastDragDx = dx
+        lastDragDy = dy
+    }
+
+    fun zoomBy(factor: Float) {
+        zoom = (zoom * factor).coerceIn(0.45f, 6f)
+    }
+}
+
+/** (#803, #822, #847) A computed multi-hop jump route. */
+class JumpRoute(
+    val hops: MutableList<Long> = mutableListOf(),
+    var totalLy: Float = 0f,
+    var fuelNeededPct: Float = 0f,
+    var lastFuelStarSeed: Long = -1L,
+    var lastFuelStarName: String = "",
+    var computedVia: String = "dijkstra"
+) {
+    val hopCount: Int get() = (hops.size - 1).coerceAtLeast(0)
+}
+
+/** (#847) A glowing blue line of systems the pilot has already visited. */
+class HistoricTrailPoint(
+    val seed: Long,
+    val nameAr: String,
+    val nameEn: String,
+    val pos: Vec3d,
+    val dayVisited: Int
+)
+
+/** (#806, #810, #834) Input device and control-scheme configuration. */
+enum class ControlScheme(val nameAr: String, val nameEn: String) {
+    DUAL_STICKS("عصوان افتراضيان", "Dual Virtual Sticks"),
+    TILT_GRADED("إمالة متدرجة", "Graded Tilt"),
+    TOUCH_AIM("تصويب باللمس", "Direct Touch Aim"),
+    HYBRID("هجين", "Hybrid")
+}
+
+/** (#834) A savable control-profile preset. */
+class ControlProfile(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var scheme: ControlScheme,
+    var sensitivityPct: Float = 55f,
+    var deadzonePct: Float = 8f,
+    var invertY: Boolean = false,
+    var pitchCurvePct: Float = 50f,
+    var yawCurvePct: Float = 50f,
+    var rollCurvePct: Float = 50f,
+    var hudScalePct: Float = 100f,
+    var hudOpacityPct: Float = 88f,
+    var thumbsBothSides: Boolean = false,
+    var gyroAssistPct: Float = 0f
+)
+
+/** (#807) A repositionable HUD element in the layout editor. */
+class HudElementLayout(
+    val id: String,
+    val labelAr: String,
+    val labelEn: String,
+    var xPct: Float,
+    var yPct: Float,
+    var scalePct: Float = 100f,
+    var opacityPct: Float = 90f,
+    var visible: Boolean = true,
+    var locked: Boolean = false
+)
+
+/** (#806) Gamepad binding table entry. */
+class GamepadBinding(
+    val button: String,
+    var action: String,
+    var actionAr: String,
+    var actionEn: String
+)
+
+/** (#818) Colour-blind accessibility palette. */
+enum class ColorblindMode(val nameAr: String, val nameEn: String) {
+    OFF("معطّل", "Off"),
+    PROTANOPIA("عمى الأحمر", "Protanopia"),
+    DEUTERANOPIA("عمى الأخضر", "Deuteranopia"),
+    TRITANOPIA("عمى الأزرق", "Tritanopia"),
+    HIGH_CONTRAST("تباين عالٍ", "High Contrast")
+}
+
+/** (#819) Text scale preset for phones, tablets and foldables. */
+enum class TextScalePreset(val nameAr: String, val nameEn: String, val scale: Float, val lineSpacingMult: Float) {
+    COMPACT("مضغوط", "Compact", 0.88f, 1.05f),
+    NORMAL("عادي", "Normal", 1.0f, 1.15f),
+    LARGE("كبير", "Large", 1.18f, 1.28f),
+    XL("كبير جداً (لوحي)", "Extra Large (Tablet)", 1.34f, 1.42f)
+}
+
+/** (#811) A diegetic MFD panel rendered inside the cockpit rather than a dialog. */
+class DiegeticMfdPanel(
+    val id: String,
+    val titleAr: String,
+    val titleEn: String,
+    var open: Boolean = false,
+    var page: Int = 0,
+    var anchorXpct: Float = 0.55f,
+    var anchorYpct: Float = 0.35f,
+    var widthPct: Float = 0.34f,
+    var heightPct: Float = 0.28f,
+    var brightnessPct: Float = 88f,
+    var scanlinePct: Float = 18f
+)
+
+/** (#835) Per-weapon heat tracking. */
+class WeaponHeatChannel(
+    val weaponId: String,
+    val nameAr: String,
+    val nameEn: String,
+    var heatPct: Float = 0f,
+    var overheatLatched: Boolean = false,
+    var shotsFired: Int = 0
+) {
+    val dangerState: String get() = when {
+        heatPct >= 95f -> "CRITICAL"
+        heatPct >= 75f -> "HOT"
+        heatPct >= 45f -> "WARM"
+        else -> "COOL"
+    }
+}
+
+/** (#824) Non-intrusive toast message with severity and lifetime. */
+class ToastMessage(
+    val id: Long,
+    val textAr: String,
+    val textEn: String,
+    val severity: String,
+    var ageSec: Float = 0f,
+    val ttlSec: Float = 4.2f,
+    val icon: String = "•"
+) {
+    val alive: Boolean get() = ageSec < ttlSec
+    val alpha: Float get() = (1f - ageSec / ttlSec).coerceIn(0f, 1f)
+}
+
+/** (#817) One step in the interactive flight academy. */
+class AcademyStep(
+    val index: Int,
+    val titleAr: String,
+    val titleEn: String,
+    val promptAr: String,
+    val promptEn: String,
+    val requiredAction: String,
+    var completed: Boolean = false,
+    var attempts: Int = 0
+)
+
+/** (#821) Comprehensive pilot career statistics. */
+class PilotCareerStats(
+    var topSpeedMs: Double = 0.0,
+    var longestTripLy: Double = 0.0,
+    var netWorthCredits: Int = 0,
+    var shipsDestroyed: Int = 0,
+    var hoursFlown: Float = 0f,
+    var jumpsMade: Int = 0,
+    var asteroidsMined: Int = 0,
+    var creditsEarned: Int = 0,
+    var creditsSpent: Int = 0,
+    var deaths: Int = 0,
+    var distanceLy: Double = 0.0,
+    var missionsCompleted: Int = 0
+) {
+    fun rankTitle(): String = when {
+        hoursFlown > 60f -> "LEGEND"
+        hoursFlown > 25f -> "VETERAN"
+        hoursFlown > 8f -> "SEASONED"
+        hoursFlown > 1f -> "ROOKIE"
+        else -> "CADET"
+    }
+}
+
+/** (#837) Ammunition / consumable icon state for the HUD. */
+class ConsumableSlot(
+    val id: String,
+    val labelAr: String,
+    val labelEn: String,
+    val icon: String,
+    var count: Int,
+    val maxCount: Int,
+    val warnPct: Float = 0.35f
+) {
+    val criticalPct: Float get() = (count.toFloat() / maxCount.coerceAtLeast(1) * 100f).coerceIn(0f, 100f)
+    val warning: Boolean get() = criticalPct <= warnPct * 100f
+    val empty: Boolean get() = count <= 0
+}
+
+/** (#839) Cargo-bay fill alert threshold. */
+class CargoFillAlert(
+    var thresholdPct: Float = 90f,
+    var lastWarned: Boolean = false,
+    var warningsIssued: Int = 0
+)
+
+/** (#829) Direct-select power distribution. */
+enum class PowerPreset(val nameAr: String, val nameEn: String) {
+    SYS("أنظمة", "SYS"),
+    ENG("محركات", "ENG"),
+    WEP("أسلحة", "WEP"),
+    BALANCED("متوازن", "BALANCED")
+}
+
+/** (#831) Camera behaviour presets including missile-cam. */
+enum class CameraRigMode(val nameAr: String, val nameEn: String) {
+    COCKPIT("قمرة", "Cockpit"),
+    ORBIT("مداري", "Orbit"),
+    MISSILE_CAM("كاميرا الصاروخ", "Missile Cam"),
+    CINEMATIC("سينمائي", "Cinematic"),
+    CHASE("ملاحقة", "Chase")
+}
+
+/** (#812) Off-screen arrow pointing at an important target. */
+class OffScreenArrow(
+    val id: String,
+    val label: String,
+    val angleRad: Float,
+    val isHostile: Boolean,
+    val distanceLabel: String
+)
+
+/** (#805, #825, #827, #844) Holographic target readout for the locked ship. */
+class TargetHologramState(
+    var targetId: String? = null,
+    var targetName: String = "",
+    var hullPct: Float = 0f,
+    var shieldPct: Float = 0f,
+    var rotationRad: Float = 0f,
+    var disabledSystems: Int = 0,
+    var inLaserRange: Boolean = false,
+    var inMissileRange: Boolean = false,
+    var distanceMeters: Double = 0.0,
+    var damageNumbersVisible: Boolean = true,
+    var lastDamageShown: Int = 0
+)
+
+/** (#823, #841) Clean-HUD and destructive-action safety state. */
+class HudSafetyState(
+    var cleanHudActive: Boolean = false,
+    var cleanHudAutoHideSec: Float = 0f,
+    var selfDestructArmed: Boolean = false,
+    var selfDestructHoldPct: Float = 0f,
+    var resetRequiresConfirm: Boolean = true,
+    var lastDestructiveActionDay: Int = 0
+)
+
+/** (#842) Loading-screen tip with a rotating 3D model slot. */
+class LoadingScreenTip(
+    val titleAr: String,
+    val titleEn: String,
+    val bodyAr: String,
+    val bodyEn: String,
+    val scienceFact: Boolean = false,
+    val modelIndex: Int = 0
+)
+
+/** (#826, #845, #849) System-map and world-label descriptors. */
+class SystemMapBody(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val isPlanet: Boolean,
+    val orbitRadiusPct: Float,
+    val iconKind: String,
+    val stationTypeIcon: String = "",
+    val wreckIcon: String = "",
+    val hasRareCrystals: Boolean = false
+)
+
+/** (#840) Market profit preview. */
+class MarketProfitPreview(
+    val goodId: String,
+    val buyPrice: Int,
+    val regionalAverage: Int,
+    val sellHere: Int,
+    val profitPerUnit: Int,
+    val bestSellSystemAr: String,
+    val bestSellSystemEn: String
+)
+
+/** (#848) Nearest-service quick queries. */
+class NearestServiceResult(
+    val kind: String,
+    val nameAr: String,
+    val nameEn: String,
+    val distanceLy: Float,
+    val stationIndex: Int,
+    val systemSeed: Long
+)
+
+/** Section 17 HUD group: map, radar, MFD, controls and accessibility telemetry. */
+data class UiHudSnapshot(
+    val controlScheme: ControlScheme = ControlScheme.DUAL_STICKS,
+    val controlProfileName: String? = null,
+    val throttlePct: Float = 25f,
+    val timeWarpFactor: Int = 1,
+    val timeWarpAllowed: Boolean = true,
+    val fovDegrees: Float = 62f,
+    val cameraRig: CameraRigMode = CameraRigMode.CHASE,
+    val orbitCameraActive: Boolean = false,
+    val missileCamActive: Boolean = false,
+    val etaSeconds: Int = -1,
+    val etaLabel: String? = null,
+    val cleanHudActive: Boolean = false,
+    val colorblindMode: ColorblindMode = ColorblindMode.OFF,
+    val textScale: TextScalePreset = TextScalePreset.NORMAL,
+    val reduceFlicker: Boolean = false,
+    val hudOpacityPct: Float = 88f,
+    val nearestHostileName: String? = null,
+    val targetingMode: String = "NONE",
+    val targetInLaserRange: Boolean = false,
+    val targetInMissileRange: Boolean = false,
+    val cargoFillPct: Float = 0f,
+    val cargoWarning: Boolean = false,
+    val missilesLeft: Int = 0,
+    val missilesLow: Boolean = false,
+    val weaponHeatCritical: Boolean = false,
+    val hottestWeapon: String? = null,
+    val toasts: List<String> = emptyList(),
+    val offScreenArrows: Int = 0,
+    val mapFilterLabel: String? = null,
+    val routeHops: Int = 0,
+    val routeFuelPct: Float = 0f,
+    val academyStepLabel: String? = null,
+    val academyProgressPct: Float = 0f,
+    val gamepadConnected: Boolean = false,
+    val foldableLayout: Boolean = false,
+    val powerPreset: PowerPreset = PowerPreset.BALANCED,
+    val lootTimersVisible: Boolean = true,
+    val helpVisible: Boolean = false
 )

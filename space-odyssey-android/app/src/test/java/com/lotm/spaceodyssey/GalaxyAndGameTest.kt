@@ -6,6 +6,11 @@ import com.lotm.spaceodyssey.audio.AudioOutputMode
 import com.lotm.spaceodyssey.audio.AudioSynth
 import com.lotm.spaceodyssey.audio.MusicMood
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
+import com.lotm.spaceodyssey.game.CameraRigMode
+import com.lotm.spaceodyssey.game.ColorblindMode
+import com.lotm.spaceodyssey.game.ControlScheme
+import com.lotm.spaceodyssey.game.PowerPreset
+import com.lotm.spaceodyssey.game.TextScalePreset
 import com.lotm.spaceodyssey.engine.Quat
 import com.lotm.spaceodyssey.engine.Vec3d
 import com.lotm.spaceodyssey.game.VisualEffectKind
@@ -2688,6 +2693,185 @@ class GalaxyAndGameTest {
         assertEquals(engine.player.signalsDecoded, restored.player.signalsDecoded)
         assertTrue(restored.player.signalIntercepts.isNotEmpty())
         assertEquals(engine.player.vacuumMuffledActive, restored.player.vacuumMuffledActive)
+    }
+
+    @Test
+    fun testSection17UiControlsAndGameplayFlow() {
+        val engine = GameEngine(soundEngine = null)
+        engine.player.pos = Vec3d(0.0, 0.0, 0.0)
+        engine.update(0.05f)
+
+        // 1. Interactive 3D galaxy map with search and filters (#801, #802)
+        engine.ensureGalaxyMapData()
+        assertTrue(engine.player.mapStars.isNotEmpty())
+        assertTrue(engine.rotateGalaxyMap(40f, -10f, 1.3f).isNotEmpty())
+        assertTrue(engine.player.mapCamera.zoom >= 1.3f)
+        assertTrue(engine.searchGalaxyMap(engine.player.mapStars.first().nameEn.substring(0, 3)).isNotEmpty())
+        assertTrue(engine.player.mapSearches >= 1)
+        assertTrue(engine.setGalaxyMapFilter("star", "NORMAL").isNotEmpty())
+        assertTrue(engine.setGalaxyMapFilter("unexplored", "ON").isNotEmpty())
+        assertTrue(engine.setGalaxyMapFilter("unexplored", "OFF").isNotEmpty())
+        val filtered = engine.player.mapStars.count { engine.player.mapFilter.matches(it) }
+        assertTrue(filtered >= 0)
+
+        // 2. Multi-hop route planner with fuel-star marker (#803, #822)
+        val dest = engine.player.mapStars.lastOrNull()?.summarySeed ?: -1L
+        val route = engine.planJumpRoute(dest)
+        assertTrue(route.isNotEmpty())
+        assertTrue(engine.player.jumpRoute.hops.size >= 2)
+        assertTrue(engine.player.jumpRoute.hopCount >= 1)
+        assertTrue(engine.player.jumpRoute.fuelNeededPct > 0f)
+        assertTrue(engine.player.routePlansComputed >= 1)
+
+        // 3. Spherical radar + crystal contrast + historic trail (#804, #844, #847)
+        assertTrue(engine.sphericalRadarReport().isNotEmpty())
+        assertTrue(engine.asteroidCrystalRadar().isNotEmpty())
+        assertTrue(engine.recordHistoricTrail().isNotEmpty())
+        assertTrue(engine.player.historicTrail.isNotEmpty())
+
+        // 4. Target hologram, off-screen arrows, damage numbers, range colour (#805, #812, #825, #827)
+        assertTrue(engine.targetHologramReport().isNotEmpty())
+        assertTrue(engine.offScreenArrowsReport().isNotEmpty())
+        assertTrue(engine.player.offScreenArrows.isNotEmpty())
+        assertTrue(engine.toggleDamageNumbers().isNotEmpty())
+        assertTrue(engine.rangeCrosshairState().isNotEmpty())
+        assertTrue(engine.targetHighestThreat().isNotEmpty())
+        assertTrue(engine.tapToLock(500f, 500f).isNotEmpty())
+        assertTrue(engine.player.tapLocks >= 1)
+
+        // 5. Gamepad support and rebinding (#806)
+        assertTrue(engine.connectGamepad(true).isNotEmpty())
+        assertTrue(engine.player.gamepadConnected)
+        assertTrue(engine.rebindGamepadButton("A", "MISSILE", "صاروخ", "Missile").isNotEmpty())
+        assertEquals("MISSILE", engine.player.gamepadBindings.first { it.button == "A" }.action)
+
+        // 6. HUD layout editor (#807)
+        assertTrue(engine.editHudElement("radar", 0.4f, 0.1f, 120f, 70f, true).isNotEmpty())
+        val radarEl = engine.player.hudElements.first { it.id == "radar" }
+        assertEquals(0.4f, radarEl.xPct, 0.001f)
+        assertEquals(120f, radarEl.scalePct, 0.01f)
+
+        // 7. Control schemes, calibration, throttle & profiles (#808-#810, #834, #846)
+        for (scheme in ControlScheme.entries) {
+            assertTrue(engine.setControlScheme(scheme).isNotEmpty())
+        }
+        assertTrue(engine.calibrateControls(66f, 10f, true, 55f, 60f, 45f).isNotEmpty())
+        assertTrue(engine.player.invertYAxis)
+        assertTrue(engine.setThrottlePercent(-30f).isNotEmpty())
+        assertEquals(-0.3f, engine.throttle, 0.01f)
+        val profilesBefore = engine.player.controlProfiles.size
+        assertTrue(engine.saveControlProfile("اختبار", "Test").isNotEmpty())
+        assertEquals(profilesBefore + 1, engine.player.controlProfiles.size)
+        assertTrue(engine.loadControlProfile(engine.player.controlProfiles.last().id).isNotEmpty())
+        assertTrue(engine.setThumbLayout(true).isNotEmpty())
+
+        // 8. Diegetic MFD panels (#811)
+        assertTrue(engine.toggleMfdPanel("mfd_market").isNotEmpty())
+        assertTrue(engine.player.mfdPanels.first { it.id == "mfd_market" }.open)
+        assertTrue(engine.cycleMfdPage("mfd_map").isNotEmpty())
+        assertEquals(1, engine.player.mfdPanels.first { it.id == "mfd_map" }.page)
+
+        // 9. Flight vectors, ship comparison & 3D preview (#813-#815)
+        assertTrue(engine.flightVectorMarkers().isNotEmpty())
+        assertTrue(engine.compareShips(ShipHullType.VANGUARD, ShipHullType.TITAN).isNotEmpty())
+        assertTrue(engine.previewShip3D(ShipHullType.VALKYRIE, 120f).isNotEmpty())
+        assertEquals("VALKYRIE", engine.player.shipPreviewHull)
+
+        // 10. Academy, accessibility and text scaling (#817-#819)
+        assertTrue(engine.startFlightAcademy().isNotEmpty())
+        assertTrue(engine.player.academyActive)
+        repeat(6) { engine.completeAcademyStep() }
+        assertTrue(engine.player.academyCompleted)
+        assertTrue(engine.setAccessibility(ColorblindMode.DEUTERANOPIA, TextScalePreset.LARGE, true, true).isNotEmpty())
+        assertEquals(ColorblindMode.DEUTERANOPIA, engine.player.colorblindMode)
+        assertEquals(TextScalePreset.LARGE, engine.player.textScalePreset)
+        assertTrue(engine.adjustTextScale(1).isNotEmpty())
+
+        // 11. Mission filtering, career stats, loadout icons (#820, #821, #837, #843)
+        assertTrue(engine.filterMissions("", "PROFIT").isNotEmpty())
+        assertTrue(engine.filterMissions("", "DISTANCE").isNotEmpty())
+        assertTrue(engine.careerStatsReport().isNotEmpty())
+        assertTrue(engine.consumableIconReport().isNotEmpty())
+        assertTrue(engine.powerDrainReport().isNotEmpty())
+
+        // 12. Clean HUD, toasts, comms history, help, loading tips (#823, #824, #836, #842)
+        assertTrue(engine.toggleCleanHud().isNotEmpty())
+        assertTrue(engine.player.cleanHudActive)
+        assertTrue(engine.toggleCleanHud().isNotEmpty())
+        assertTrue(engine.pushToast("اختبار", "Test", "INFO", "•").isNotEmpty())
+        assertTrue(engine.player.toasts.isNotEmpty())
+        assertTrue(engine.player.commsHistory.isNotEmpty())
+        assertTrue(engine.commsHistoryReport(3).isNotEmpty())
+        assertTrue(engine.toggleHelpOverlay().isNotEmpty())
+        assertTrue(engine.nextHelpTopic().isNotEmpty())
+        assertTrue(engine.nextLoadingTip().isNotEmpty())
+        assertTrue(engine.player.loadingTipCount >= 1)
+
+        // 13. System map diagram, range states, time warp (#826, #827, #828)
+        assertTrue(engine.systemMapDiagram().isNotEmpty())
+        assertTrue(engine.player.systemMapBodies.isNotEmpty())
+        assertTrue(engine.setTimeWarp(2).isNotEmpty())
+        assertTrue(engine.setTimeWarp(1).isNotEmpty())
+        assertEquals(1, engine.player.timeWarpFactor)
+
+        // 14. Direct power presets, orbit camera, FOV, missile cam, ETA (#829-#833)
+        assertTrue(engine.setPowerPreset(PowerPreset.WEP).isNotEmpty())
+        assertEquals(PowerPreset.WEP, engine.player.powerPreset)
+        assertTrue(engine.orbitCamera(80f, 20f, 15f).isNotEmpty())
+        assertEquals(CameraRigMode.ORBIT, engine.player.cameraRigMode)
+        assertTrue(engine.setFov(74f).isNotEmpty())
+        assertEquals(74f, engine.player.fovDegrees, 0.01f)
+        assertTrue(engine.launchMissileCam().isNotEmpty() || engine.player.missiles == 0)
+        assertTrue(engine.etaReport().isNotEmpty())
+
+        // 15. Per-weapon heat, cargo alert, market preview, safety, services (#835, #839-#841, #848, #849)
+        val heatLine = engine.fireWeaponWithHeat("wpn_laser")
+        assertTrue(heatLine.isNotEmpty())
+        assertTrue(engine.player.weaponHeats.first { it.weaponId == "wpn_laser" }.heatPct > 0f)
+        assertTrue(engine.checkCargoFillAlert().isNotEmpty())
+        assertTrue(engine.marketProfitPreview("GOLD").isNotEmpty())
+        assertNotNull(engine.player.marketPreview)
+        assertTrue(engine.holdSelfDestruct(50f).isNotEmpty())
+        assertEquals(50f, engine.player.selfDestructHoldPct, 0.01f)
+        assertTrue(engine.cancelDestructiveAction().isNotEmpty())
+        assertFalse(engine.player.selfDestructArmed)
+        assertTrue(engine.findNearestService("station").isNotEmpty())
+        assertTrue(engine.findNearestService("vendor").isNotEmpty())
+        assertTrue(engine.lootTimerReport().isNotEmpty())
+
+        // 16. Foldable layout + keyboard shortcuts (#838, #850)
+        assertTrue(engine.toggleFoldableLayout(true).isNotEmpty())
+        assertTrue(engine.keyboardShortcutReport().isNotEmpty())
+
+        // 17. Per-frame UI director keeps timers, heat and trails fresh
+        repeat(6) { engine.update(0.05f) }
+        val snap = engine.createHudSnapshot()
+        assertTrue(snap.uiHud.throttlePct != 0f)
+        assertTrue(snap.uiHud.cargoFillPct >= 0f)
+        assertTrue(snap.uiHud.etaLabel != null)
+        assertEquals(engine.player.controlScheme, snap.uiHud.controlScheme)
+        assertTrue(snap.uiHud.gamepadConnected)
+
+        // 18. Save/load round-trip keeps the whole UI configuration
+        val json = SaveManager.serializeState(
+            engine.player,
+            engine.missions,
+            engine.storySystems,
+            engine.currentSystem(),
+            engine.wingman,
+            LoadedSettings(Language.EN, gyroEnabled = false, flightAssist = true, muted = true)
+        )
+        val restored = GameEngine(soundEngine = null)
+        SaveManager.deserializeState(json, restored)
+        assertEquals(engine.player.controlScheme, restored.player.controlScheme)
+        assertEquals(engine.player.colorblindMode, restored.player.colorblindMode)
+        assertEquals(engine.player.textScalePreset, restored.player.textScalePreset)
+        assertEquals(engine.player.controlProfiles.size, restored.player.controlProfiles.size)
+        assertEquals(engine.player.timeWarpFactor, restored.player.timeWarpFactor)
+        assertEquals(engine.player.powerPreset, restored.player.powerPreset)
+        assertEquals(engine.player.cameraRigMode, restored.player.cameraRigMode)
+        assertTrue(restored.player.historicTrail.isNotEmpty())
+        assertEquals(engine.player.mapFilter.starKindFilter, restored.player.mapFilter.starKindFilter)
     }
 
 }
