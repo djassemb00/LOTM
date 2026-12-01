@@ -42,9 +42,14 @@ class RenderTest {
     fun smoothedCountersFollowTheRealOnes() {
         RenderStats.reset()
         RenderStats.beginFrame()
+        RenderStats.recordDraw(300) // one draw call, 300 triangles
+        RenderStats.endFrame()
+        assertEquals("one submission", 1f, RenderStats.drawCallsSmoothed, 0.01f)
+        assertEquals("300 triangles", 300f, RenderStats.trianglesSmoothed, 0.01f)
+        RenderStats.beginFrame()
         RenderStats.recordDraw(300)
         RenderStats.endFrame()
-        assertEquals(300f, RenderStats.drawCallsSmoothed, 0.01f)
+        assertEquals(1f, RenderStats.drawCallsSmoothed, 0.01f)
     }
 
     @Test
