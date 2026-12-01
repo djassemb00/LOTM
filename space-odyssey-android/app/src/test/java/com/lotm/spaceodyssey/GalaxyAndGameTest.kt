@@ -3664,7 +3664,9 @@ class GalaxyAndGameTest {
         assertEquals(3, lod.tierFor(90_000f))
         assertTrue(engine.updateLodSelection().isNotEmpty())
         assertTrue(lod.triangleSavingPct >= 0f)
-        assertTrue(engine.player.perfTelemetry.triangles > 0)
+        // (#217) `triangles` is now written only by the renderer's real submission
+        // counters, which do not run under a JVM test. The LOD model has its own field.
+        assertTrue(engine.player.lodEstimatedTriangles > 0)
 
         // 3. Frustum / occlusion culling (#953)
         assertTrue(engine.runCullingPass().isNotEmpty())
