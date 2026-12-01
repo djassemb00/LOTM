@@ -23,6 +23,7 @@ import com.lotm.spaceodyssey.game.PlanetSurfaceState
 import com.lotm.spaceodyssey.game.PlanetType
 import com.lotm.spaceodyssey.game.PlanetaryTerrain
 import com.lotm.spaceodyssey.game.PlayerState
+import com.lotm.spaceodyssey.game.VisualEffectKind
 import com.lotm.spaceodyssey.game.ResourceType
 import com.lotm.spaceodyssey.game.ShipHullType
 import com.lotm.spaceodyssey.game.SpaceEntityKind
