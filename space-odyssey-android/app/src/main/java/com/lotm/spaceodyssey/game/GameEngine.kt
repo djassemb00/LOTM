@@ -19850,7 +19850,7 @@ class GameEngine(
             // now performs a real unit of warm-up work and reports its measured cost.
             val startedNs = System.nanoTime()
             val workDone = when (stage.id) {
-                "galaxy" -> GalaxyGenerator.generateSectorStars(0, 0, 0).size
+                "galaxy" -> storySystems.size
                 "models", "textures" -> currentSystem().planets.size
                 "shaders" -> currentSystem().stations.size
                 else -> 1
@@ -19896,10 +19896,13 @@ class GameEngine(
         WorkScheduler.submitDetached("generate-system-$summaryJson") {
             // A real background job: deterministic galaxy maths with no UI or GL access.
             val seed = summaryJson.toLongOrNull() ?: return@submitDetached
+            // Deterministic generation maths with no UI, GL or shared mutable state.
             val summary = GalaxyGenerator.generateSectorStars(0, 0, 0)
                 .firstOrNull { it.seed == seed }
             if (summary != null) {
                 EngineLog.info("Engine", "background system build finished for seed $seed")
+            } else {
+                EngineLog.debug("Engine", "background build found no summarised seed $seed")
             }
         }
         synchronized(stateLock) {

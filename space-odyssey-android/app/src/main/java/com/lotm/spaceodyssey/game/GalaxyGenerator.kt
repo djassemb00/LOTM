@@ -766,7 +766,7 @@ object ProceduralGalaxy {
                     id = "gbeacon_${summary.seed}",
                     nameAr = "منارة إرشاد مجرية #229",
                     nameEn = "Galactic Navigation Beacon",
-                    pos = anchorPlanet.pos + Vec3d(-35_000.0, 4_500.0, 28_000.0),
+                    pos = (anchorPlanet?.pos ?: Vec3d.ZERO) + Vec3d(-35_000.0, 4_500.0, 28_000.0),
                     rewardCredits = 550,
                     rewardResource = ResourceType.QUANTUM_CHIPS,
                     rewardAmount = 2
@@ -787,15 +787,18 @@ object ProceduralGalaxy {
             )
         }
 
-        val lagranges = OrbitalMechanics.computeLagrangePoints(Vec3d.ZERO, anchorPlanet.pos, anchorPlanet.radiusMeters)
-            .map { (lbl, lPos) ->
-                LagrangePoint(
-                    id = "lag_${summary.seed}_$lbl",
-                    label = "${anchorPlanet.nameEn} $lbl",
-                    planetId = anchorPlanet.id,
-                    pos = lPos
-                )
-            }.toMutableList()
+        // (#79) A planetless seed yields no Lagrange points rather than a null dereference.
+        val lagranges = anchorPlanet?.let { anchor ->
+            OrbitalMechanics.computeLagrangePoints(Vec3d.ZERO, anchor.pos, anchor.radiusMeters)
+                .map { (lbl, lPos) ->
+                    LagrangePoint(
+                        id = "lag_${summary.seed}_$lbl",
+                        label = "${anchor.nameEn} $lbl",
+                        planetId = anchor.id,
+                        pos = lPos
+                    )
+                }.toMutableList()
+        } ?: mutableListOf()
 
         val radioFreq = when (summary.starKind) {
             StarKind.PULSAR -> 520f + rng.nextFloat() * 180f
