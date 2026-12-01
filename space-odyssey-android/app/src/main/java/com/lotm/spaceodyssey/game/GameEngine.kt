@@ -5197,7 +5197,7 @@ class GameEngine(
             return Localization.text(language, "رصيدك غير كافٍ لهذا الخيار!", "Insufficient credits for this dialog option!")
         }
         player.credits = (player.credits + choice.creditDelta).coerceAtLeast(0)
-        choice.repFaction?.let { adjustFactionRep(it, choice.repDelta, choice.nameAr, choice.nameEn) }
+        choice.repFaction?.let { adjustFactionRep(it, choice.repDelta, choice.labelAr, choice.labelEn) }
         if (choice.lexiconGain > 0) player.alienLexiconWords += choice.lexiconGain
         if (choice.grantMedicalPermit) player.medicalPermit = true
         if (choice.clearBounties) {
@@ -10157,8 +10157,8 @@ class GameEngine(
                         PlayerStationModule(
                             id = "module_${k.name}",
                             kind = k,
-                            nameAr = k.nameAr,
-                            nameEn = k.nameEn,
+                            nameAr = k.labelAr,
+                            nameEn = k.labelEn,
                             costCredits = when (k) {
                                 PlayerModuleKind.DOCKING_PAD -> 12_000
                                 PlayerModuleKind.REFINERY -> 18_000
