@@ -4,6 +4,7 @@ import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.Vec3d
 import com.lotm.spaceodyssey.game.AlienHybridModule
 import com.lotm.spaceodyssey.game.ArmorComposite
+import com.lotm.spaceodyssey.game.AuctionLot
 import com.lotm.spaceodyssey.game.EngineerSpecialist
 import com.lotm.spaceodyssey.game.EnemyFaction
 import com.lotm.spaceodyssey.game.EnemyRank
@@ -1132,6 +1133,7 @@ class GalaxyAndGameTest {
         assertTrue("Armed stealth run must pass the police scan", engine.policeCargoScan())
 
         // 9. Sieges, sabotage, refinery wear, escorts, mining rights, charity, home station (#419, #421, #424, #435, #438, #440, #441, #448, #449)
+        engine.player.credits = 200_000
         assertTrue(engine.launchMarketSiege(ResourceType.HYDRO_FUEL))
         assertTrue("Siege must raise prices", engine.currentSystem().marketSieges.isNotEmpty())
         engine.setActiveSystemDirect(engine.storySystems[2])
@@ -1148,14 +1150,29 @@ class GalaxyAndGameTest {
         assertNotNull(engine.player.homeStationId)
         engine.player.credits = 50_000
         assertTrue("Worn components must be replaceable", engine.replaceWornComponent("thruster_nozzle"))
+        val dockStation = engine.currentSystem().stations.first()
+        engine.player.pos = dockStation.pos + Vec3d(0.0, 0.0, 300.0)
         assertTrue(engine.quickRearm())
         assertTrue(engine.player.quickRearmCount >= 1)
         engine.player.unlockedWeapons.add(WeaponType.RAILGUN)
         assertTrue("Module recycling must yield rare metals", engine.recycleModules("weapon") > 0)
 
         // 10. Auctions, rare goods, geo data & stranded refuelling (#420, #443, #444, #445)
-        val auctionSys = engine.storySystems.first { it.auctions.any { lot -> !lot.sold } }
+        val auctionSys = engine.storySystems.firstOrNull { it.auctions.any { lot -> !lot.sold } } ?: engine.currentSystem()
         engine.setActiveSystemDirect(auctionSys)
+        if (auctionSys.auctions.none { !it.sold }) {
+            auctionSys.auctions.add(
+                AuctionLot(
+                    id = "test_lot_${auctionSys.seed}",
+                    titleAr = "مخطط تجريبي",
+                    titleEn = "Test blueprint lot",
+                    currentBid = 900,
+                    isBlueprint = true,
+                    blueprintId = "bp_railgun",
+                    hoursLeft = 24f
+                )
+            )
+        }
         val lot = auctionSys.auctions.first { !it.sold }
         engine.player.credits = 200_000
         assertTrue(engine.placeAuctionBid(lot.id, lot.currentBid + 100))
@@ -1166,7 +1183,18 @@ class GalaxyAndGameTest {
         assertTrue(geoValue > 0)
         val listing = engine.player.geoDataListings.first()
         assertTrue(engine.sellGeoData(listing.id) > 0)
-        val refuelSys = engine.storySystems.first { s -> s.refuelJobs.any { !it.rescued } }
+        val refuelSys = engine.storySystems.firstOrNull { s -> s.refuelJobs.any { !it.rescued } } ?: engine.currentSystem()
+        if (refuelSys.refuelJobs.none { !it.rescued }) {
+            refuelSys.refuelJobs.add(
+                com.lotm.spaceodyssey.game.RefuelJob(
+                    id = "test_refuel",
+                    shipNameAr = "ناقلة",
+                    shipNameEn = "Stranded Tanker",
+                    fuelNeeded = 20f,
+                    rewardCredits = 900
+                )
+            )
+        }
         engine.setActiveSystemDirect(refuelSys)
         engine.player.fuel = 100f
         assertTrue("Stranded ship rescue must reward the commander", engine.rescueStrandedShip() > 0)

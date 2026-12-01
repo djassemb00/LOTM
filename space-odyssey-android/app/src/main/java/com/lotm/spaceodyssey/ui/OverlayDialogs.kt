@@ -1989,7 +1989,7 @@ object OverlayDialogs {
         // 13. Smuggling & contraband handling (#414, #432, #416)
         // ----------------------------------------------------------------
         box.addView(sectionHeader(ctx, lang, "🕶 ${Localization.text(lang, "التهريب والتخفي", "Smuggling & Stealth")}", 0xFFEF4444.toInt()))
-        if (engine.player.contrabandAboardCheck()) {
+        if (engine.contrabandAboardCheck()) {
             box.addView(makeText(ctx, Localization.contrabandWarn(lang), 11f, 0xFFF87171.toInt(), true).apply { setPadding(0, 0, 0, 6) })
         }
         box.addView(

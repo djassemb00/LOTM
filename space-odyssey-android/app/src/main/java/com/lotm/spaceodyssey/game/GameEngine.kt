@@ -6112,7 +6112,7 @@ class GameEngine(
                 systemNameAr = sys.nameAr,
                 systemNameEn = sys.nameEn,
                 valueCredits = value,
-                rare = unscanned.specialClass != PlanetSpecialClass.NONE
+                rare = unscanned.specialClass != PlanetSpecialClass.STANDARD
             )
         )
         unscanned.scanned = true
