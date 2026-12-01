@@ -1,5 +1,6 @@
 package com.lotm.spaceodyssey.game
 
+import com.lotm.spaceodyssey.engine.Bottleneck
 import com.lotm.spaceodyssey.audio.AudioOutputMode
 import com.lotm.spaceodyssey.audio.MusicMood
 import com.lotm.spaceodyssey.audio.RadioSignalKind

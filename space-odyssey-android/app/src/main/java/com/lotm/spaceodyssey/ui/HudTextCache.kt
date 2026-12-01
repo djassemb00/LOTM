@@ -37,7 +37,7 @@ object HudTextCache {
         private set
 
     /** (#229) Returns a cached string for [key], computing it only on a miss. */
-    inline fun cached(key: String, language: Int, produce: () -> String): String {
+    fun cached(key: String, language: Int, produce: () -> String): String {
         val composite = key.hashCode().toLong() * 31L + language
         val existing = cache[composite]
         if (existing != null) {
