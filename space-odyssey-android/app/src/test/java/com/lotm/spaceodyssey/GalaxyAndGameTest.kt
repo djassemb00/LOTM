@@ -3,6 +3,7 @@ package com.lotm.spaceodyssey
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.Quat
 import com.lotm.spaceodyssey.engine.Vec3d
+import com.lotm.spaceodyssey.game.VisualEffectKind
 import com.lotm.spaceodyssey.game.AsteroidClass
 import com.lotm.spaceodyssey.game.RadioBand
 import com.lotm.spaceodyssey.game.MiningLaserType
