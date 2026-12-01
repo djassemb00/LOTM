@@ -2077,7 +2077,7 @@ object GalaxyGenerator {
 
     fun populateSection11Science(sys: StarSystem, rng: Random) {
         // (#515) Stellar metallicity — old halo systems are metal-poor.
-        sys.metallicity = (0.004 + rng.nextFloat() * 0.045).coerceIn(0.001f, 0.06f)
+        sys.metallicity = (0.004f + rng.nextFloat() * 0.045f).coerceIn(0.001f, 0.06f)
         if (sys.ageBillionYears > 8.0) sys.metallicity *= 0.55f
         if (sys.starKind == StarKind.BLACK_HOLE || sys.starKind == StarKind.PULSAR) sys.metallicity *= 1.35f
 

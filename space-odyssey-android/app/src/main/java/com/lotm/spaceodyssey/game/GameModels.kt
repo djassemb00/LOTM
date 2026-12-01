@@ -3025,8 +3025,8 @@ object AstroScience {
         (11_186.0 * Math.sqrt((gravityG * radiusEarths).toDouble())).toFloat()
 
     fun equatorialSpin(radiusEarths: Float, dayLengthHours: Float): Float {
-        val radius = radiusEarths * 6_371_000.0
-        val omega = 2.0 * Math.PI / (dayLengthHours.coerceAtLeast(0.5) * 3600.0)
+        val radius = radiusEarths.toDouble() * 6_371_000.0
+        val omega = 2.0 * Math.PI / (dayLengthHours.coerceAtLeast(0.5).toDouble() * 3600.0)
         return (radius * omega).toFloat()
     }
 

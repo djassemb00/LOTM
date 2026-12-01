@@ -7914,7 +7914,7 @@ class GameEngine(
                 StarKind.PULSAR, StarKind.MAGNETAR -> 62f
                 StarKind.NOVA_REMNANT, StarKind.QUASAR -> 48f
                 StarKind.BLACK_HOLE -> 26f
-                StarKind.WOLF_RAYET, StarKind.BLUE_SUPERGIANT -> 18f
+                StarKind.WOLF_RAYET -> 18f
                 else -> 6f
             }
             player.cosmicRadiationDose = (player.cosmicRadiationDose * 0.7f + dose * 0.3f)
@@ -8079,8 +8079,8 @@ class GameEngine(
             }
             val probe = SurveyProbe(
                 id = "mapprobe_${player.surveyProbes.size}_${Random.nextInt(9999)}",
-                targetId = target.first,
-                targetNameAr = target.second,
+                targetId = target.bodyId,
+                targetNameAr = target.displayName,
                 targetNameEn = target.thirdName,
                 progressPct = 0f,
                 life = 120f
@@ -8199,8 +8199,8 @@ class GameEngine(
                 dayCaptured = player.campaignDay,
                 systemNameAr = sys.nameAr,
                 systemNameEn = sys.nameEn,
-                bodyClassAr = body?.type?.let { Localization.text(Language.AR, it.nameAr, it.nameEn) } ?: "",
-                bodyClassEn = body?.type?.let { it.nameEn } ?: ""
+                bodyClassAr = body?.type?.let { Localization.text(Language.AR, planetTypeLabelAr(it), planetTypeLabelEn(it)) } ?: "",
+                bodyClassEn = body?.type?.let { planetTypeLabelEn(it) } ?: ""
             )
             player.photoArchive.add(photo)
             if (player.photoArchive.size > 60) player.photoArchive.removeAt(0)
@@ -8347,7 +8347,7 @@ class GameEngine(
                 StarKind.PULSAR, StarKind.MAGNETAR -> 9f
                 StarKind.NOVA_REMNANT, StarKind.QUASAR -> 7f
                 StarKind.BLACK_HOLE -> 5f
-                StarKind.WOLF_RAYET, StarKind.BLUE_SUPERGIANT -> 3.4f
+                StarKind.WOLF_RAYET -> 3.4f
                 else -> 1f
             }
             val dose = (2.5 * proximity * starFactor + 8.0).toFloat()

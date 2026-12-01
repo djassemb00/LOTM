@@ -426,5 +426,27 @@ object Localization {
     fun sciAnomalyWarn(lang: Language) = text(lang, "⚠ شذوذ زمكاني قريب", "⚠ Spacetime anomaly nearby")
     fun sciDiscoveriesLabel(lang: Language, n: Int) = text(lang, "اكتشافات مسجّلة: $n", "Discovery records: $n")
     fun sciDistanceLabel(lang: Language, ly: Float) = text(lang, "أبعد مسافة: ${String.format("%.1f", ly)} سنة ضوئية", "Furthest travelled: ${String.format("%.1f", ly)} ly")
+    fun planetTypeLabelAr(t: PlanetType): String = when (t) {
+        PlanetType.TERRAN -> "عالم صالح للسكن"
+        PlanetType.GAS_GIANT -> "عملاق غازي"
+        PlanetType.VOLCANIC -> "عالم بركاني"
+        PlanetType.ICE -> "عالم جليدي"
+        PlanetType.RUINS -> "عالم آثار"
+        PlanetType.MOON -> "قمر"
+        PlanetType.OCEAN -> "عالم محيطي"
+        PlanetType.DESERT -> "عالم صحراوي"
+        else -> "جرم فلكي"
+    }
+    fun planetTypeLabelEn(t: PlanetType): String = when (t) {
+        PlanetType.TERRAN -> "Terran World"
+        PlanetType.GAS_GIANT -> "Gas Giant"
+        PlanetType.VOLCANIC -> "Volcanic World"
+        PlanetType.ICE -> "Ice World"
+        PlanetType.RUINS -> "Ruins World"
+        PlanetType.MOON -> "Moon"
+        PlanetType.OCEAN -> "Ocean World"
+        PlanetType.DESERT -> "Desert World"
+        else -> "Astronomical Body"
+    }
     fun sciMetallicityLabel(lang: Language, v: Float) = text(lang, "معدنية النجم: ${String.format("%.3f", v)}", "Stellar metallicity: ${String.format("%.3f", v)}")
 }
