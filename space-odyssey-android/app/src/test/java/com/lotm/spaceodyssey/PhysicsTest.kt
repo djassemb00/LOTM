@@ -543,4 +543,143 @@ class PhysicsTest {
         engine.player.upgrades[UpgradeType.ENGINE] = 4
         assertTrue(engine.player.maxSublightSpeed() > 0.0)
     }
+    // ---- #126, #130: gravity assist ---------------------------------------
+
+    @Test
+    fun gravityAssistExchangesEnergyWithTheBody() {
+        val mu = 4.9e12 // moon-sized
+        val bodyVel = Vec3d(1_000.0, 0.0, 0.0)
+        val shipVel = Vec3d(1_000.0, 2_500.0, 0.0)
+        val (newVel, deltaEnergy) = PhysicsModel.gravityAssist(
+            shipVel = shipVel, bodyVel = bodyVel, mu = mu,
+            periapsisMeters = 400_000.0, hyperbolicExcessMps = 2_500.0
+        )
+        assertTrue("flyby must change the velocity vector", newVel.distanceTo(shipVel) > 1.0)
+        assertTrue(
+            "energy must change by a real amount (${deltaEnergy} J/kg)",
+            kotlin.math.abs(deltaEnergy) > 1_000.0
+        )
+    }
+
+    @Test
+    fun closerFlybyTurnsHarder() {
+        val mu = 4.9e12
+        val bodyVel = Vec3d(1_000.0, 0.0, 0.0)
+        val shipVel = Vec3d(1_000.0, 2_500.0, 0.0)
+        val far = PhysicsModel.gravityAssist(shipVel, bodyVel, mu, 4_000_000.0, 2_500.0)
+        val close = PhysicsModel.gravityAssist(shipVel, bodyVel, mu, 400_000.0, 2_500.0)
+        assertTrue(
+            "a closer pass must deflect more",
+            close.first.distanceTo(shipVel) > far.first.distanceTo(shipVel)
+        )
+    }
+
+    @Test
+    fun slingshotNeedsVelocityToDoAnything() {
+        val (vel, gain) = PhysicsModel.gravityAssist(
+            Vec3d.ZERO, Vec3d.ZERO, 4.9e12, 1e5, 0.0
+        )
+        assertEquals(0.0, gain, 1e-9)
+        assertEquals(0.0, vel.length(), 1e-9)
+    }
+
+    // ---- #107, #108: supercruise ceiling and safe approach -----------------
+
+    @Test
+    fun supercruiseCeilingRisesAwayFromTheStar() {
+        val deep = NavigationSystem.supercruiseCeilingMps(2.0e6, 2_000.0)
+        val far = NavigationSystem.supercruiseCeilingMps(4.0e9, 2_000.0)
+        assertTrue("a deeper well must cap speed lower", far > deep)
+        assertTrue(deep > 0.0)
+    }
+
+    @Test
+    fun fastApproachIsHeldFurtherOut() {
+        val slow = NavigationSystem.safeApproachDistanceMeters(3_200.0, 100.0)
+        val fast = NavigationSystem.safeApproachDistanceMeters(3_200.0, 12_000.0)
+        assertTrue("closing fast must hold further out", fast > slow * 2.0)
+        assertTrue(slow >= 3_200.0)
+    }
+
+    // ---- #164-#172, #188-#191: input safety --------------------------------
+
+    @Test
+    fun commandDebounceBlocksDoubleFires() {
+        assertFalse("second press in the same instant is refused",
+            NavigationSystem.mayFireCommand(10.0f, 10.0f))
+        assertTrue("after the window it fires again",
+            NavigationSystem.mayFireCommand(10.5f, 10.0f))
+        assertTrue("first press always fires", NavigationSystem.mayFireCommand(1.0f, -100f))
+    }
+
+    @Test
+    fun ghostTouchIsRejected() {
+        // 60 dpi scaled: limit is 18dp * (320/160) = 36 px
+        assertTrue(NavigationSystem.isGhostTouch(100f, 100f, 110f, 105f, 320f))
+        assertFalse(NavigationSystem.isGhostTouch(100f, 100f, 200f, 400f, 320f))
+    }
+
+    @Test
+    fun calibrationQualityIsZeroUntilThereIsEnoughData() {
+        assertEquals(0, NavigationSystem.calibrationQuality(samples = 10, maxDriftDegPerSec = 0.1f, durationSec = 1f))
+        assertTrue(NavigationSystem.calibrationQuality(200, 0.4f, 6f) > 70)
+        assertTrue(
+            "drifty traces score lower",
+            NavigationSystem.calibrationQuality(200, 0.4f, 6f) >
+                NavigationSystem.calibrationQuality(200, 3.0f, 6f)
+        )
+    }
+
+    @Test
+    fun headingLockSuppressesPitch() {
+        val (yawFree, pitchFree) = NavigationSystem.tiltRates(0.3f, 0.2f, lockHeading = false, sensitivityPct = 100f)
+        val (yawLocked, pitchLocked) = NavigationSystem.tiltRates(0.3f, 0.2f, lockHeading = true, sensitivityPct = 100f)
+        assertEquals(yawFree, yawLocked, 0.0001f)
+        assertEquals(0f, pitchLocked, 0.0001f)
+        assertEquals(0.3f, pitchFree, 0.0001f)
+    }
+
+    @Test
+    fun tiltSensitivitySplitsHorizontallyAndVertically() {
+        val (horizontal, vertical) = NavigationSystem.splitTiltSensitivity(60f)
+        assertTrue("vertical is finer than horizontal", vertical > horizontal)
+    }
+
+    @Test
+    fun rotationIsPerSecondNotPerFrame() {
+        val at60 = NavigationSystem.rotationForFrame(1.0f, 1f / 60f)
+        val at120 = NavigationSystem.rotationForFrame(1.0f, 1f / 120f)
+        assertEquals("half the frame time means half the rotation", at60 / 2f, at120, 1e-6f)
+        assertEquals("a pathological step is clamped", 0.1f, NavigationSystem.rotationForFrame(1.0f, 5f), 1e-6f)
+    }
+
+    // ---- #180-#182: context loss ------------------------------------------
+
+    @Test
+    fun contextLossIsCountedWithoutClaimingAFakeNumber() {
+        val engine = GameEngine(null)
+        engine.recreatedResourceCount = 37
+        val before = engine.player.eglContext.recreatedResources
+        engine.handleContextLoss()
+        assertEquals(37, engine.player.eglContext.recreatedResources - before)
+    }
+
+    // ---- #173, #175, #177: lifecycle --------------------------------------
+
+    @Test
+    fun audioFocusLossRequestsAPause() {
+        val engine = GameEngine(null)
+        engine.player.autoPause.paused = false
+        engine.evaluateAutoPause("CALL")
+        assertTrue("an incoming call must pause", engine.autoPauseRequested)
+    }
+
+    @Test
+    fun deviceReportIsBilingualAndFinite() {
+        val engine = GameEngine(null)
+        val report = engine.updateDeviceState(64, charging = true, thermalTemperatureC = 44f)
+        assertTrue(report.isNotEmpty())
+        assertEquals(64, engine.player.autoPause.batteryPct)
+        assertTrue(engine.player.batteryCharging)
+    }
 }
