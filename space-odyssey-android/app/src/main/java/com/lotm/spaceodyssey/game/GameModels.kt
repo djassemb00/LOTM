@@ -6116,7 +6116,8 @@ class GhostBeacon(
     var read: Boolean = false,
     val ageDays: Int = 1,
     var readCount: Int = 0,
-    var helpedCount: Int = 0
+    var helpedCount: Int = 0,
+    var ageSec: Float = 0f
 )
 
 /** (#913) Player-to-player trade offer. */

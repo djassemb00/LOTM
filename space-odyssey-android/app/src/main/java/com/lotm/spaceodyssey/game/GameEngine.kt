@@ -19078,7 +19078,11 @@ class GameEngine(
             val poll = player.communityPolls.firstOrNull { it.id == pollId }
                 ?: return Localization.text(language, "استطلاع غير موجود", "Poll not found")
             val rows = (0 until poll.optionsEn.size).joinToString(" · ") { i ->
-                val name = if (language == Language.AR) poll.optionsAr.at(i) else poll.optionsEn.at(i)
+                val name = if (language == Language.AR) {
+                    poll.optionsAr.getOrNull(i) ?: "?"
+                } else {
+                    poll.optionsEn.getOrNull(i) ?: "?"
+                }
                 "$name ${poll.pctFor(i).toInt()}%"
             }
             val question = if (language == Language.AR) poll.questionAr else poll.questionEn
