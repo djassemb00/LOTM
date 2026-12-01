@@ -185,6 +185,43 @@ def check_kotlin_files():
     return kt_files
 
 
+
+def check_top_level_membership(kt_files):
+    """
+    Guard against the mistake that broke CI once: a helper appended to the end of a
+    large class after the closing brace, which Kotlin reports as a dozen unrelated
+    "unresolved reference" errors instead of pointing at the real problem.
+
+    Every Kotlin file here declares exactly one top-level class/object/enum. So the
+    depth of any line that starts with four spaces and a member keyword must be
+    exactly 1 (inside that one declaration).
+    """
+    import re
+
+    member_re = re.compile(r"^    ((private|internal|public|protected|override|suspend|inline|open|abstract|final)\s+)*(fun|val|var|class|object|companion)\b")
+    for path in kt_files:
+        with open(path, "r", encoding="utf-8") as fh:
+            depth = 0
+            paren = 0
+            for linenum, raw in enumerate(fh, start=1):
+                code = raw.split("//")[0]
+                code = re.sub(r'"(?:\\.|[^"\\])*"', '""', code)
+                if depth == 0 and paren == 0 and linenum > 5 and member_re.match(raw):
+                    errors.append(
+                        f"Member declared outside its class at {path}:{linenum} — "
+                        "a helper was appended after the closing brace"
+                    )
+                    break
+                for ch in code:
+                    if ch == "{":
+                        depth += 1
+                    elif ch == "}":
+                        depth -= 1
+                    elif ch in "([":
+                        paren += 1
+                    elif ch in ")]":
+                        paren -= 1
+
 def check_glsl_shaders():
     shader_kt = os.path.join(JAVA_ROOT, "engine", "ShaderProgram.kt")
     renderer_kt = os.path.join(JAVA_ROOT, "engine", "SpaceRenderer.kt")
@@ -311,6 +348,7 @@ def main():
 
     check_xml_files()
     kt_files = check_kotlin_files()
+    check_top_level_membership(kt_files)
     check_glsl_shaders()
 
     print(f"Checked {len(kt_files)} Kotlin files, XML manifests/resources, and 10 GLSL ES 3.00 shaders.")

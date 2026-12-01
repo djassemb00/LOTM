@@ -222,11 +222,6 @@ class GameHudView(
         super.onDetachedFromWindow()
     }
 
-    override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow()
-        removeCallbacks(frameInvalidateRunnable)
-    }
-
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         if (!hasWindowFocus) {

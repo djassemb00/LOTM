@@ -22287,103 +22287,98 @@ class GameEngine(
             return msg
         }
     }
-}
+    /** (#33) Locale-independent number formatting for the diagnostic surface. */
+    private fun diagNum(value: Float, decimals: Int = 1): String {
+        val scale = if (decimals == 0) 1 else if (decimals == 1) 10 else 100
+        val scaled = (value * scale).toLong()
+        val whole = scaled / scale
+        val frac = (scaled % scale).let { if (it < 0) -it else it }
+        return if (decimals == 0) "$whole" else "$whole.${frac.toString().padStart(decimals, '0')}"
+    }
 
-// ---------------------------------------------------------------------------
-// Section 1 remediation: architecture, observability and diagnostics (#1-#100)
-// ---------------------------------------------------------------------------
+    /**
+     * (#44, #45, #98) Documentation inventory, measured rather than claimed.
+     * Replaces the hand-written "1284 symbols / 1412 documented" numbers that made
+     * the old report assert 100% coverage that did not exist.
+     */
+    fun documentationInventoryReport(): String = synchronized(stateLock) {
+        player.kdocCoverage.publicSymbols = DocIndex.publicSymbols
+        player.kdocCoverage.documentedSymbols = DocIndex.documentedSymbols
+        player.kdocCoverage.architectureSections = DocIndex.architectureSections
+        player.kdocCoverage.guideFiles = DocIndex.guideFiles
+        player.kdocCoverage.lastGeneratedDay = player.campaignDay
+        val weakest = DocIndex.weakest(3).joinToString(" · ") { it.name }
+        return Localization.text(
+            language,
+            "📚 توثيق مُقاس: ${DocIndex.documentedSymbols}/${DocIndex.publicSymbols} رمزاً (${diagNum(DocIndex.coveragePct)}%) · ${DocIndex.guideFiles} دليل · أضعف الملفات: $weakest",
+            "📚 Measured docs: ${DocIndex.documentedSymbols}/${DocIndex.publicSymbols} symbols (${diagNum(DocIndex.coveragePct)}%) · ${DocIndex.guideFiles} guides · weakest: $weakest"
+        )
+    }
 
-/** (#33) Locale-independent number formatting for the diagnostic surface. */
-private fun diagNum(value: Float, decimals: Int = 1): String {
-    val scale = if (decimals == 0) 1 else if (decimals == 1) 10 else 100
-    val scaled = (value * scale).toLong()
-    val whole = scaled / scale
-    val frac = (scaled % scale).let { if (it < 0) -it else it }
-    return if (decimals == 0) "$whole" else "$whole.${frac.toString().padStart(decimals, '0')}"
-}
+    /** (#23, #84, #99) Honest runtime telemetry: starvation, logging and timing policy. */
+    fun runtimeDiagnosticsReport(): String = synchronized(stateLock) {
+        val budget = FramePolicy.budgetMs(player.frameRate.targetFps)
+        val lastMs = FramePolicy.clampDt(lastRawDt) * 1_000f
+        return Localization.text(
+            language,
+            "🩺 تشغيل: إطار ${diagNum(lastMs)}ms/ميزانية ${diagNum(budget)}ms · إطارات متأخرة $starvedFrameCount · زمن التشغيل ${diagNum(totalTimeSeconds.toFloat(), 0)}s · سجل ${EngineLog.recent().size} سطراً",
+            "🩺 Runtime: frame ${diagNum(lastMs)}ms of ${diagNum(budget)}ms budget · $starvedFrameCount starved frames · uptime ${diagNum(totalTimeSeconds.toFloat(), 0)}s · ${EngineLog.recent().size} log lines"
+        )
+    }
 
-/**
- * (#44, #45, #98) Documentation inventory, measured rather than claimed.
- * Replaces the hand-written "1284 symbols / 1412 documented" numbers that made
- * the old report assert 100% coverage that did not exist.
- */
-fun documentationInventoryReport(): String = synchronized(stateLock) {
-    player.kdocCoverage.publicSymbols = DocIndex.publicSymbols
-    player.kdocCoverage.documentedSymbols = DocIndex.documentedSymbols
-    player.kdocCoverage.architectureSections = DocIndex.architectureSections
-    player.kdocCoverage.guideFiles = DocIndex.guideFiles
-    player.kdocCoverage.lastGeneratedDay = player.campaignDay
-    val weakest = DocIndex.weakest(3).joinToString(" · ") { it.name }
-    return Localization.text(
-        language,
-        "📚 توثيق مُقاس: ${DocIndex.documentedSymbols}/${DocIndex.publicSymbols} رمزاً (${diagNum(DocIndex.coveragePct)}%) · ${DocIndex.guideFiles} دليل · أضعف الملفات: $weakest",
-        "📚 Measured docs: ${DocIndex.documentedSymbols}/${DocIndex.publicSymbols} symbols (${diagNum(DocIndex.coveragePct)}%) · ${DocIndex.guideFiles} guides · weakest: $weakest"
-    )
-}
+    /** (#49, #50, #51, #52) Real background-dispatch numbers instead of invented ones. */
+    fun backgroundDispatchReport(): String = synchronized(stateLock) {
+        val jobs = player.backgroundJobs
+        jobs.jobsQueued = WorkScheduler.jobsSubmitted.toInt()
+        jobs.jobsCompleted = WorkScheduler.jobsCompleted.toInt()
+        jobs.jobsOnMainThread = 0
+        jobs.avgJobMs = WorkScheduler.lastJobMs
+        return Localization.text(
+            language,
+            "🧵 إرسال حقيقي: ${WorkScheduler.jobsCompleted}/${WorkScheduler.jobsSubmitted} مهمة · فشل ${WorkScheduler.jobsFailed} · متوسط ${diagNum(WorkScheduler.lastJobMs)}ms · معلّقة ${WorkScheduler.pendingApprox()}",
+            "🧵 Real dispatch: ${WorkScheduler.jobsCompleted}/${WorkScheduler.jobsSubmitted} jobs · ${WorkScheduler.jobsFailed} failed · avg ${diagNum(WorkScheduler.lastJobMs)}ms · ${WorkScheduler.pendingApprox()} pending"
+        )
+    }
 
-/** (#23, #84, #99) Honest runtime telemetry: starvation, logging and timing policy. */
-fun runtimeDiagnosticsReport(): String = synchronized(stateLock) {
-    val budget = FramePolicy.budgetMs(player.frameRate.targetFps)
-    val lastMs = FramePolicy.clampDt(lastRawDt) * 1_000f
-    return Localization.text(
-        language,
-        "🩺 تشغيل: إطار ${diagNum(lastMs)}ms/ميزانية ${diagNum(budget)}ms · إطارات متأخرة $starvedFrameCount · زمن التشغيل ${diagNum(totalTimeSeconds.toFloat(), 0)}s · سجل ${EngineLog.recent().size} سطراً",
-        "🩺 Runtime: frame ${diagNum(lastMs)}ms of ${diagNum(budget)}ms budget · $starvedFrameCount starved frames · uptime ${diagNum(totalTimeSeconds.toFloat(), 0)}s · ${EngineLog.recent().size} log lines"
-    )
-}
+    /**
+     * (#78) Safe upgrade read for engine call sites. Delegates to the model helper so
+     * there is one rule in the codebase instead of one per file.
+     */
+    internal fun upgradeLevelOf(type: UpgradeType): Int = player.upgradeLevel(type)
 
-/** (#49, #50, #51, #52) Real background-dispatch numbers instead of invented ones. */
-fun backgroundDispatchReport(): String = synchronized(stateLock) {
-    val jobs = player.backgroundJobs
-    jobs.jobsQueued = WorkScheduler.jobsSubmitted.toInt()
-    jobs.jobsCompleted = WorkScheduler.jobsCompleted.toInt()
-    jobs.jobsOnMainThread = 0
-    jobs.avgJobMs = WorkScheduler.lastJobMs
-    return Localization.text(
-        language,
-        "🧵 إرسال حقيقي: ${WorkScheduler.jobsCompleted}/${WorkScheduler.jobsSubmitted} مهمة · فشل ${WorkScheduler.jobsFailed} · متوسط ${diagNum(WorkScheduler.lastJobMs)}ms · معلّقة ${WorkScheduler.pendingApprox()}",
-        "🧵 Real dispatch: ${WorkScheduler.jobsCompleted}/${WorkScheduler.jobsSubmitted} jobs · ${WorkScheduler.jobsFailed} failed · avg ${diagNum(WorkScheduler.lastJobMs)}ms · ${WorkScheduler.pendingApprox()} pending"
-    )
-}
+    /** (#24) Wakes the view once: coalesces several changes in one frame into one repaint. */
+    fun publishDirty(kind: GameEventBus.Kind, payload: String? = null) {
+        GameEventBus.publish(kind, payload)
+    }
 
-/**
- * (#78) Safe upgrade read for engine call sites. Delegates to the model helper so
- * there is one rule in the codebase instead of one per file.
- */
-internal fun upgradeLevelOf(type: UpgradeType): Int = player.upgradeLevel(type)
+    /**
+     * (#73) Real sphere-occlusion test: is [bodyPos] blocking the view ray that starts at
+     * [camPos] and points along [viewDir]? Mirrors the maths in `SpaceRenderer` so the HUD
+     * number and the picture on screen finally agree.
+     */
+    private fun isBodyOccluding(bodyPos: Vec3d, radius: Double, camPos: Vec3d, viewDir: Vec3): Boolean {
+        val toBody = bodyPos - camPos
+        val along = toBody.dot(Vec3d(viewDir.x.toDouble(), viewDir.y.toDouble(), viewDir.z.toDouble()))
+        if (along <= 0.0) return false
+        val perpendicularSq = toBody.lengthSq() - along * along
+        return perpendicularSq < radius * radius
+    }
 
-/** (#24) Wakes the view once: coalesces several changes in one frame into one repaint. */
-fun publishDirty(kind: GameEventBus.Kind, payload: String? = null) {
-    GameEventBus.publish(kind, payload)
-}
-
-/**
- * (#73) Real sphere-occlusion test: is [bodyPos] blocking the view ray that starts at
- * [camPos] and points along [viewDir]? Mirrors the maths in `SpaceRenderer` so the HUD
- * number and the picture on screen finally agree.
- */
-private fun isBodyOccluding(bodyPos: Vec3d, radius: Double, camPos: Vec3d, viewDir: Vec3): Boolean {
-    val toBody = bodyPos - camPos
-    val along = toBody.dot(Vec3d(viewDir.x.toDouble(), viewDir.y.toDouble(), viewDir.z.toDouble()))
-    if (along <= 0.0) return false
-    val perpendicularSq = toBody.lengthSq() - along * along
-    return perpendicularSq < radius * radius
-}
-
-/**
- * (#983) One fixed physics sub-step for everything that is coasting under gravity.
- *
- * Only entities that are genuinely free-falling are integrated here — asteroids with
- * residual velocity and the wingman drone — so the fixed-step loop does real work
- * without double-integrating the player, whose own controller already runs on the
- * variable step.
- */
-internal fun integrateGravitySubstep(stepSec: Float) {
-    val sys = activeSystem
-    val dtD = stepSec.toDouble()
-    for (a in sys.asteroids) {
-        if (!a.alive || a.vel.lengthSq() <= 0.01) continue
-        val accel = computeNewtonianGravityAccel(a.pos, sys)
-        a.vel = a.vel + accel * dtD
+    /**
+     * (#983) One fixed physics sub-step for everything that is coasting under gravity.
+     *
+     * Only entities that are genuinely free-falling are integrated here — asteroids with
+     * residual velocity and the wingman drone — so the fixed-step loop does real work
+     * without double-integrating the player, whose own controller already runs on the
+     * variable step.
+     */
+    internal fun integrateGravitySubstep(stepSec: Float) {
+        val sys = activeSystem
+        val dtD = stepSec.toDouble()
+        for (a in sys.asteroids) {
+            if (!a.alive || a.vel.lengthSq() <= 0.01) continue
+            val accel = computeNewtonianGravityAccel(a.pos, sys)
+            a.vel = a.vel + accel * dtD
+        }
     }
 }
