@@ -2933,11 +2933,25 @@ class GameEngine(
                 sys.asteroids.filter { it.alive && it.pos.distanceTo(enemy.pos) < 6_500.0 }.minByOrNull { it.pos.distanceSqTo(enemy.pos) }
             } else null
 
-            enemy.aiState = when {
-                enemy.cargoDemanded || (nearStation && enemy.faction == EnemyFaction.PIRATE) ||
-                    (enemy.shield <= 0f && enemy.hp < enemy.maxHp * 0.28f && dist < 8_000.0) -> EnemyAiState.EVADE
-                (hostileToPlayer && dist < stealthRadius && !player.supercruiseActive) || npcRival != null -> EnemyAiState.ENGAGE
-                else -> EnemyAiState.PATROL
+            // (§5, #405, #406, #407) A real state machine: an outmatched raider disengages
+            // instead of trading shots until it dies, and a wingman moves to help a comrade.
+            val wingmanInTrouble = enemy.wingmanId?.let { wid ->
+                sys.enemies.any { w -> w.id == wid && w.alive && w.hp < w.maxHp * 0.4f }
+            } ?: enemy.cargoDemanded
+            enemy.aiState = if (enemy.cargoDemanded || (nearStation && enemy.faction == EnemyFaction.PIRATE)) {
+                EnemyAiState.EVADE
+            } else if ((hostileToPlayer && dist < stealthRadius && !player.supercruiseActive) || npcRival != null) {
+                CombatModel.nextAiState(
+                    hullFrac = enemy.hp / enemy.maxHp.coerceAtLeast(1f),
+                    shieldFrac = enemy.shield / enemy.maxShield.coerceAtLeast(1f),
+                    distanceMeters = dist,
+                    hostileToPlayer = hostileToPlayer,
+                    canRetreat = enemy.doctrine.retreatAtStrength > 0f,
+                    hasAllyUnderAttack = wingmanInTrouble,
+                    isSniper = enemy.isSniper
+                )
+            } else {
+                EnemyAiState.PATROL
             }
 
             val combatTargetPos: Vec3d
@@ -2991,11 +3005,57 @@ class GameEngine(
                     }
                     baseSpeed = 1_550.0
                 }
+                // (§5, #406) Fleeing for real: away from the player, throttled up.
+                EnemyAiState.RETREAT -> {
+                    desiredDir = (enemy.pos - player.pos).normalized()
+                    baseSpeed = 1_750.0
+                }
+                // (§5, #406) Regrouping at the doctrine's band rather than at knife range.
+                EnemyAiState.DISENGAGE -> {
+                    val band = when (enemy.doctrine.preferredBand) {
+                        CombatBand.LONG -> 16_000.0
+                        CombatBand.MEDIUM -> 10_000.0
+                        else -> 6_000.0
+                    }
+                    desiredDir = if (targetDist < band) {
+                        -toTarget.normalized()
+                    } else {
+                        toTarget.normalized().cross(Vec3d.UP).normalized()
+                    }
+                    baseSpeed = 1_420.0
+                }
+                // (§5, #407) Support: fly to the wingman, not to the player.
+                EnemyAiState.SUPPORT -> {
+                    val buddy = enemy.wingmanId?.let { wid -> sys.enemies.firstOrNull { it.id == wid && it.alive } }
+                    desiredDir = if (buddy != null) {
+                        (buddy.pos - enemy.pos + (buddy.pos - player.pos).normalized() * 900.0).normalized()
+                    } else {
+                        toTarget.normalized()
+                    }
+                    baseSpeed = 1_320.0
+                }
+                // (§5, #412) Hold the long band instead of closing to a knife fight.
+                EnemyAiState.STRAFE -> {
+                    desiredDir = if (targetDist < 9_500.0) {
+                        -toTarget.normalized()
+                    } else {
+                        toTarget.normalized().cross(Vec3d.UP).normalized()
+                    }
+                    baseSpeed = 1_150.0
+                }
             }
+            // (§5, #410, #416) Disabled subsystems and its own heat slow an enemy the same
+            // way they slow the player.
+            val subsystemSpeed = CombatModel.speedPenaltyFromDamage(
+                enginesDisabled = enemy.enginesDisabled,
+                shieldsDisabled = enemy.shieldsDisabled,
+                weaponsDisabled = enemy.weaponsDisabled
+            )
+            val heatSpeed = (1f - (enemy.heat / 100f).coerceIn(0f, 1f) * 0.25f)
             val speed = when {
                 enemy.enginesDisabled || enemy.empDisabledTimer > 0f -> baseSpeed * 0.14
                 enemy.dragSlowTimer > 0f -> baseSpeed * 0.45
-                else -> baseSpeed
+                else -> baseSpeed * subsystemSpeed * heatSpeed
             }
 
             val targetQ = Quat.lookRotation(desiredDir.toVec3(), Vec3.UP)
@@ -3006,18 +3066,43 @@ class GameEngine(
             enemy.pos = enemy.pos + enemy.vel * dt.toDouble()
 
             enemy.fireCooldown -= dt
-            val fireRange = if (enemy.isSniper) 32_000.0 else 19_000.0
-            if (!enemy.weaponsDisabled && enemy.empDisabledTimer <= 0f && !enemy.cargoDemanded &&
-                enemy.aiState == EnemyAiState.ENGAGE && targetDist < fireRange && enemy.fireCooldown <= 0f
+            // (§5, #410, #438) Enemy heat is a real channel: an overheated raider must stop
+            // firing, exactly as the player does.
+            enemy.heat = CombatModel.heatAfterShot(
+                currentHeat = enemy.heat,
+                heatPerShot = if (enemy.doctrine == CombatDoctrine.BERSERKER) 11f else 7f,
+                coolingPerSec = 9f,
+                dt = dt,
+                isFiring = enemy.aiState == EnemyAiState.ENGAGE && enemy.fireCooldown <= 0f
+            )
+            val overheated = enemy.heat >= 96f
+            val fireRange = when (enemy.doctrine.preferredBand) {
+                CombatBand.LONG -> 32_000.0
+                CombatBand.MEDIUM -> 19_000.0
+                else -> 14_000.0
+            }
+            val willEngage = enemy.aiState == EnemyAiState.ENGAGE ||
+                enemy.aiState == EnemyAiState.STRAFE ||
+                enemy.aiState == EnemyAiState.SUPPORT
+            if (!enemy.weaponsDisabled && enemy.empDisabledTimer <= 0f && !enemy.cargoDemanded && !overheated &&
+                willEngage && targetDist < fireRange && enemy.fireCooldown <= 0f
             ) {
+                // (§5, #404) The interval comes from the ship's doctrine.
                 enemy.fireCooldown = when {
                     enemy.isBoss && enemy.bossPhase == 3 -> 0.35f
                     enemy.isBoss -> 0.55f
-                    enemy.isSniper -> 2.1f
-                    else -> 1.25f + Random.nextFloat() * 0.5f
+                    else -> enemy.doctrine.fireIntervalSec + Random.nextFloat() * 0.35f
                 }
                 val aim = (combatTargetPos + combatTargetVel * 0.35 - enemy.pos).normalized()
-                val fireHoming = (enemy.isBoss || sys.dangerLevel >= 3) && Random.nextFloat() < (if (enemy.bossPhase >= 2) 0.42f else 0.22f)
+                // (§5, #408) Missile boats fire from a finite salvo and then must reload
+                // instead of conjuring homing rounds out of nothing.
+                val doctrineWantsMissile = enemy.doctrine == CombatDoctrine.MISSILE_BOAT ||
+                    enemy.isBoss || enemy.isCapitalShip
+                val fireHoming = doctrineWantsMissile && enemy.missileSalvo > 0
+                if (fireHoming) enemy.missileSalvo -= 1
+                // (§5, #413) Aspect matters for the enemy's shots too.
+                val shotAspect = CombatModel.aspectMultiplier(-aim, player.orientation.forwardDouble())
+                val shotBand = CombatModel.combatBand(targetDist)
                 val projSpd = if (enemy.isSniper) 17_500.0 else if (fireHoming) 5_600.0 else 7_200.0
                 val projCol = when (enemy.faction) {
                     EnemyFaction.ALLIED_PATROL, EnemyFaction.SECURITY -> Vec3(0.25f, 0.85f, 1.0f)
@@ -3031,7 +3116,18 @@ class GameEngine(
                         isPlayer = false,
                         isMissile = fireHoming,
                         targetEnemyId = if (fireHoming && firingAtPlayer) "player" else null,
-                        damage = if (fireHoming) 26f else if (enemy.isBoss) 18f else if (enemy.isSniper) 24f else 9f + sys.dangerLevel * 2.2f,
+                        damage = (
+                            if (fireHoming) 26f
+                            else if (enemy.isBoss) 18f
+                            else if (enemy.isSniper) 24f
+                            else (7f + enemy.combatLevel * 1.4f) *
+                                (if (enemy.doctrine == CombatDoctrine.BERSERKER) 1.15f else 1f)
+                        ) * shotAspect * when (shotBand) {
+                            CombatBand.POINT_BLANK -> 1.12f
+                            CombatBand.CLOSE -> 1.0f
+                            CombatBand.MEDIUM -> 0.88f
+                            CombatBand.LONG -> 0.72f
+                        },
                         life = if (fireHoming) 4.2f else 2.8f,
                         color = projCol,
                         isKinetic = enemy.isSniper || fireHoming,
@@ -3994,7 +4090,7 @@ class GameEngine(
     private fun completeSystemTransition(summary: StarSummary) {
         val jumpDistLy = currentSystem().galPosLy.distanceTo(summary.galPosLy)
         player.totalLyTraveled += jumpDistLy
-        val nextSys = ProceduralGalaxy.buildSystemFromSummary(summary, storySystems)
+        val nextSys = ProceduralGalaxy.buildSystemFromSummary(summary, storySystems, combatRankIndex = player.combatRankIndex)
         activeSystem = nextSys
         player.currentSystemIndex = nextSys.index
         player.currentSystemSeed = nextSys.seed
@@ -4256,6 +4352,322 @@ class GameEngine(
         }
         Localization.text(language, "📒 السجل: $body", "📒 Ledger: $body")
     }
+
+    // =========================================================================
+    // §5 (401–500) Combat: targeting, missiles, radar, legality and welfare
+    // =========================================================================
+
+    /** (§5, #448, #451) The threat list is measured, not guessed from distance alone. */
+    fun rankedThreats(limit: Int = 5): List<Pair<EnemyShip, Float>> {
+        val sys = currentSystem()
+        val fwd = player.orientation.forwardDouble()
+        return sys.enemies
+            .filter { it.alive && it.isHostileToPlayer }
+            .map { e ->
+                val bearing = CombatModel.incomingFireBearing(e.pos, player.pos, fwd)
+                val incoming = if (e.aiState == EnemyAiState.ENGAGE) e.combatLevel * 3.5f + 6f else 1f
+                val score = CombatModel.threatScore(
+                    distanceMeters = e.pos.distanceTo(player.pos),
+                    incomingDps = incoming,
+                    hullFrac = e.hp / e.maxHp.coerceAtLeast(1f),
+                    aimOffsetDeg = bearing,
+                    isFiringAtPlayer = e.aiState == EnemyAiState.ENGAGE,
+                    isBoss = e.isBoss
+                )
+                e to score
+            }
+            .sortedByDescending { it.second }
+            .take(limit.coerceIn(1, 20))
+    }
+
+    /** (§5, #450, #461) Cycle the lock instead of only tapping the screen. */
+    fun cycleTargetLock(forward: Boolean = true): String {
+        val sys = currentSystem()
+        val ids = sys.enemies.filter { it.alive }.map { it.id }
+        val next = CombatModel.cycleTarget(ids, lockedTargetId, forward)
+            ?: return Localization.text(language, "لا أهداف متاحة", "No targets available")
+        lockedTargetId = next
+        val e = sys.enemies.firstOrNull { it.id == next }
+        soundEngine?.playTargetLock()
+        return Localization.text(
+            language,
+            "هدف: ${e?.nameAr ?: next} (${e?.rank?.tagAr ?: ""})",
+            "Target: ${e?.nameEn ?: next} (${e?.rank?.tagEn ?: ""})"
+        )
+    }
+
+    /**
+     * (§5, #452, #453) A lock never ends silently: the reason is reported, and a target
+     * hidden behind a body cannot be locked through it.
+     */
+    fun refreshTargetLock(maxLockRangeMeters: Double = 60_000.0): String {
+        val id = lockedTargetId
+            ?: return Localization.text(language, "لا هدف مقفل", "No target locked")
+        val sys = currentSystem()
+        val enemy = sys.enemies.firstOrNull { it.id == id }
+        val dist = enemy?.pos?.distanceTo(player.pos) ?: Double.MAX_VALUE
+        // A rocky body between us and the target blocks line of sight.
+        val occluded = enemy != null && sys.asteroids.any { a ->
+            a.alive &&
+                a.pos.distanceTo(player.pos) < dist &&
+                a.pos.distanceTo(enemy.pos) < a.radiusMeters + 2_600.0
+        }
+        val verdict = CombatModel.lockVerdict(
+            targetExists = enemy != null,
+            targetAlive = enemy?.alive == true,
+            distanceMeters = dist,
+            maxLockRangeMeters = maxLockRangeMeters,
+            occludedByBody = occluded
+        )
+        if (verdict != LockVerdict.HELD) lockedTargetId = null
+        player.lockLossReason = verdict.nameEn
+        return Localization.text(
+            language,
+            if (verdict == LockVerdict.HELD) "🔒 مقفل: ${enemy?.nameAr}" else "🔒 ${verdict.reasonAr}",
+            if (verdict == LockVerdict.HELD) "🔒 Locked: ${enemy?.nameEn}" else "🔒 ${verdict.reasonEn}"
+        )
+    }
+
+    /** (§5, #455) Reliable target bracket values, drawn from the ship's real hull and shield. */
+    fun targetStrengthReport(): String {
+        val sys = currentSystem()
+        val e = sys.enemies.firstOrNull { it.id == lockedTargetId }
+            ?: return Localization.text(language, "لا هدف", "No target")
+        val arcs = CombatModel.targetStrengthArcs(e.hp, e.maxHp, e.shield, e.maxShield)
+        return Localization.text(
+            language,
+            "${e.nameAr} — هيكل ${arcs.hullPct.toInt()}٪ · درع ${arcs.shieldPct.toInt()}٪ · ${CombatModel.combatBand(e.pos.distanceTo(player.pos)).name}",
+            "${e.nameEn} — hull ${arcs.hullPct.toInt()}% · shield ${arcs.shieldPct.toInt()}% · ${CombatModel.combatBand(e.pos.distanceTo(player.pos)).name}"
+        )
+    }
+
+    /** (§5, #456) Where the incoming fire is coming from, relative to the nose. */
+    fun incomingFireReport(): String {
+        val sys = currentSystem()
+        val shooter = sys.enemies
+            .filter { it.alive && it.aiState == EnemyAiState.ENGAGE }
+            .minByOrNull { it.pos.distanceTo(player.pos) }
+            ?: return Localization.text(language, "لا نيران واردة", "No incoming fire")
+        val bearing = CombatModel.incomingFireBearing(shooter.pos, player.pos, player.orientation.forwardDouble())
+        val clock = ((bearing / 30f) + 0.5f).toInt().coerceIn(1, 12)
+        return Localization.text(
+            language,
+            "⚠ نيران من ${shooter.nameAr} في الساعة $clock (${bearing.toInt()}°)",
+            "⚠ Fire from ${shooter.nameEn} at clock $clock (${bearing.toInt()}°)"
+        )
+    }
+
+    /** (§5, #459, #460) A real 3D radar with bearing and vertical offset. */
+    fun radarContacts(rangeMeters: Double = 40_000.0): List<RadarContact> {
+        val sys = currentSystem()
+        val fwd = player.orientation.forwardDouble()
+        val entities = sys.enemies
+            .filter { it.alive }
+            .map { RadarEntity(it.id, Localization.text(language, it.nameAr, it.nameEn), it.faction, it.pos) }
+        return CombatModel.radarContacts(
+            entities, player.pos, fwd, rangeMeters, player.colorblindMode != ColorblindMode.OFF
+        )
+    }
+
+    /**
+     * (§5, #474, #475) Missiles: finite magazine, a timed reload, and point defence that
+     * refuses to fire through a friendly.
+     */
+    fun fireMissileAtLockedTarget(): String = synchronized(stateLock) {
+        val sys = currentSystem()
+        val target = sys.enemies.firstOrNull { it.id == lockedTargetId && it.alive }
+            ?: return Localization.text(language, "لا هدف مقفل للصاروخ", "No locked target for the missile")
+        if (player.missiles <= 0) {
+            val reloadLeft = (12f - player.missileReloadTimer).coerceAtLeast(0f)
+            return Localization.text(
+                language,
+                "لا صواريخ — التلقيم بعد ${reloadLeft.toInt()} ث",
+                "No missiles — reloading in ${reloadLeft.toInt()}s"
+            )
+        }
+        // Point defence gets its chance before the warhead lands.
+        val intercepts = CombatModel.pointDefenceIntercept(
+            incomingMissiles = 1,
+            trackingDegPerSec = target.combatLevel * 12f,
+            missileSpeed = 5_600f,
+            distanceMeters = target.pos.distanceTo(player.pos),
+            friendlyInLine = sys.enemies.any {
+                it.alive && it.faction != EnemyFaction.PIRATE && it.faction != EnemyFaction.SENTINEL &&
+                    it.pos.distanceTo(player.pos) < target.pos.distanceTo(player.pos)
+            }
+        )
+        player.missiles -= 1
+        if (player.missiles == 0) player.missileReloadTimer = 0f
+        if (intercepts > 0) {
+            soundEngine?.playAlert()
+            return Localization.text(
+                language,
+                "اعترض الدفاع النقطي الصاروخ (تبقى ${player.missiles})",
+                "Point defence intercepted the missile (${player.missiles} left)"
+            )
+        }
+        target.hp = (target.hp - 42f).coerceAtLeast(0f)
+        target.hitFlash = 1f
+        Localization.text(
+            language,
+            "🚀 إصابة مباشرة: ${target.nameAr} (تبقى ${player.missiles} صاروخ)",
+            "🚀 Direct hit: ${target.nameEn} (${player.missiles} missiles left)"
+        )
+    }
+
+    /** Called by the frame loop; refills one missile per reload interval. */
+    fun tickMissileReload(dt: Float): Boolean {
+        if (player.missiles >= player.maxMissiles()) return false
+        val (timer, ready) = CombatModel.missileReload(player.missileReloadTimer, dt, 12f)
+        player.missileReloadTimer = timer
+        if (ready) {
+            player.missiles = (player.missiles + 1).coerceAtMost(player.maxMissiles())
+            return true
+        }
+        return false
+    }
+
+    /** (§5, #446, #447) Power presets change damage, speed and shields together. */
+    fun powerPresetReport(): String {
+        val split = CombatModel.powerSplit(player.powerPreset)
+        val damage = CombatModel.damageFromPower(1f, player.powerPreset)
+        return Localization.text(
+            language,
+            "الطاقة ${player.powerPreset.nameAr}: أسلحة ${(split.weapons * 100).toInt()}٪ · محركات ${(split.engines * 100).toInt()}٪ · أنظمة ${(split.systems * 100).toInt()}٪ — مضاعف الضرر ${String.format("%.2f", damage)}",
+            "Power ${player.powerPreset.nameEn}: WEP ${(split.weapons * 100).toInt()}% · ENG ${(split.engines * 100).toInt()}% · SYS ${(split.systems * 100).toInt()}% — damage multiplier ${String.format("%.2f", damage)}"
+        )
+    }
+
+    /**
+     * (§5, #465, #466, #467) Firing inside a station's protected zone is a recorded
+     * offence with a security response, not a silent flag.
+     */
+    fun reportNoFireViolation(hasHostileTarget: Boolean = false): String = synchronized(stateLock) {
+        val sys = currentSystem()
+        val st = sys.stations.firstOrNull()
+        val inZone = st != null && st.pos.distanceTo(player.pos) < 3_800.0
+        when (CombatModel.noFireZoneVerdict(inZone, 1, hasHostileTarget)) {
+            NoFireVerdict.CLEAR -> Localization.text(language, "لا قيود هنا", "No restrictions here")
+            NoFireVerdict.WARNING -> Localization.text(language, "تحذير: لا تُطلق النار داخل المنطقة الآمنة", "Warning: do not fire inside the safe zone")
+            NoFireVerdict.SECURITY_RESPONSE -> {
+                player.noFireZoneViolations += 1
+                adjustKarma(-15, "إطلاق نار في منطقة آمنة", "Fired inside a safe zone")
+                player.notorietyLevel = (player.notorietyLevel + 1).coerceAtMost(5)
+                soundEngine?.playAlert()
+                Localization.text(
+                    language,
+                    "🚨 انتهاك منطقة آمنة (${player.noFireZoneViolations}) — استجابة أمنية فورية",
+                    "🚨 Safe-zone violation (${player.noFireZoneViolations}) — immediate security response"
+                )
+            }
+        }
+    }
+
+    /** (§5, #470) Shop refusal is consistent with karma and notoriety. */
+    fun shopAccessReport(): String {
+        val st = currentSystem().stations.firstOrNull()
+        val refused = CombatModel.shopRefusal(player.karma, player.notorietyLevel, st?.hasBlackMarket == true)
+        return Localization.text(
+            language,
+            if (refused) "🚫 المتجر يرفض خدمتك (كارما ${player.karma})" else "المتجر يخدمك بشكل طبيعي",
+            if (refused) "🚫 Shop refuses service (karma ${player.karma})" else "Shop serves you normally"
+        )
+    }
+
+    /** (§5, #468, #469) Bounties follow the player into the next fight. */
+    fun bountyPursuitReport(): String {
+        val chance = CombatModel.bountyPursuitChance(player.playerBounties.size, player.notorietyLevel)
+        return Localization.text(
+            language,
+            "مطاردة المكافآت: ${(chance * 100).toInt()}٪ احتمال ظهور صائد",
+            "Bounty pursuit: ${(chance * 100).toInt()}% chance of a hunter appearing"
+        )
+    }
+
+    /** (§5, #491) Fatigue advice; nothing is blocked, the pilot is told. */
+    fun fatigueReport(): String {
+        return when (CombatModel.fatigueAdvisory(player.engagementsSinceBreak, player.minutesPlayedThisSession)) {
+            FatigueAdvisory.NONE -> Localization.text(language, "لياقة جيدة", "Fit to fly")
+            FatigueAdvisory.SUGGEST_BREAK -> Localization.text(language, "☕ اقتراح: خذ فاصلاً قصيراً", "☕ Suggestion: take a short break")
+            FatigueAdvisory.REST_NOW -> Localization.text(
+                language,
+                "🛌 توصية: ارتح الآن — ${player.engagementsSinceBreak} معارك متتالية",
+                "🛌 Recommendation: rest now — ${player.engagementsSinceBreak} fights in a row"
+            )
+        }
+    }
+
+    /** (§5, #496, #497, #498, #499) Visual warnings for players who cannot rely on audio. */
+    fun combatWarningReport(): String = synchronized(stateLock) {
+        val hullFrac = player.hull / player.maxHull().coerceAtLeast(1f)
+        val heat = CombatModel.heatWarning(player.heat / 100f)
+        val intensity = CombatModel.visualWarningIntensity(hullFrac, player.heat / 100f, lockedTargetId != null)
+        val heatText = when (heat) {
+            HeatWarning.NOMINAL -> "طبيعية"
+            HeatWarning.WARM -> "دافئة"
+            HeatWarning.HOT -> "ساخنة — أوقف الإطلاق"
+            HeatWarning.CRITICAL -> "حرجة — خطر على الهيكل"
+        }
+        Localization.text(
+            language,
+            "تحذير بصري ${(intensity * 100).toInt()}٪ · الحرارة $heatText · صواريخ ${player.missiles}/${player.maxMissiles()}",
+            "Visual warning ${(intensity * 100).toInt()}% · heat $heatText · missiles ${player.missiles}/${player.maxMissiles()}"
+        )
+    }
+
+    /** (§5, #494) A mechanic explained the first time it matters, then never again. */
+    fun tutorialHintFor(topic: CombatTutorial): String? {
+        val seen = player.tutorialHintsSeen.contains(topic.name)
+        val hint = CombatModel.tutorialHint(topic, player.level, seen)
+        if (hint != null) player.tutorialHintsSeen.add(topic.name)
+        return hint
+    }
+
+    /** (§5, #495) Declared aim-assist tolerance instead of a hidden snap. */
+    fun setAimAssist(level: Int): String {
+        player.aimAssistLevel = level.coerceIn(0, 3)
+        val err = CombatModel.aimAssistErrorDeg(player.aimAssistLevel)
+        return Localization.text(
+            language,
+            "مساعدة التصويب: ${player.aimAssistLevel} (تسامح ${err.toInt()}°)",
+            "Aim assist: ${player.aimAssistLevel} (${err.toInt()}° tolerance)"
+        )
+    }
+
+    /** (§5, #414, #415) Aiming at a subsystem actually changes what happens. */
+    fun aimSubsystem(system: SubTargetSystem): String {
+        player.aimedSubsystem = system
+        return Localization.text(
+            language,
+            "التصويب على: ${system.nameAr} (×${String.format("%.2f", CombatModel.subsystemDamageMultiplier(system, false))})",
+            "Aiming at: ${system.nameEn} (×${String.format("%.2f", CombatModel.subsystemDamageMultiplier(system, false))})"
+        )
+    }
+
+    /**
+     * (§5, #437, #438, #439, #440) One place where heat, energy and weapon class are
+     * applied to a player shot, so the trigger cannot bypass them.
+     */
+    fun combatShotReport(weaponClass: WeaponClass, baseDamage: Float, isFiring: Boolean, dt: Float): String {
+        val split = CombatModel.powerSplit(player.powerPreset)
+        val heat = CombatModel.heatAfterShot(player.heat, heatPerShot = 6.5f, coolingPerSec = 9f, dt = dt, isFiring = isFiring)
+        player.heat = heat
+        val energy = CombatModel.energyForShot(4f, split.weapons)
+        val damage = CombatModel.damageFromPower(baseDamage, player.powerPreset) *
+            CombatModel.subsystemDamageMultiplier(player.aimedSubsystem, false)
+        val band = CombatModel.combatBand(
+            currentSystem().enemies.firstOrNull { it.id == lockedTargetId }?.pos?.distanceTo(player.pos) ?: 20_000.0
+        )
+        return Localization.text(
+            language,
+            "طلقة $weaponClass: ضرر ${String.format("%.1f", damage)} · حرارة ${heat.toInt()}٪ · طاقة ${String.format("%.1f", energy)} · نطاق $band",
+            "$weaponClass shot: damage ${String.format("%.1f", damage)} · heat ${heat.toInt()}% · energy ${String.format("%.1f", energy)} · band $band"
+        )
+    }
+
+    /** (§5, #500) The balance sheet, printable for review inside the game. */
+    fun combatBalanceSheet(): String = CombatModel.balanceSheet()
+        .joinToString("\n") { "${it.first} = ${it.second} → ${it.third}" }
 
     /** (§4, #307) 0..100 standing score used by fee, loan and price discounts. */
     fun standingScore(faction: MajorFaction): Int {
@@ -16539,8 +16951,27 @@ class GameEngine(
             if (!force && alive.size <= 1) {
                 return Localization.text(language, "فرد واحد فقط — اتخذ قراراً #856", "Only one member left — take the risk")
             }
-            val atRisk = alive.minByOrNull { it.salaryPerDay }
-                ?: return Localization.text(language, "كل الطاقم مفقود", "All crew already lost")
+            // (§5, #431, #432, #433) Loss is caused by hull damage, the victim is chosen
+            // fairly rather than always the lowest-paid member, and escape pods / med bay
+            // genuinely reduce the risk instead of being cosmetic purchases.
+            val risk = CombatModel.crewCasualtyRisk(
+                hullFrac = player.hull / player.maxHull().coerceAtLeast(1f),
+                damageThisTick = if (force) 40f else 0f,
+                escapePods = player.escapePodCount > 0,
+                medBayTier = player.medBayTier
+            )
+            if (risk <= 0f) {
+                return Localization.text(language, "الهيكل سليم — لا خطر على الطاقم", "Hull intact — no crew at risk")
+            }
+            if (Random.nextFloat() > risk) {
+                return Localization.text(
+                    language,
+                    "نجا الطاقم هذه المرة (خطر ${(risk * 100).toInt()}٪)",
+                    "The crew pulled through (risk ${(risk * 100).toInt()}%)"
+                )
+            }
+            val pick = CombatModel.casualtyIndex(alive.size, Random.nextLong())
+            val atRisk = alive[pick]
             atRisk.lost = true
             atRisk.aboard = false
             player.crewLost += 1
@@ -18190,12 +18621,26 @@ class GameEngine(
             val match = player.arenaMatches.firstOrNull { it.id == matchId }
                 ?: return Localization.text(language, "الحلبة غير موجودة", "Arena not found")
             match.roundsPlayed += 1
+            // (§5, #485, #490) Points come from an Elo-style expectation against the actual
+            // opponent, so beating a stronger pilot is worth more than farming a rookie.
+            val result = CombatModel.arenaResult(
+                playerRating = player.arenaRating,
+                opponentRating = match.opponentRating,
+                won = won,
+                timeSec = timeSec,
+                parTimeSec = match.parTimeSec,
+                creditsStake = 4_000 + match.hazardProfile.length * 250
+            )
+            player.arenaRating = (player.arenaRating + result.ratingDelta).coerceAtLeast(0)
             if (won) {
                 match.wins += 1
-                match.rankedPoints += 25
+                match.rankedPoints = (match.rankedPoints + result.ratingDelta.coerceAtLeast(1)).coerceAtLeast(0)
+                match.creditsWon += result.payoutCredits
+                player.credits = MarketModel.safeAdd(player.credits.toLong(), result.payoutCredits.toLong()).toInt()
             } else {
                 match.losses += 1
-                match.rankedPoints = (match.rankedPoints - 12).coerceAtLeast(0)
+                // (§5, #484) A loss no longer slams the ladder back towards zero.
+                match.rankedPoints = (match.rankedPoints - 8).coerceAtLeast(0)
             }
             if (won && (match.bestTimeSec == 0f || timeSec < match.bestTimeSec)) match.bestTimeSec = timeSec
             return Localization.text(
@@ -19090,13 +19535,45 @@ class GameEngine(
             val duel = player.duelRequests.firstOrNull { it.id == duelId }
                 ?: return Localization.text(language, "لا مبارزة بهذا الرقم", "No such duel")
             if (duel.finished) return Localization.text(language, "المبارزة منتهية", "Duel already finished")
-            if (playerWon) duel.roundsWon++ else duel.roundsLost++
+            // (§5, #483) A duel is not resolved in one frame: rounds are spaced out.
+            if (duel.nextRoundInSec > 0f) {
+                return Localization.text(
+                    language,
+                    "الجولة التالية بعد ${duel.nextRoundInSec.toInt()} ث",
+                    "Next round in ${duel.nextRoundInSec.toInt()}s"
+                )
+            }
+            duel.nextRoundInSec = CombatModel.roundCooldown(duel.roundsWon + duel.roundsLost, 4f)
+            // (§5, #481, #482) The caller's claim is checked against pilot skill and the
+            // ships' real condition; the old hull floor only tinted the HUD.
+            val roundWon = CombatModel.duelRoundOutcome(
+                attackerSkill = (player.combatRankIndex / 8f).coerceIn(0f, 1f),
+                defenderSkill = duel.opponentSkill,
+                attackerHullFrac = player.hull / player.maxHull().coerceAtLeast(1f),
+                defenderHullFrac = duel.hullFloorPct / 100f,
+                attackerHeatFrac = player.heat / 100f,
+                roll = Random.nextFloat()
+            )
+            if (roundWon) duel.roundsWon++ else duel.roundsLost++
             player.hull = player.hull.coerceAtLeast(player.maxHull() * (duel.hullFloorPct / 100f))
             if (duel.finished) {
                 duel.accepted = true
                 if (duel.roundsWon > duel.roundsLost) {
                     player.duelsWon += 1
-                    player.credits += 60_000
+                    // (§5, #484, #488) Payout follows the rating model rather than a flat
+                    // 60 000 that ignored the opponent entirely.
+                    val reward = CombatModel.arenaResult(
+                        playerRating = player.arenaRating,
+                        opponentRating = (duel.opponentSkill * 1_200f).toInt() + 400,
+                        won = true,
+                        timeSec = 60f,
+                        parTimeSec = 90f,
+                        creditsStake = 60_000
+                    )
+                    player.arenaRating = (player.arenaRating + reward.ratingDelta).coerceAtLeast(0)
+                    player.credits = MarketModel.safeAdd(player.credits.toLong(), reward.payoutCredits.toLong()).toInt()
+                } else {
+                    player.arenaRating = (player.arenaRating - 12).coerceAtLeast(0)
                 }
                 return Localization.text(
                     language,

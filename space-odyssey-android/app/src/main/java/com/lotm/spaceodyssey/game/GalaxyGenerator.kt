@@ -402,7 +402,12 @@ object ProceduralGalaxy {
         return found.sortedBy { it.galPosLy.distanceSqTo(centerLy) }.take(maxCount)
     }
 
-    fun buildSystemFromSummary(summary: StarSummary, storySystems: List<StarSystem>): StarSystem {
+    fun buildSystemFromSummary(
+        summary: StarSummary,
+        storySystems: List<StarSystem>,
+        /** (§5, #403) Player combat rank, so a veteran meets a veteran. */
+        combatRankIndex: Int = 0
+    ): StarSystem {
         if (summary.storyIndex in storySystems.indices) {
             return storySystems[summary.storyIndex]
         }
@@ -646,7 +651,10 @@ object ProceduralGalaxy {
             hasBoss = summary.dangerLevel >= 4,
             bossNameAr = "حارس القطاع الشارد",
             bossNameEn = "Sector Rogue Dreadnought",
-            rng = rng
+            rng = rng,
+            // (§5, #403) The generator reads the player's combat rank instead of always
+            // assuming a novice.
+            combatRankIndex = combatRankIndex
         )
 
         val comets = mutableListOf<ActiveComet>()
@@ -3654,28 +3662,44 @@ object GalaxyGenerator {
         hasBoss: Boolean,
         bossNameAr: String,
         bossNameEn: String,
-        rng: Random
+        rng: Random,
+        /** (§5, #401, #403) Combat rank feeding the difficulty curve, 0..8. */
+        combatRankIndex: Int = 0,
+        /** (§5, #411) Allies already escorting the player, so a fight is not an ambush. */
+        playerAllies: Int = 0
     ): MutableList<EnemyShip> {
-        val enemies = ArrayList<EnemyShip>(count + 4)
-        for (i in 0 until count) {
+        // (§5, #402) The scaled level is now the input the enemies are actually built from,
+        // instead of a number that was computed for a banner and then discarded.
+        val level = CombatModel.scaledPirateLevel(danger, combatRankIndex)
+        val eliteChance = CombatModel.eliteSpawnChancePct(danger, combatRankIndex)
+        // (§5, #411) Even in a dangerous system the player is not swarmed 7-to-1.
+        val spawnCount = CombatModel.balancedOpponentCount(count, playerAllies, combatRankIndex)
+        val enemies = ArrayList<EnemyShip>(spawnCount + 4)
+        for (i in 0 until spawnCount) {
             val a = rng.nextDouble() * (2.0 * PI)
             val d = 8_000.0 + rng.nextDouble() * 32_000.0
             val anchor = center + Vec3d(cos(a) * d, (rng.nextDouble() - 0.5) * 6_000.0, sin(a) * d)
-            val isSniper = i == count - 1 && count >= 3
+            val isSniper = i == spawnCount - 1 && spawnCount >= 3
+            // (§5, #422, #423) The elite roll actually happens, at the documented chance.
+            val rolledElite = CombatModel.rollElite(eliteChance, rng.nextFloat())
             val rank = when {
                 isSniper -> EnemyRank.SNIPER
-                i % 3 == 2 || danger >= 4 -> EnemyRank.ELITE
+                rolledElite -> EnemyRank.ELITE
                 i % 2 == 1 || danger >= 2 -> EnemyRank.VETERAN
                 else -> EnemyRank.NOVICE
             }
-            val rankMult = when (rank) {
-                EnemyRank.ELITE -> 1.45f
-                EnemyRank.VETERAN -> 1.2f
-                EnemyRank.SNIPER -> 1.15f
-                else -> 1.0f
+            // (§5, #401, #403) Stats come from the curve, not from a per-rank fudge factor
+            // sprinkled at the call site.
+            val stats = CombatModel.enemyStats(rank, level)
+            val maxHp = stats.maxHp
+            val maxSh = stats.maxShield
+            val doctrine = when {
+                isSniper -> CombatDoctrine.SNIPER
+                rank == EnemyRank.ELITE && i % 2 == 0 -> CombatDoctrine.MISSILE_BOAT
+                rank == EnemyRank.ELITE -> CombatDoctrine.BERSERKER
+                rank == EnemyRank.VETERAN -> CombatDoctrine.SKIRMISHER
+                else -> CombatDoctrine.BRAWLER
             }
-            val maxHp = (80f + danger * 35f) * rankMult
-            val maxSh = (45f + danger * 28f) * rankMult
             enemies.add(
                 EnemyShip(
                     id = "${prefix}_pirate_$i",
@@ -3688,12 +3712,16 @@ object GalaxyGenerator {
                     maxShield = maxSh,
                     scaleMeters = if (isSniper) 16f else 14f,
                     isBoss = false,
-                    bountyCredits = ((220 + danger * 110) * rankMult).toInt(),
+                    bountyCredits = CombatModel.combatReward(220 + danger * 110, level, rank),
                     homeAnchor = anchor,
                     patrolAngle = rng.nextFloat() * 6.28f,
                     faction = EnemyFaction.PIRATE,
                     rank = rank,
-                    isSniper = isSniper
+                    isSniper = isSniper,
+                    doctrine = doctrine,
+                    combatLevel = level,
+                    missileSalvo = if (doctrine == CombatDoctrine.MISSILE_BOAT) 2 else 0,
+                    fireCooldown = doctrine.fireIntervalSec * (0.75f + rng.nextFloat() * 0.5f)
                 )
             )
         }
@@ -3719,7 +3747,9 @@ object GalaxyGenerator {
                     homeAnchor = posA,
                     patrolAngle = rng.nextFloat() * 6.28f,
                     faction = if (isSec) EnemyFaction.SECURITY else EnemyFaction.ALLIED_PATROL,
-                    rank = if (isSec) EnemyRank.SECURITY else EnemyRank.ALLY_PATROL
+                    rank = if (isSec) EnemyRank.SECURITY else EnemyRank.ALLY_PATROL,
+                    doctrine = CombatDoctrine.PEACEKEEPER,
+                    combatLevel = level
                 )
             )
         }
@@ -3741,7 +3771,9 @@ object GalaxyGenerator {
                     bountyCredits = 650 + danger * 150,
                     homeAnchor = sPos,
                     faction = EnemyFaction.SENTINEL,
-                    rank = EnemyRank.SENTINEL
+                    rank = EnemyRank.SENTINEL,
+                    doctrine = CombatDoctrine.SNIPER,
+                    combatLevel = level
                 )
             )
         }
@@ -3766,7 +3798,10 @@ object GalaxyGenerator {
                     homeAnchor = bossPos,
                     faction = EnemyFaction.PIRATE,
                     rank = if (isCap) EnemyRank.CAPITAL else EnemyRank.BOSS,
-                    isCapitalShip = isCap
+                    isCapitalShip = isCap,
+                    doctrine = if (isCap) CombatDoctrine.CAPITAL else CombatDoctrine.BERSERKER,
+                    combatLevel = level,
+                    missileSalvo = 3
                 )
             )
         }

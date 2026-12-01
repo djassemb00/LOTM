@@ -1002,7 +1002,17 @@ class ShockwaveRing(
 )
 
 enum class EnemyAiState {
-    PATROL, ENGAGE, EVADE
+    PATROL,
+    ENGAGE,
+    EVADE,
+    /** (§5, #406) Too weak to win — running, not fighting. */
+    RETREAT,
+    /** (§5, #406) Disengaging to regroup before committing again. */
+    DISENGAGE,
+    /** (§5, #407) Moving to help a wingman instead of chasing the player. */
+    SUPPORT,
+    /** (§5, #412) Holding the long-range band for a railgun. */
+    STRAFE
 }
 
 enum class SubTargetSystem(val nameAr: String, val nameEn: String) {
@@ -1105,6 +1115,28 @@ enum class EnemyFaction {
     PIRATE, ALLIED_PATROL, SECURITY, SENTINEL
 }
 
+/**
+ * (§5, #404) How a specific ship fights. Before this, every enemy ran the same state
+ * machine with the same fire interval and the same range, so "veteran" and "elite" were
+ * only labels on a health bar.
+ */
+enum class CombatDoctrine(val preferredBand: CombatBand, val fireIntervalSec: Float, val retreatAtStrength: Float) {
+    /** Close in and keep shooting; the common raider. */
+    BRAWLER(CombatBand.CLOSE, 1.25f, 0.18f),
+    /** Holds the medium band, uses cover, disengages early. */
+    SKIRMISHER(CombatBand.MEDIUM, 1.6f, 0.34f),
+    /** Stays at long range with the railgun and never brawls. */
+    SNIPER(CombatBand.LONG, 2.1f, 0.28f),
+    /** Launches salvos and reloads out of range. */
+    MISSILE_BOAT(CombatBand.MEDIUM, 3.4f, 0.4f),
+    /** Never retreats, ignores heat warnings. */
+    BERSERKER(CombatBand.POINT_BLANK, 0.85f, 0.05f),
+    /** Capital ship: slow, heavy, fires constantly. */
+    CAPITAL(CombatBand.MEDIUM, 0.55f, 0f),
+    /** Security force: disciplined, breaks off at low strength to call backup. */
+    PEACEKEEPER(CombatBand.MEDIUM, 1.4f, 0.3f)
+}
+
 enum class WingmanCommand(val nameAr: String, val nameEn: String) {
     ATTACK_TARGET("هاجم هدفي", "ATK TGT"),
     DEFEND_PLAYER("احمِ سفينتي", "DEFEND"),
@@ -1186,7 +1218,18 @@ class EnemyShip(
     var demandAccepted: Boolean = false,
     var surrendered: Boolean = false,
     var spinOutAngle: Float = 0f,
-    var weakPointFlash: Float = 0f
+    var weakPointFlash: Float = 0f,
+    /** (§5, #404, #410) Behavioural doctrine; two raiders no longer fly the same machine. */
+    var doctrine: CombatDoctrine = CombatDoctrine.BRAWLER,
+    /** (§5, #410) Current heat, respected the same way the player's is. */
+    var heat: Float = 0f,
+    /** (§5, #403) Level this ship was actually built at. */
+    val combatLevel: Int = 1,
+    /** (§5, #408, #409) Missiles in the tube and time to reload. */
+    var missileSalvo: Int = 0,
+    var missileReloadTimer: Float = 0f,
+    /** (§5, #407) Wingman this ship will move to support. */
+    var wingmanId: String? = null
 ) {
     val alive: Boolean get() = hp > 0f && !surrendered
     val isHostileToPlayer: Boolean get() = faction == EnemyFaction.PIRATE || faction == EnemyFaction.SENTINEL
@@ -1584,6 +1627,25 @@ class PlayerState {
     var level: Int = 1
 
     var missiles: Int = 4
+    // ---- §5 combat state that used to live only in the HUD ----
+    /** (§5, #474) Missiles reload on a timer instead of refilling for free. */
+    var missileReloadTimer: Float = 0f
+    /** (§5, #446, #447) Selected target subsystem — aiming at an engine now does something. */
+    var aimedSubsystem: SubTargetSystem = SubTargetSystem.HULL
+    /** (§5, #495) Aim assist tolerance, 0 = off. */
+    var aimAssistLevel: Int = 0
+    /** (§5, #491) Consecutive engagements since the player last docked or rested. */
+    var engagementsSinceBreak: Int = 0
+    /** (§5, #491) Minutes of continuous play in this session. */
+    var minutesPlayedThisSession: Float = 0f
+    /** (§5, #494) Tutorial hints already shown. */
+    val tutorialHintsSeen: MutableSet<String> = HashSet()
+    /** (§5, #465, #466) Times the player fired inside a station no-fire zone. */
+    var noFireZoneViolations: Int = 0
+    /** (§5, #484) Arena rating used for matchmaking and payout. */
+    var arenaRating: Int = 1000
+    /** (§5, #452) Why the last target lock ended, shown to the player. */
+    var lockLossReason: String = ""
     var laserCooldown: Float = 0f
     var missileCooldown: Float = 0f
     var shieldRegenDelay: Float = 0f
@@ -1678,6 +1740,8 @@ class PlayerState {
     var fleetCarrierOwned: Boolean = false
     var shipInsurancePaid: Boolean = true
     var escapePodCount: Int = 0
+    /** (§5, #433) Repair bay tier 0..3 — affects crew survival, not cosmetics. */
+    var medBayTier: Int = 0
     var storedShips: MutableMap<ShipHullType, Long> = HashMap()
 
     var inShipInterior: Boolean = false
@@ -6153,7 +6217,14 @@ class ArenaMatch(
     var wins: Int = 0,
     var losses: Int = 0,
     var bestTimeSec: Float = 0f,
-    var rankedPoints: Int = 0
+    var rankedPoints: Int = 0,
+    /** (§5, #485, #488, #490) Opponent standing that the round is scored against. */
+    var opponentRating: Int = 1000,
+    /** (§5, #487) Each arena has its own hazard profile instead of one generator. */
+    var hazardProfile: String = "open",
+    /** (§5, #489) Credits earned in this arena, kept apart from campaign credits. */
+    var creditsWon: Int = 0,
+    var parTimeSec: Float = 95f
 ) {
     val winRatePct: Float get() = if (roundsPlayed == 0) 0f else wins.toFloat() / roundsPlayed * 100f
 }
@@ -6390,7 +6461,11 @@ class DuelRequest(
     var roundsWon: Int = 0,
     var roundsLost: Int = 0,
     var safeMode: Boolean = true,
-    var hullFloorPct: Float = 25f
+    var hullFloorPct: Float = 25f,
+    /** (§5, #483) Seconds until the next round may start. */
+    var nextRoundInSec: Float = 0f,
+    /** (§5, #482) Opponent skill 0..1 that actually decides rounds. */
+    var opponentSkill: Float = 0.5f
 ) {
     val finished: Boolean get() = roundsWon > rounds / 2 || roundsLost > rounds / 2
 }
