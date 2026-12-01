@@ -12863,8 +12863,7 @@ class GameEngine(
                 logEntriesCount = player.trafficLogEntries.size,
                 shipsScannedTotal = player.shipsScannedTotal,
                 trafficScanMode = player.civilianScansMade > 0
-            )
-
+            ),
             // Section 14 HUD: Story, Narrative & Branching Missions (651-700)
             storyHud = StoryHudSnapshot(
                 chapterIndex = activeChapter()?.index ?: player.storyChaptersCompleted,
