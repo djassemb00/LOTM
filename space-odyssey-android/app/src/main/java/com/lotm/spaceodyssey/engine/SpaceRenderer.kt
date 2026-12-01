@@ -12,6 +12,7 @@ import com.lotm.spaceodyssey.game.FireGroup
 import com.lotm.spaceodyssey.game.FlightDomain
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.LocalNebulaCloud
+import com.lotm.spaceodyssey.game.CivilianVesselRole
 import com.lotm.spaceodyssey.game.MegastructureKind
 import com.lotm.spaceodyssey.game.MajorFaction
 import com.lotm.spaceodyssey.game.Moon
@@ -1667,6 +1668,90 @@ class SpaceRenderer(
                 s.setMat4("uModel", modelMat)
                 drawLitObject(s, wreckModels[dIdx % 9] ?: asteroidModels[dIdx % 9], unitBoxMesh, 0.42f)
             }
+
+            // Section 13 (#601-#650): living civilian traffic, wake clouds & ghost contacts.
+            for (tv in sys.trafficVessels) {
+                if (tv.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val tScale = when (tv.role) {
+                    CivilianVesselRole.HEAVY_FREIGHTER -> 420f
+                    CivilianVesselRole.LUXURY_CRUISER -> 460f
+                    CivilianVesselRole.MILITARY_CONVOY -> 440f
+                    CivilianVesselRole.GHOST_DRONE -> 300f
+                    CivilianVesselRole.ALIEN_SCOUT -> 260f
+                    else -> 190f
+                }
+                Mat4.composeTRS(
+                    (tv.pos - smoothCamPos).toVec3(),
+                    Quat.fromAxisAngle(Vec3.UP, tv.phase),
+                    Vec3(tScale, tScale, tScale),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                val c = tv.factionColor
+                when {
+                    tv.hostileToPlayer -> s.setVec3("uTintColor", 1.15f, 0.42f, 0.38f)
+                    tv.role == CivilianVesselRole.SYSTEM_AUTHORITY -> s.setVec3("uTintColor", 0.55f, 0.85f, 1.25f)
+                    else -> s.setVec3("uTintColor", c.r * 0.8f + 0.25f, c.g * 0.8f + 0.25f, c.b * 0.8f + 0.25f)
+                }
+                s.setFloat("uEmissive", if (tv.scannedByPlayer) 0.32f else 0.16f)
+                drawLitObject(s, stationModels[(abs(tv.id.hashCode()) % 7)], stationMesh, 0.55f)
+                // (#607) Maintenance shuttles show welding spark glints.
+                if (tv.role == CivilianVesselRole.MAINTENANCE_SHUTTLE && (engine.totalTime * 2f).toInt() % 3 == 0) {
+                    s.setVec3("uTintColor", 0.8f, 1.2f, 1.4f)
+                    s.setFloat("uEmissive", 0.85f)
+                }
+            }
+            // (#618) FSD wake clouds expand and fade.
+            for (wake in sys.wakeClouds) {
+                if (wake.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val fade = (wake.lifeSeconds / 42f).coerceIn(0.05f, 1f)
+                val size = 620f * (1.6f - fade)
+                Mat4.composeTRS(
+                    (wake.pos - smoothCamPos).toVec3(),
+                    Quat.IDENTITY,
+                    Vec3(size, size, size),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                if (wake.isHighWake) s.setVec3("uTintColor", 0.72f, 0.42f, 1.25f) else s.setVec3("uTintColor", 0.35f, 0.85f, 1.2f)
+                s.setFloat("uEmissive", 0.30f * fade + 0.08f)
+                drawLitObject(s, null, warpGateMesh, 0.2f)
+            }
+            // (#637, #628, #638) Ghost contacts flicker on sensors.
+            for (ghost in sys.ghostContacts) {
+                if (ghost.vanished || ghost.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val flick = 0.25f + 0.55f * abs(sin(engine.totalTime * 5.2f))
+                Mat4.composeTRS(
+                    (ghost.pos - smoothCamPos).toVec3(),
+                    Quat.fromAxisAngle(Vec3(0.2f, 1f, 0.1f), engine.totalTime * 0.4f),
+                    Vec3(240f, 240f, 240f),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                when (ghost.ghostKind) {
+                    "ALIEN" -> s.setVec3("uTintColor", 0.55f, 1.25f, 1.0f)
+                    "STEALTH" -> s.setVec3("uTintColor", 0.62f, 0.62f, 0.72f)
+                    else -> s.setVec3("uTintColor", 1.1f, 0.95f, 0.55f)
+                }
+                s.setFloat("uEmissive", flick * 0.8f)
+                drawLitObject(s, null, octaMesh, 0.8f)
+            }
+            // (#611) Incident flares light up skirmish sites.
+            for (inc in sys.trafficIncidents) {
+                if (inc.resolved || inc.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val flare = 0.35f + 0.6f * abs(sin(engine.totalTime * 6.5f))
+                Mat4.composeTRS(
+                    (inc.pos - smoothCamPos).toVec3(),
+                    Quat.IDENTITY,
+                    Vec3(900f, 900f, 900f),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", 1.3f, 0.72f, 0.35f)
+                s.setFloat("uEmissive", flare)
+                drawLitObject(s, null, octaMesh, 0.7f)
+            }
+            s.setFloat("uEmissive", 0.04f)
 
             // Section 12 (#551, #559, #560, #561, #563, #565, #567, #569, #580, #595):
             // living megastructures — rings, elevators, dish arrays, mirror wings, hulks.

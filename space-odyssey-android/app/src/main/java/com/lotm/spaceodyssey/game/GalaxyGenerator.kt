@@ -2060,11 +2060,343 @@ object GalaxyGenerator {
         populateSection10Mining(sys, rng)
         populateSection11Science(sys, rng)
         populateSection12Stations(sys, rng)
+        populateSection13Traffic(sys, rng)
     }
 
     // =========================================================================
     // Section 12 (#551-#600): Space Stations & Living Megastructures
     // =========================================================================
+    /** Section 13 (#601-#650): living civilian traffic, wakes, rivals & skill profiles. */
+    fun populateSection13Traffic(sys: StarSystem, rng: Random) {
+        val anchor = sys.stations.firstOrNull()?.pos ?: Vec3d(60_000.0, 0.0, 0.0)
+        val gate = sys.warpGates.firstOrNull()?.pos ?: anchor
+        val danger = sys.dangerLevel.coerceIn(1, 5)
+
+        fun vessel(
+            role: CivilianVesselRole,
+            idx: Int,
+            arName: String,
+            enName: String,
+            base: Vec3d,
+            radius: Double,
+            phase: Float
+        ): TrafficVessel {
+            val transponder = when (role) {
+                CivilianVesselRole.SYSTEM_AUTHORITY -> "AUTH"
+                CivilianVesselRole.RIVAL_BOUNTY_HUNTER -> "BOUNTY"
+                CivilianVesselRole.MILITARY_CONVOY, CivilianVesselRole.MILITARY_ESCORT -> "MIL"
+                CivilianVesselRole.SMUGGLER, CivilianVesselRole.PIRATE_DECOY -> "?????"
+                CivilianVesselRole.ALIEN_SCOUT, CivilianVesselRole.GHOST_DRONE -> "UNKNOWN"
+                else -> "CIV"
+            }
+            val baseSpeed = when (role) {
+                CivilianVesselRole.HEAVY_FREIGHTER -> 90.0
+                CivilianVesselRole.PASSENGER_BUS -> 260.0
+                CivilianVesselRole.MINING_FLEET -> 70.0
+                CivilianVesselRole.SYSTEM_AUTHORITY -> 380.0
+                CivilianVesselRole.RIVAL_BOUNTY_HUNTER -> 420.0
+                CivilianVesselRole.MILITARY_CONVOY -> 140.0
+                CivilianVesselRole.MAINTENANCE_SHUTTLE -> 110.0
+                CivilianVesselRole.SCIENCE_VESSEL -> 180.0
+                CivilianVesselRole.FUEL_RATTLER -> 300.0
+                CivilianVesselRole.LUXURY_CRUISER -> 120.0
+                CivilianVesselRole.SMUGGLER -> 520.0
+                CivilianVesselRole.PIRATE_DECOY -> 240.0
+                CivilianVesselRole.GAS_HARVESTER -> 80.0
+                CivilianVesselRole.RACING_SKIPPER -> 620.0
+                CivilianVesselRole.GHOST_DRONE -> 150.0
+                CivilianVesselRole.ALIEN_SCOUT -> 700.0
+                CivilianVesselRole.HIDDEN_SURVEYOR -> 210.0
+                CivilianVesselRole.MILITARY_ESCORT -> 200.0
+            } * (0.85 + rng.nextFloat() * 0.3)
+            val hostiles = role == CivilianVesselRole.SMUGGLER || role == CivilianVesselRole.PIRATE_DECOY ||
+                role == CivilianVesselRole.ALIEN_SCOUT || role == CivilianVesselRole.GHOST_DRONE
+            return TrafficVessel(
+                id = "traffic_${sys.id}_${role.name}_$idx",
+                role = role,
+                nameAr = arName,
+                nameEn = enName,
+                pos = base + Vec3d(cos(phase.toDouble()) * radius, (rng.nextFloat() - 0.3f) * 2_800.0, sin(phase.toDouble()) * radius),
+                routeAnchor = base,
+                routeRadiusMeters = radius,
+                phase = phase,
+                speedMps = baseSpeed,
+                transponder = transponder,
+                factionColor = when (role) {
+                    CivilianVesselRole.MILITARY_CONVOY, CivilianVesselRole.MILITARY_ESCORT -> MajorFaction.FRONTIER_EMPIRE
+                    CivilianVesselRole.PIRATE_DECOY, CivilianVesselRole.SMUGGLER -> MajorFaction.CORSAIR_CLANS
+                    CivilianVesselRole.MINING_FLEET -> MajorFaction.MINING_SYNDICATE
+                    CivilianVesselRole.LUXURY_CRUISER, CivilianVesselRole.PASSENGER_BUS -> MajorFaction.INDEPENDENT_TRADERS
+                    CivilianVesselRole.ALIEN_SCOUT, CivilianVesselRole.GHOST_DRONE -> MajorFaction.AURELIAN_CONSORTIUM
+                    else -> sys.controllingFaction
+                },
+                hostileToPlayer = hostiles,
+                cargoLoot = when (role) {
+                    CivilianVesselRole.HEAVY_FREIGHTER -> ResourceType.entries[(rng.nextInt(ResourceType.entries.size))]
+                    CivilianVesselRole.SMUGGLER -> ResourceType.entries[(rng.nextInt(ResourceType.entries.size))]
+                    CivilianVesselRole.MINING_FLEET -> ResourceType.entries[(rng.nextInt(ResourceType.entries.size))]
+                    CivilianVesselRole.GAS_HARVESTER -> ResourceType.HYDROGEN_FUEL
+                    else -> null
+                },
+                cargoTons = role.cargoTons / 4 + rng.nextInt(24),
+                escortedBy = when (role) {
+                    CivilianVesselRole.HEAVY_FREIGHTER -> 1 + rng.nextInt(2)
+                    CivilianVesselRole.MILITARY_CONVOY -> 3 + rng.nextInt(3)
+                    CivilianVesselRole.LUXURY_CRUISER -> 2
+                    else -> 0
+                },
+                shipHullName = when (role) {
+                    CivilianVesselRole.HEAVY_FREIGHTER -> "Type-9 Heavy"
+                    CivilianVesselRole.PASSENGER_BUS -> "Orca Liner"
+                    CivilianVesselRole.SYSTEM_AUTHORITY -> "Viper MkIV"
+                    CivilianVesselRole.MILITARY_CONVOY -> "Imperial Cutter"
+                    CivilianVesselRole.SMUGGLER -> "Krait Phantom"
+                    CivilianVesselRole.LUXURY_CRUISER -> "Beluga Liner"
+                    CivilianVesselRole.GHOST_DRONE -> "Guardian Sentinel"
+                    else -> "Cobra MkIII"
+                }
+            )
+        }
+
+        // (#601) Heavy freighters arriving/departing the main station.
+        val freighterCount = 2 + rng.nextInt(2) + (if (danger <= 2) 1 else 0)
+        for (i in 0 until freighterCount) {
+            val names = listOf(
+                "ناقلة الحمولة الثقيلة" to "Heavy Hauler",
+                "شاحنة الخام المدارية" to "Orbital Ore Truck",
+                "سفينة الإمداد الكبرى" to "Bulk Supply Ship",
+                "ناقلة الحاويات" to "Container Carrier"
+            )
+            val n = names[i % names.size]
+            sys.trafficVessels.add(
+                vessel(
+                    CivilianVesselRole.HEAVY_FREIGHTER, i,
+                    "${n.first} ${i + 1}", "${n.second} ${i + 1}",
+                    anchor, 34_000.0 + i * 4_000.0, i * 1.7f + rng.nextFloat()
+                )
+            )
+        }
+        // (#602) Passenger shuttles between stations, bases and inhabited moons.
+        for (i in 0 until 2 + rng.nextInt(2)) {
+            sys.trafficVessels.add(
+                vessel(
+                    CivilianVesselRole.PASSENGER_BUS, i,
+                    "حافلة ركاب ${sys.nameAr} #${i + 1}", "${sys.nameEn} Shuttle #${i + 1}",
+                    anchor, 22_000.0 + i * 3_000.0, 2.1f * i + rng.nextFloat()
+                )
+            )
+        }
+        // (#603) Friendly mining fleets working the belts with escorts.
+        val rockAnchor = sys.asteroids.firstOrNull()?.pos
+            ?: anchor + Vec3d(90_000.0, 0.0, 40_000.0)
+        if (rockAnchor != null && rng.nextFloat() < 0.75f) {
+            for (i in 0 until 2 + rng.nextInt(3)) {
+                sys.trafficVessels.add(
+                    vessel(
+                        CivilianVesselRole.MINING_FLEET, i,
+                        "سفينة تعدين صديقة #${i + 1}", "Friendly Miner #${i + 1}",
+                        rockAnchor, 12_000.0 + i * 2_500.0, rng.nextFloat() * 6.28f
+                    )
+                )
+            }
+        }
+        // (#604) System Authority vessels performing scans.
+        for (i in 0 until 1 + (if (danger >= 3) 1 else 0)) {
+            sys.trafficVessels.add(
+                vessel(
+                    CivilianVesselRole.SYSTEM_AUTHORITY, i,
+                    "دورية سلطة ${sys.nameAr} #${i + 1}", "${sys.nameEn} Authority #${i + 1}",
+                    anchor, 30_000.0, rng.nextFloat() * 6.28f
+                )
+            )
+        }
+        // (#605) Rival bounty hunters chasing the same prey.
+        if (sys.enemies.any { it.alive && it.isHostileToPlayer } && rng.nextFloat() < 0.5f) {
+            sys.trafficVessels.add(
+                vessel(
+                    CivilianVesselRole.RIVAL_BOUNTY_HUNTER, 0,
+                    "صائد جوائز منافس ${sys.nameAr}", "Rival Bounty Hunter ${sys.nameEn}",
+                    anchor, 40_000.0, rng.nextFloat() * 6.28f
+                )
+            )
+        }
+        // (#606) Military supply convoys in tight formation.
+        if (danger >= 3 || sys.atBorderWarWith != null) {
+            for (i in 0 until 3) {
+                sys.trafficVessels.add(
+                    vessel(
+                        CivilianVesselRole.MILITARY_CONVOY, i,
+                        "قافلة إمداد عسكرية #${i + 1}", "Military Supply Convoy #${i + 1}",
+                        anchor, 26_000.0 + i * 900.0, 0.4f + i * 0.22f
+                    )
+                )
+            }
+            sys.trafficVessels.add(
+                vessel(
+                    CivilianVesselRole.MILITARY_ESCORT, 0,
+                    "مركبة مرافقة الأسطول", "Fleet Escort Wing",
+                    anchor, 26_000.0, 1.1f
+                )
+            )
+        }
+        // (#607) Maintenance shuttles welding station panels.
+        for (i in 0 until 1 + rng.nextInt(2)) {
+            sys.trafficVessels.add(
+                vessel(
+                    CivilianVesselRole.MAINTENANCE_SHUTTLE, i,
+                    "مكوك صيانة #${i + 1}", "Maintenance Shuttle #${i + 1}",
+                    anchor, 9_000.0 + i * 1_200.0, rng.nextFloat() * 6.28f
+                )
+            )
+        }
+        // (#608) Science survey vessels studying anomalies.
+        val anomaly = sys.anomalySites.firstOrNull()?.pos ?: sys.planets.firstOrNull()?.pos
+        if (anomaly != null) {
+            sys.trafficVessels.add(
+                vessel(
+                    CivilianVesselRole.SCIENCE_VESSEL, 0,
+                    "سفينة مسح علمية", "Science Survey Vessel",
+                    anomaly, 42_000.0, rng.nextFloat() * 6.28f
+                )
+            )
+        }
+        // (#609) Fuel rats / rescue ships loitering near lanes.
+        sys.trafficVessels.add(
+            vessel(
+                CivilianVesselRole.FUEL_RATTLER, 0,
+                "سفينة نجدة ووقود", "Fuel Rat Rescue Ship",
+                anchor, 48_000.0, rng.nextFloat() * 6.28f
+            )
+        )
+        // (#610) Luxury cruisers orbiting gas giants / nebulae.
+        val gas = sys.planets.firstOrNull { it.type == PlanetType.GAS_GIANT } ?: sys.planets.firstOrNull()
+        if (gas != null && rng.nextFloat() < 0.6f) {
+            sys.trafficVessels.add(
+                vessel(
+                    CivilianVesselRole.LUXURY_CRUISER, 0,
+                    "سفينة سياحية فاخرة", "Luxury Cruise Liner",
+                    gas.pos, gas.radiusMeters * 3.5, rng.nextFloat() * 6.28f
+                )
+            )
+        }
+        // (#621) Fast smugglers that bolt when scanned.
+        if (danger >= 2) {
+            for (i in 0 until 1 + rng.nextInt(2)) {
+                sys.trafficVessels.add(
+                    vessel(
+                        CivilianVesselRole.SMUGGLER, i,
+                        "سفينة تهريب سريعة #${i + 1}", "Fast Smuggler #${i + 1}",
+                        gate, 46_000.0, rng.nextFloat() * 6.28f
+                    )
+                )
+            }
+        }
+        // (#620) Pirate decoys pretending to be rescue ships.
+        if (rng.nextFloat() < 0.3f) {
+            sys.trafficVessels.add(
+                vessel(
+                    CivilianVesselRole.PIRATE_DECOY, 0,
+                    "سفينة إنقاذ مشبوهة", "Suspicious Rescue Ship",
+                    anchor, 36_000.0, rng.nextFloat() * 6.28f
+                )
+            )
+        }
+        // (#631) Gas harvesters skimming gas giants.
+        if (gas != null) {
+            sys.trafficVessels.add(
+                vessel(
+                    CivilianVesselRole.GAS_HARVESTER, 0,
+                    "سفينة حصاد غاز", "Gas Harvester",
+                    gas.pos, gas.radiusMeters * 1.6, rng.nextFloat() * 6.28f
+                )
+            )
+        }
+        // (#642) Unarmed racing skippers practising near moons.
+        val moonAnchor = sys.planets.firstOrNull { it.moons.isNotEmpty() }?.moons?.first()?.pos
+        if (moonAnchor != null) {
+            for (i in 0 until 2) {
+                sys.trafficVessels.add(
+                    vessel(
+                        CivilianVesselRole.RACING_SKIPPER, i,
+                        "مركبة سباق #${i + 1}", "Racing Skipper #${i + 1}",
+                        moonAnchor, 7_500.0 + i * 1_400.0, rng.nextFloat() * 6.28f
+                    )
+                )
+            }
+        }
+        // (#637) Ancient wandering drones still running their patrol.
+        if (rng.nextFloat() < 0.35f) {
+            sys.ghostContacts.add(
+                GhostContact(
+                    id = "ghost_${sys.id}_drone",
+                    nameAr = "مركبة قديمة تائهة",
+                    nameEn = "Ancient Wandering Drone",
+                    pos = anchor + Vec3d(110_000.0, 4_000.0, -60_000.0),
+                    ghostKind = "ANCIENT",
+                    sensorTimeLeft = 26f
+                )
+            )
+        }
+        // (#628, #638) Stealth surveyors & alien scouts.
+        if (danger >= 3 && rng.nextFloat() < 0.45f) {
+            sys.ghostContacts.add(
+                GhostContact(
+                    id = "ghost_${sys.id}_stealth",
+                    nameAr = "سفينة مسح خفية",
+                    nameEn = "Stealth Surveyor",
+                    pos = anchor + Vec3d(-80_000.0, -2_000.0, 70_000.0),
+                    ghostKind = "STEALTH",
+                    sensorTimeLeft = 14f
+                )
+            )
+        }
+        if (rng.nextFloat() < 0.28f) {
+            sys.ghostContacts.add(
+                GhostContact(
+                    id = "ghost_${sys.id}_alien",
+                    nameAr = "كشّاف فضائي غريب",
+                    nameEn = "Alien Scout",
+                    pos = gate + Vec3d(24_000.0, 1_200.0, 12_000.0),
+                    ghostKind = "ALIEN",
+                    sensorTimeLeft = 18f
+                )
+            )
+        }
+        // (#627) Recurring named rival captains with grudges.
+        val titles = listOf(
+            Triple("الصقر الأحمر", "Red Falcon", "قرصان مخضرم"),
+            Triple("أرملة النيازك", "Meteor Widow", "قائدة سرب"),
+            Triple("جزار أوران", "Butcher of Oran", "زعيم عشيرة")
+        )
+        for ((i, t) in titles.withIndex()) {
+            sys.rivalCaptains.add(
+                RivalCaptain(
+                    id = "rival_${sys.id}_$i",
+                    nameAr = t.first,
+                    nameEn = t.second,
+                    titleAr = t.third,
+                    titleEn = "Veteran Raider",
+                    grudgeLevel = 1 + rng.nextInt(3),
+                    bountyOnPlayer = 400 * (i + 1)
+                )
+            )
+        }
+        // (#646) Skill profile scales with danger — tactics, not just HP.
+        sys.aiSkill = AiSkillProfile(
+            systemDanger = danger,
+            aimAccuracyPct = (38 + danger * 10).coerceAtMost(92),
+            manoeuvreSkillPct = (30 + danger * 12).coerceAtMost(95),
+            focusFirePct = (20 + danger * 12).coerceAtMost(88),
+            reactionSeconds = (1.6f - danger * 0.22f).coerceAtLeast(0.28f),
+            bossEscalationPct = (10 + danger * 5).coerceAtMost(45)
+        )
+        // (#633) Sector war celebration lighting.
+        sys.sectorWarWinner = sys.atBorderWarWith?.let { sys.controllingFaction }
+        sys.fleetCelebrationActive = sys.atBorderWarWith == null && rng.nextFloat() < 0.12f
+        sys.orbitalLaneDayHour = (rng.nextFloat() * 24f)
+        sys.gateQueueSize = rng.nextInt(4)
+    }
+
     fun populateSection12Stations(sys: StarSystem, rng: Random) {
         for ((si, st) in sys.stations.withIndex()) {
             // (#551, #556, #557, #560, #561) Architecture drives spin, mail slot and interiors.

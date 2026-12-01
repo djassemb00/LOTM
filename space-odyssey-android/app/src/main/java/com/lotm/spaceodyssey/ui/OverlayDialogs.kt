@@ -3679,4 +3679,285 @@ object OverlayDialogs {
         dialog.show()
     }
 
+
+    // =========================================================================
+    // Section 13: Navigation AI & Living Space Traffic dialog (601-650)
+    // =========================================================================
+    fun showTrafficDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
+        engine.clearHeldInputs()
+        engine.paused = true
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF04070F.toInt())
+            setPadding(24, 18, 24, 14)
+        }
+        val lang = engine.language
+        root.addView(makeText(ctx, Localization.trafficDialogTitle(lang), 16f, 0xFF34D399.toInt(), true))
+        val statusTv = makeText(ctx, "", 11.5f, 0xFF94A3B8.toInt())
+        root.addView(statusTv)
+        val tabRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        root.addView(tabRow)
+        val bodyScroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (ctx.resources.displayMetrics.heightPixels * 0.55f).toInt().coerceAtLeast(300)
+            ).apply { topMargin = 10 }
+        }
+        val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        bodyScroll.addView(body)
+        root.addView(bodyScroll)
+
+        val shortAr = listOf("جهات", "آثار", "حوادث", "اتصالات", "رفيق", "سجل")
+        val shortEn = listOf("CONTACTS", "WAKES", "EVENTS", "COMMS", "WING", "LOG")
+        var activeTab = 0
+        lateinit var dialog: AlertDialog
+
+        fun infoCard(txt: String, stroke: Int = 0xFF1E293B.toInt()) {
+            val tv = makeText(ctx, txt, 11.5f, 0xFFF1F5F9.toInt())
+            tv.background = sciFiCardBg(0xFF0A1120.toInt(), stroke)
+            tv.setPadding(14, 10, 14, 10)
+            tv.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 8 }
+            body.addView(tv)
+        }
+
+        fun sectionTitle(txt: String, color: Int = 0xFF34D399.toInt()) {
+            body.addView(makeText(ctx, txt, 13f, color, true).apply { setPadding(0, 6, 0, 4) })
+        }
+
+        fun actionButton(label: String, color: Int = 0xFF0E7490.toInt(), onAction: () -> String) {
+            val b = makeButton(ctx, label, bgColor = color) {
+                statusTv.text = onAction()
+                onSaved()
+            }
+            b.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 6 }
+            body.addView(b)
+        }
+
+        fun refreshStatus() {
+            val p = engine.player
+            val sys = engine.currentSystem()
+            statusTv.text = Localization.text(
+                lang,
+                "${sys.trafficVessels.size} سفينة · ${sys.wakeClouds.size} أثر · ${p.shipsScannedTotal} سفينة ممسوحة · سمعة مرورية ${p.trafficReputation}",
+                "${sys.trafficVessels.size} vessels · ${sys.wakeClouds.size} wakes · ${p.shipsScannedTotal} scanned · traffic rep ${p.trafficReputation}"
+            )
+        }
+
+        fun buildTab() {
+            body.removeAllViews()
+            val sys = engine.currentSystem()
+            val p = engine.player
+            when (activeTab) {
+                0 -> {
+                    sectionTitle(Localization.trfTrafficTitle(lang))
+                    val flow = sys.trafficFlow
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "نشطة: ${flow.vesselsActive} · راسية: ${flow.vesselsDocked} · في الطابور: ${flow.vesselsQueuedAtGate}\n" +
+                                "متوسط السرعة: ${flow.avgTrafficSpeedMps.toInt()} م/ث · حوادث: ${flow.incidentsActive}",
+                            "Active: ${flow.vesselsActive} · docked: ${flow.vesselsDocked} · queued: ${flow.vesselsQueuedAtGate}\n" +
+                                "Avg speed: ${flow.avgTrafficSpeedMps.toInt()} m/s · incidents: ${flow.incidentsActive}"
+                        ), 0xFF22D3EE.toInt()
+                    )
+                    sectionTitle(Localization.trfIffTitle(lang), 0xFF38BDF8.toInt())
+                    actionButton(Localization.btnHailVessel(lang)) { engine.hailNearestVessel() }
+                    actionButton(Localization.btnScanVessel(lang), 0xFF166534.toInt()) { engine.scanTrafficVessel() }
+                    actionButton(Localization.btnBrandish(lang), 0xFFF87171.toInt()) { engine.brandishWeaponsAtTraffic() }
+                    val nearest = sys.trafficVessels.minByOrNull { it.pos.distanceTo(p.pos) }
+                    for (v in sys.trafficVessels
+                        .filter { it.pos.distanceTo(p.pos) < 120_000.0 }
+                        .sortedBy { it.pos.distanceTo(p.pos) }
+                        .take(10)) {
+                        val iff = engine.iffFor(v)
+                        val distKm = (v.pos.distanceTo(p.pos) / 1000.0).toInt()
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${v.nameAr} [${iff.nameAr}]\n${v.role.nameAr} · ${v.transponder} · $distKm كم\n" +
+                                    "سرعة ${v.vel.length().toInt()} م/ث${if (v.scannedByPlayer) " · ممسوحة ✓" else ""}",
+                                "${v.nameEn} [${iff.nameEn}]\n${v.role.nameEn} · ${v.transponder} · $distKm km\n" +
+                                    "speed ${v.vel.length().toInt()} m/s${if (v.scannedByPlayer) " · scanned ✓" else ""}"
+                            ),
+                            iff.colorArgb
+                        )
+                    }
+                    if (nearest == null) infoCard(Localization.trfNoTraffic(lang), 0xFFF59E0B.toInt())
+                }
+                1 -> {
+                    sectionTitle(Localization.trfTabWakes(lang))
+                    actionButton(Localization.btnScanWake(lang)) { engine.scanWakeCloud() }
+                    actionButton(Localization.btnFollowWake(lang), 0xFF7C3AED.toInt()) { engine.followWakeCloud() }
+                    actionButton(Localization.btnLowWake(lang)) { engine.emitLowWake() }
+                    if (sys.wakeClouds.isEmpty()) {
+                        infoCard(Localization.trfWakesNone(lang), 0xFF334155.toInt())
+                    } else {
+                        for (w in sys.wakeClouds.sortedBy { it.pos.distanceTo(p.pos) }.take(8)) {
+                            val distKm = (w.pos.distanceTo(p.pos) / 1000.0).toInt()
+                            infoCard(
+                                Localization.text(
+                                    lang,
+                                    "${if (w.isHighWake) "قفز عالٍ" else "قفز منخفض"} · ${w.ownerNameAr}\n$distKm كم · يتبقى ${w.lifeSeconds.toInt()} ثانية${if (w.scanned) " · ممسوح ✓" else ""}",
+                                    "${if (w.isHighWake) "High wake" else "Low wake"} · ${w.ownerNameEn}\n$distKm km · ${w.lifeSeconds.toInt()} s left${if (w.scanned) " · scanned ✓" else ""}"
+                                ), if (w.isHighWake) 0xFFA855F7.toInt() else 0xFF38BDF8.toInt()
+                            )
+                        }
+                    }
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "آثار ممسوحة: ${p.wakeScansMade} · آثار متتبعة: ${p.wakesFollowed}",
+                            "wakes scanned: ${p.wakeScansMade} · wakes followed: ${p.wakesFollowed}"
+                        )
+                    )
+                }
+                2 -> {
+                    sectionTitle(Localization.trfTabIncidents(lang))
+                    actionButton(Localization.btnJoinIncident(lang), 0xFFF87171.toInt()) { engine.joinTrafficIncident() }
+                    actionButton(Localization.btnCollectDebris(lang)) { engine.collectTrafficDebris() }
+                    actionButton(Localization.btnTraderReward(lang), 0xFF166534.toInt()) { engine.receiveTraderReward() }
+                    actionButton(Localization.btnDistress(lang), 0xFFF59E0B.toInt()) { engine.sendDistressSignal() }
+                    for (inc in sys.trafficIncidents) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${inc.kindAr}\n${if (inc.resolved) "انتهى" else "جارٍ"} · ${inc.elapsed.toInt()}/${inc.durationSeconds.toInt()} ث\n${if (inc.playerInvolved) "شاركت فيه" else "لم تشارك"}",
+                                "${inc.kindEn}\n${if (inc.resolved) "concluded" else "ongoing"} · ${inc.elapsed.toInt()}/${inc.durationSeconds.toInt()} s\n${if (inc.playerInvolved) "you joined" else "not joined"}"
+                            ), if (inc.resolved) 0xFF334155.toInt() else 0xFFF87171.toInt()
+                        )
+                    }
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "حطام قابل للسلب: ${sys.lootDebrisCount} · غنائم مجمّعة: ${p.trafficLootCollected} طن\n" +
+                                "حوادث شاركت فيها: ${p.trafficIncidentsJoined} · إنقاذات: ${p.trafficRescuesMade}",
+                            "lootable debris: ${sys.lootDebrisCount} · loot collected: ${p.trafficLootCollected} t\n" +
+                                "incidents joined: ${p.trafficIncidentsJoined} · rescues: ${p.trafficRescuesMade}"
+                        )
+                    )
+                    sectionTitle(Localization.trfQueueLabel(lang, sys.gateQueueSize), 0xFFFACC15.toInt())
+                    actionButton(Localization.btnGateClearance(lang)) { engine.requestGateClearance() }
+                    actionButton(Localization.btnGhostScan(lang), 0xFFA855F7.toInt()) { engine.investigateGhostContact() }
+                }
+                3 -> {
+                    sectionTitle(Localization.trfChatterTitle(lang))
+                    if (sys.radioChatters.isEmpty()) {
+                        infoCard(
+                            Localization.text(lang, "الراديو هادئ… استمع لمحطة الحركة", "Radio is quiet… tune to traffic control"),
+                            0xFF334155.toInt()
+                        )
+                    }
+                    for (c in sys.radioChatters.reversed().take(8)) {
+                        infoCard(
+                            "[${c.channel}] ${Localization.text(lang, c.speakerAr, c.speakerEn)}:\n" +
+                                Localization.text(lang, c.lineAr, c.lineEn)
+                        )
+                    }
+                    actionButton(Localization.btnFlashLights(lang)) { engine.flashShipLightsAtTraffic() }
+                    actionButton(Localization.btnHailVessel(lang)) { engine.hailNearestVessel() }
+                }
+                4 -> {
+                    sectionTitle(Localization.trfTabWingman(lang))
+                    val w = p.wingmanTactics
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "وضع الحماية: ${if (w.bodyguardMode) "مفعّل" else "مطفأ"}\n" +
+                                "هدف التركيز: ${w.focusTargetId ?: "—"}\n" +
+                                "اعتراضات: ${w.interceptionsMade} · تعليقات: ${w.commentsHeard}",
+                            "Bodyguard: ${if (w.bodyguardMode) "ON" else "OFF"}\n" +
+                                "Focus target: ${w.focusTargetId ?: "—"}\n" +
+                                "interceptions: ${w.interceptionsMade} · comments: ${w.commentsHeard}"
+                        ), 0xFF22D3EE.toInt()
+                    )
+                    actionButton(Localization.btnFocusFire(lang), 0xFFF87171.toInt()) { engine.focusWingmanOnTarget() }
+                    actionButton(Localization.btnBodyguard(lang), 0xFF166534.toInt()) { engine.orderWingmanBodyguard() }
+                    sectionTitle(Localization.trfSkillTitle(lang), 0xFFF59E0B.toInt())
+                    val sk = sys.aiSkill
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "خطورة النظام: ${sk.systemDanger}/5\n" +
+                                "دقة التصويب: ${sk.aimAccuracyPct}% · المناورة: ${sk.manoeuvreSkillPct}%\n" +
+                                "نيران مركزة: ${sk.focusFirePct}% · زمن رد الفعل: ${String.format("%.2f", sk.reactionSeconds)} ث\n" +
+                                "تصعيد الزعماء: ${sk.bossEscalationPct}%",
+                            "System danger: ${sk.systemDanger}/5\n" +
+                                "Aim accuracy: ${sk.aimAccuracyPct}% · manoeuvre: ${sk.manoeuvreSkillPct}%\n" +
+                                "Focus fire: ${sk.focusFirePct}% · reaction: ${String.format("%.2f", sk.reactionSeconds)} s\n" +
+                                "Boss escalation: ${sk.bossEscalationPct}%"
+                        ), 0xFFF59E0B.toInt()
+                    )
+                    for (r in sys.rivalCaptains.take(4)) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${r.nameAr} — ${r.titleAr}\nعداء ${r.grudgeLevel}/5 · جائزة ${r.bountyOnPlayer} CR عليك",
+                                "${r.nameEn} — ${r.titleEn}\ngrudge ${r.grudgeLevel}/5 · ${r.bountyOnPlayer} CR on you"
+                            ), 0xFFEF4444.toInt()
+                        )
+                    }
+                }
+                else -> {
+                    sectionTitle(Localization.trfTabLog(lang))
+                    if (p.trafficLogEntries.isEmpty()) {
+                        infoCard(Localization.trfLogEmpty(lang), 0xFF334155.toInt())
+                    } else {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "سفن قابلتها: ${p.shipsMetTotal} · سفن ممسوحة: ${p.shipsScannedTotal}\n" +
+                                    "إنذارات نيران صديقة: ${p.friendlyFireWarnings} · إشارات ضوئية: ${p.lightSignalsSent}",
+                                "ships met: ${p.shipsMetTotal} · ships scanned: ${p.shipsScannedTotal}\n" +
+                                    "friendly-fire warnings: ${p.friendlyFireWarnings} · light signals: ${p.lightSignalsSent}"
+                            ), 0xFF22D3EE.toInt()
+                        )
+                        for (e in p.trafficLogEntries.reversed().take(12)) {
+                            infoCard(
+                                Localization.text(
+                                    lang,
+                                    "${e.nameAr} [${e.iff.nameAr}]\n${e.roleAr} · يوم ${e.dayMet} · ${e.timesSeen} مرة\nمسح ${e.scannedPct}%",
+                                    "${e.nameEn} [${e.iff.nameEn}]\n${e.roleEn} · day ${e.dayMet} · ${e.timesSeen}x\nscanned ${e.scannedPct}%"
+                                ), e.iff.colorArgb
+                            )
+                        }
+                    }
+                }
+            }
+            refreshStatus()
+        }
+
+        fun rebuildTabs() {
+            tabRow.removeAllViews()
+            for (i in shortAr.indices) {
+                val b = makeButton(
+                    ctx,
+                    Localization.text(lang, shortAr[i], shortEn[i]),
+                    bgColor = if (i == activeTab) 0xFF0E7490.toInt() else 0xFF1E293B.toInt()
+                ) {
+                    activeTab = i
+                    rebuildTabs()
+                    buildTab()
+                }
+                b.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 4 }
+                tabRow.addView(b)
+            }
+        }
+
+        rebuildTabs()
+        buildTab()
+        dialog = AlertDialog.Builder(ctx)
+            .setView(root)
+            .setPositiveButton(Localization.text(lang, "إغلاق", "CLOSE"), null)
+            .create()
+        dialog.setOnDismissListener {
+            engine.paused = false
+            onSaved()
+        }
+        dialog.show()
+    }
+
 }

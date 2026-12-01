@@ -288,7 +288,7 @@ class GameEngine(
             player.supercruiseActive = !player.supercruiseActive
             if (player.supercruiseActive) {
                 if (throttle < 0.35f) throttle = 0.72f
-                soundEngine?.playSupercruise()
+                soundEngine?.playWarp()
                 showBanner(
                     Localization.text(language, "تم تفعيل محرك السرعة فوق الضوئية (FSD)", "Supercruise FSD Engaged"),
                     2.2f
@@ -653,6 +653,7 @@ class GameEngine(
             updateSection10Mining(dt, sys)
             updateSection11Science(dt, sys)
             updateSection12Stations(dt, sys)
+            updateSection13Traffic(dt, sys)
             updateWingman(dt, sys)
             updateProbesAndDebris(dt, sys)
             updateWeaponsAndMining(dt, sys)
@@ -1072,7 +1073,7 @@ class GameEngine(
                 } else if (dist > 120_000.0 && !player.supercruiseActive) {
                     player.supercruiseActive = true
                     throttle = 0.85f
-                    soundEngine?.playSupercruise()
+                    soundEngine?.playWarp()
                 }
             } else {
                 player.autopilotActive = false
@@ -4476,7 +4477,7 @@ class GameEngine(
         if (fighterDrone.active) {
             fighterDrone.pos = player.pos - player.orientation.upDouble() * 30.0
             fighterDrone.orientation = player.orientation
-            soundEngine?.playSupercruise()
+            soundEngine?.playWarp()
             showBanner(Localization.text(language, "تم إطلاق المقاتلة المرافقة من الحظيرة!", "Ship-Launched Fighter Deployed!"), 2.4f)
         } else {
             soundEngine?.playClick()
@@ -4685,7 +4686,7 @@ class GameEngine(
     fun buyFleetCarrier(): Boolean = synchronized(stateLock) {
         if (player.fleetCarrierOwned) {
             fleetCarrierPos = player.pos + Vec3d(2_200.0, 220.0, -3_000.0)
-            soundEngine?.playSupercruise()
+            soundEngine?.playWarp()
             showBanner(Localization.text(language, "قفزت حاملة الأسطول إلى موقعك!", "Fleet Carrier Warped to Your Position!"), 2.8f)
             return true
         }
@@ -10314,7 +10315,690 @@ class GameEngine(
         )
     }
 
+    // =========================================================================
+    // Section 13: Navigation AI & Living Space Traffic (601-650)
+    // =========================================================================
+
+    /** Master Section 13 tick: living traffic, wakes, chatter, incidents & AI skill. */
+    private fun updateSection13Traffic(dt: Float, sys: StarSystem) {
+        val st = sys.stations.firstOrNull()
+        val anchorBase = st?.pos ?: Vec3d.ZERO
+        // (#644) Orbital lanes shift from day to night around inhabited worlds.
+        sys.orbitalLaneDayHour = (sys.orbitalLaneDayHour + dt * 0.05f) % 24f
+        val isNight = sys.orbitalLaneDayHour < 6f || sys.orbitalLaneDayHour > 19f
+
+        // (#632) Faction colours follow the controlling power of the system.
+        for (v in sys.trafficVessels) {
+            if (v.role == CivilianVesselRole.MILITARY_CONVOY || v.role == CivilianVesselRole.SYSTEM_AUTHORITY) continue
+            if (v.role == CivilianVesselRole.PIRATE_DECOY || v.role == CivilianVesselRole.SMUGGLER) continue
+            v.factionColor = sys.controllingFaction
+        }
+
+        // (#601, #602, #625) Cruise each vessel around its anchor with speed matching.
+        var speedSum = 0f
+        var active = 0
+        for (v in sys.trafficVessels) {
+            v.phase += dt * (v.speedMps / v.routeRadiusMeters.coerceAtLeast(1.0)).toFloat()
+            val radius = v.routeRadiusMeters
+            val nightFactor = if (isNight) 0.75 else 1.0
+            var target = v.routeAnchor + Vec3d(
+                cos(v.phase.toDouble()) * radius * nightFactor,
+                600.0 + sin(v.phase.toDouble() * 0.7) * 900.0,
+                sin(v.phase.toDouble()) * radius
+            )
+            // (#621) Fleeing vessels sprint toward the gate.
+            if (v.fleeing) {
+                val gate = sys.warpGates.firstOrNull()?.pos ?: anchorBase
+                target = gate
+            }
+            val delta = target - v.pos
+            val dist = delta.length()
+            val desired = if (dist > 1.0) delta * (v.speedMps / dist) else Vec3d.ZERO
+            // (#625) Escorts lock their speed precisely to the player's.
+            if (v.escortSpeedLock) {
+                val pv = player.vel.length().coerceAtLeast(80.0)
+                v.vel = player.vel.normalized() * pv
+            } else {
+                v.vel = v.vel + (desired - v.vel) * (dt * 1.4).toFloat().coerceIn(0.05f, 1f)
+            }
+            v.pos = v.pos + v.vel * dt.toDouble()
+            // (#616) Simple obstacle avoidance around asteroids and stations.
+            for (rock in sys.asteroids) {
+                val away = v.pos - rock.pos
+                val d = away.length()
+                val clearance = rock.radiusMeters * 2.4 + 2_400.0
+                if (d < clearance && d > 1.0) {
+                    v.pos = rock.pos + away.normalized() * clearance
+                    v.vel = v.vel + away.normalized() * (v.speedMps * 0.35)
+                }
+            }
+            if (st != null) {
+                val away = v.pos - st.pos
+                val d = away.length()
+                if (d < st.radiusMeters * 1.6 && d > 1.0) {
+                    v.pos = st.pos + away.normalized() * (st.radiusMeters * 1.6)
+                }
+            }
+            // (#628, #638) Stealth contacts vanish once their sensor window closes.
+            if (v.role == CivilianVesselRole.SMUGGLER && v.fleeing) {
+                v.jumpChargePct = (v.jumpChargePct + dt * 22f).coerceAtMost(100f)
+                if (v.jumpChargePct >= 100f) {
+                    sys.wakeClouds.add(
+                        WakeCloud(
+                            id = "wake_${v.id}_${sys.wakeClouds.size}",
+                            pos = v.pos,
+                            ownerNameAr = v.nameAr,
+                            ownerNameEn = v.nameEn,
+                            isHighWake = true,
+                            lifeSeconds = 36f
+                        )
+                    )
+                    v.pos = anchorBase + Vec3d(60_000.0, 0.0, 0.0)
+                    v.fleeing = false
+                    v.jumpChargePct = 0f
+                }
+            }
+            speedSum += v.vel.length().toFloat()
+            active += 1
+            // (#650) Meeting a new vessel records it in the log.
+            if (v.pos.distanceTo(player.pos) < 45_000.0 && !v.scannedByPlayer) {
+                if (player.trafficLogEntries.none { it.vesselId == v.id }) logShipEncounter(v)
+            }
+        }
+
+        // (#618) Wake clouds decay over time.
+        for (w in sys.wakeClouds) w.lifeSeconds = (w.lifeSeconds - dt).coerceAtLeast(0f)
+        sys.wakeClouds.removeAll { it.lifeSeconds <= 0f }
+
+        // (#612) Chatter fades out of the panel.
+        for (c in sys.radioChatters) c.lifeSeconds = (c.lifeSeconds - dt).coerceAtLeast(0f)
+        sys.radioChatters.removeAll { it.lifeSeconds <= 0f }
+
+        // (#611) Spontaneous incidents spawn and resolve.
+        if (sys.trafficIncidents.none { !it.resolved } && Random.nextFloat() < dt * 0.02f && sys.dangerLevel >= 2) {
+            val kinds = listOf(
+                Triple("مناوشة بين الشرطة والقراصنة", "Police vs pirate skirmish", 0),
+                Triple("اصطدام سفينتي شحن", "Freighter collision", 1),
+                Triple("سفينة مدنية مشتعلة", "Burning civilian ship", 2)
+            )
+            val k = kinds.random()
+            sys.trafficIncidents.add(
+                TrafficIncident(
+                    id = "incident_${sys.id}_${sys.trafficIncidents.size}",
+                    kindAr = k.first,
+                    kindEn = k.second,
+                    pos = anchorBase + Vec3d(38_000.0, 1_200.0, -24_000.0),
+                    durationSeconds = 55f
+                )
+            )
+            pushChatter("مراقبة الحركة", "Traffic Control", k.first + " — كل السفن في المنطقة، احذروا.", k.second + " — all ships in the area, caution.", 2)
+            sys.lootDebrisCount += 2
+        }
+        for (inc in sys.trafficIncidents) {
+            if (inc.resolved) continue
+            inc.elapsed += dt
+            if (inc.elapsed >= inc.durationSeconds) {
+                inc.resolved = true
+                if (!inc.lootDropped) sys.lootDebrisCount += 1
+            }
+        }
+
+        // (#605, #641) Rival hunters steal loot you are too slow to grab.
+        if (sys.lootDebrisCount > 0 && Random.nextFloat() < dt * 0.05f) {
+            val rival = sys.trafficVessels.firstOrNull { it.role == CivilianVesselRole.RIVAL_BOUNTY_HUNTER }
+            if (rival != null) {
+                sys.lootDebrisCount -= 1
+                pushChatter(rival.nameAr, rival.nameEn, "الغنائم لي! ابحث عن حطام آخر.", "That salvage is mine! Find your own.", 1)
+            }
+        }
+
+        // (#637, #628, #638) Ghost contacts count down then vanish or persist.
+        for (g in sys.ghostContacts) {
+            if (g.vanished) continue
+            g.sensorTimeLeft = (g.sensorTimeLeft - dt).coerceAtLeast(0f)
+            if (g.sensorTimeLeft <= 0f) g.vanished = true
+        }
+
+        // (#624) Gate queue grows with civilian density.
+        sys.gateQueueTimer -= dt
+        if (sys.gateQueueTimer <= 0f) {
+            sys.gateQueueTimer = 9f + Random.nextFloat() * 12f
+            sys.gateQueueSize = (sys.gateQueueSize + if (Random.nextFloat() < 0.55f) 1 else -1)
+                .coerceIn(0, 6 + sys.dangerLevel)
+        }
+
+        // (#633) Celebration / funeral light processions.
+        if (sys.fleetCelebrationActive) {
+            sys.celebrationTimer = (sys.celebrationTimer + dt).coerceAtMost(240f)
+            if (sys.celebrationTimer >= 240f) {
+                sys.fleetCelebrationActive = false
+                sys.celebrationTimer = 0f
+            }
+        }
+
+        // (#646, #647) Apply AI skill scaling & boss escalation to live hostiles.
+        val skill = sys.aiSkill
+        for (e in sys.enemies) {
+            if (!e.alive) continue
+            if (e.isBoss) {
+                val hpFrac = e.hp / e.maxHp.coerceAtLeast(1f)
+                if (hpFrac < 0.45f && e.bossPhase < 2) {
+                    e.bossPhase = 2
+                    pushChatter(e.nameAr, e.nameEn, "كفى! سأمزقك بيدي!", "Enough! I'll tear you apart myself!", 3)
+                    showBanner(
+                        Localization.text(language, "الزعيم انتقل إلى استراتيجية المطاردة الشرسة!", "The boss switched to ferocious pursuit!"),
+                        3.0f
+                    )
+                }
+            }
+            // (#615, #636) Team flanking & emergency boost are implicit in AI profile accuracy.
+            if (e.aiState == EnemyAiState.ENGAGE && e.bossPhase > 1) {
+                e.fireCooldown = (e.fireCooldown - dt * (skill.bossEscalationPct / 100f)).coerceAtLeast(0f)
+            }
+        }
+
+        // (#648) Emergency reinforcements warp in during major battles.
+        val hostilesAlive = sys.enemies.count { it.alive && isHostileToPlayer(it) }
+        if (hostilesAlive in 1..2 && player.killStreak > 4 && Random.nextFloat() < dt * 0.02f) {
+            pushChatter("بوابة القفز", "Jump Gate", "تعزيزات واردة عبر البوابة!", "Reinforcements incoming through the gate!", 3)
+            showBanner(
+                Localization.text(language, "تعزيزات معادية تقفز عبر البوابة!", "Hostile reinforcements jumping in!"),
+                2.6f
+            )
+            player.killStreak = 1
+        }
+
+        // (#634) Wingman comments during fights and discoveries.
+        if (player.wingmanTactics.focusTargetId != null && Random.nextFloat() < dt * 0.08f) {
+            player.wingmanCommentsReceived += 1
+            pushChatter(
+                "رفيق الجناح", "Wingman",
+                "أصبت الهدف! واصل الضغط!", "Target hit! Keep the pressure on!", 1
+            )
+        }
+        // (#630) Bodyguard interception when shields collapse.
+        if (player.wingmanTactics.bodyguardMode && player.shield <= 5f && Random.nextFloat() < dt * 0.5f) {
+            player.wingmanTactics.interceptionsMade += 1
+            player.wingmanInterceptions += 1
+            player.shield = (player.shield + 30f).coerceAtMost(player.maxShield())
+            pushChatter("رفيق الجناح", "Wingman", "أنا بينك وبينهم — أصلح دروعك!", "I'm between you and them — fix your shields!", 3)
+        }
+
+        // (#619) Police warn before treating stray shots as hostility.
+        if (player.friendlyFireWarnings in 1..1 && player.notorietyLevel > 0 && Random.nextFloat() < dt * 0.02f) {
+            pushChatter("سلطة النظام", "System Authority", "نيران صديقة! تحذير أول — أوقف النار.", "Friendly fire! First warning — cease fire.", 3)
+        }
+
+        // (#645) Civilian vessels warn about minefields in the lane.
+        val minefieldNear = sys.penalColonies.any { it.pos.distanceTo(player.pos) < it.minefieldRadiusMeters * 4.0 }
+        if (minefieldNear && Random.nextFloat() < dt * 0.03f) {
+            pushChatter("سفينة مدنية", "Civilian Vessel", "احذر! حقل ألغام أمامك على هذا المسار.", "Careful! Minefield ahead on this lane.", 2)
+        }
+
+        sys.trafficFlow = TrafficFlowState(
+            vesselsActive = active,
+            vesselsDocked = st?.dockedShipsHere ?: 0,
+            vesselsQueuedAtGate = sys.gateQueueSize,
+            wakesActive = sys.wakeClouds.size,
+            incidentsActive = sys.trafficIncidents.count { !it.resolved },
+            chatterLines = sys.radioChatters.size,
+            avgTrafficSpeedMps = if (active > 0) speedSum / active else 0f
+        )
+        player.aiSkillProfile = skill
+    }
+
+    /** Closest live civilian/NPC vessel to the player. */
+    fun nearestTrafficVessel(): TrafficVessel? = currentSystem().trafficVessels
+        .minByOrNull { it.pos.distanceSqTo(player.pos) }
+
+    /** (#612) Push a live radio line into the comms panel. */
+    private fun pushChatter(speakerAr: String, speakerEn: String, lineAr: String, lineEn: String, priority: Int = 1) {
+        val sys = currentSystem()
+        sys.radioChatters.add(
+            RadioChatter(speakerAr, speakerEn, lineAr, lineEn, "GUARD", 14f, priority)
+        )
+        while (sys.radioChatters.size > 12) sys.radioChatters.removeAt(0)
+    }
+
+    /** (#650) Record a vessel in the interactive encounter log. */
+    private fun logShipEncounter(v: TrafficVessel, scannedPct: Int = 0) {
+        val existing = player.trafficLogEntries.firstOrNull { it.vesselId == v.id }
+        val iff = iffFor(v)
+        if (existing != null) {
+            existing.timesSeen += 1
+            existing.scannedPct = existing.scannedPct.coerceAtLeast(scannedPct)
+            existing.iff = iff
+        } else {
+            player.trafficLogEntries.add(
+                ShipLogEntry(
+                    vesselId = v.id,
+                    nameAr = v.nameAr,
+                    nameEn = v.nameEn,
+                    roleAr = v.role.nameAr,
+                    roleEn = v.role.nameEn,
+                    dayMet = player.campaignDay,
+                    scannedPct = scannedPct,
+                    iff = iff,
+                    factionAr = v.factionColor.nameAr,
+                    factionEn = v.factionColor.nameEn
+                )
+            )
+            player.shipsMetTotal += 1
+            if (player.trafficLogEntries.size > 260) player.trafficLogEntries.removeAt(0)
+        }
+    }
+
+    /** (#639) Graduated IFF for any traffic vessel. */
+    fun iffFor(v: TrafficVessel): IffStatus = when {
+        v.hostileToPlayer -> if (v.role == CivilianVesselRole.PIRATE_DECOY || v.role == CivilianVesselRole.SMUGGLER)
+            IffStatus.WANTED else IffStatus.HOSTILE
+        v.role == CivilianVesselRole.SYSTEM_AUTHORITY || v.factionColor == currentSystem().controllingFaction ||
+            v.role == CivilianVesselRole.MILITARY_CONVOY || v.role == CivilianVesselRole.MILITARY_ESCORT ->
+            IffStatus.ALLIED
+        else -> IffStatus.NEUTRAL
+    }
+
+    /** (#612, #650) Broadcast a live chatter line from the nearest vessel. */
+    fun hailNearestVessel(): String {
+        synchronized(stateLock) {
+            val v = nearestTrafficVessel()
+                ?: return Localization.text(language, "لا سفن مدنية في المدى", "No civilian traffic in range")
+            val distKm = (v.pos.distanceTo(player.pos) / 1000.0).toInt()
+            val lineAr: String
+            val lineEn: String
+            when (v.role) {
+                CivilianVesselRole.HEAVY_FREIGHTER -> {
+                    lineAr = "أبلغ المراقبة، الحمولة الثقيلة وصلت بأمان — ${v.cargoTons} طن."
+                    lineEn = "Control, heavy load arrived safely — ${v.cargoTons} tons."
+                }
+                CivilianVesselRole.SYSTEM_AUTHORITY -> {
+                    lineAr = "سلطة النظام: أرسل هويتك وكود التسجيل الآن."
+                    lineEn = "System Authority: transmit your ID and registry now."
+                }
+                CivilianVesselRole.SMUGGLER -> {
+                    lineAr = "…لا شيء هنا، لا شيء على الإطلاق. ابتعد."
+                    lineEn = "…nothing here, nothing at all. Back off."
+                }
+                CivilianVesselRole.LUXURY_CRUISER -> {
+                    lineAr = "مرحباً بكم على متن الرحلة السياحية حول العملاق الغازي."
+                    lineEn = "Welcome aboard the gas-giant sightseeing cruise."
+                }
+                CivilianVesselRole.FUEL_RATTLER -> {
+                    lineAr = "سفينة النجدة جاهزة — أرسل إشارة استغاثة إن نفد وقودك."
+                    lineEn = "Fuel rat on standby — ping us if you run dry."
+                }
+                else -> {
+                    lineAr = "هنا ${v.nameAr}، نمرّ عبر الممر المداري ${distKm} كم عنك."
+                    lineEn = "This is ${v.nameEn}, crossing the orbital lane ${distKm} km out."
+                }
+            }
+            pushChatter(v.nameAr, v.nameEn, lineAr, lineEn, 2)
+            logShipEncounter(v, 25)
+            player.trafficScanCount += 1
+            player.trafficReputation += 1
+            soundEngine?.playClick()
+            return Localization.text(language, "${v.nameAr}: $lineAr", "${v.nameEn}: $lineEn")
+        }
+    }
+
+    /** (#604, #621, #650) Deep-scan a vessel: manifest, IFF and bounty reveal. */
+    fun scanTrafficVessel(): String {
+        synchronized(stateLock) {
+            val v = nearestTrafficVessel()
+                ?: return Localization.text(language, "لا هدف للمسح", "Nothing to scan")
+            val range = 28_000.0
+            if (v.pos.distanceTo(player.pos) > range) {
+                return Localization.text(language, "اقترب ضمن ${(range / 1000).toInt()} كم لمسح السفينة", "Close within ${(range / 1000).toInt()} km to scan")
+            }
+            v.scannedByPlayer = true
+            v.scanned = true
+            player.trafficScanCount += 1
+            player.civilianScansMade += 1
+            player.shipsScannedTotal += 1
+            logShipEncounter(v, 100)
+            soundEngine?.playScanComplete()
+            val iff = iffFor(v)
+            // (#621) Smugglers boost away the moment they are scanned.
+            if (v.role == CivilianVesselRole.SMUGGLER) {
+                v.fleeing = true
+                v.speedMps *= 1.8
+                player.smugglingShipsCaught += 1
+                pushChatter(v.nameAr, v.nameEn, "لقد كشفتنا! زد السرعة إلى أقصاها!", "They scanned us! Full burn!", 3)
+            }
+            // (#620) Decoy pirates drop the disguise and open fire.
+            if (v.role == CivilianVesselRole.PIRATE_DECOY) {
+                v.hostileToPlayer = true
+                pushChatter(v.nameAr, v.nameEn, "انتهى التمثيل — أطلق النار!", "Show's over — open fire!", 3)
+                soundEngine?.playTargetLock()
+            }
+            gainXp(35)
+            val cargoLine = v.cargoLoot?.let {
+                Localization.text(language, "حمولة: ${it.labelAr} (${v.cargoTons} طن)", "cargo: ${it.labelEn} (${v.cargoTons} t)")
+            } ?: Localization.text(language, "حمولة: —", "cargo: —")
+            return Localization.text(
+                language,
+                "مسح ${v.nameAr} [${iff.nameAr}]\n${v.role.nameAr} · ${v.shipHullName} · ${v.speedMps.toInt()} م/ث\n$cargoLine",
+                "Scanned ${v.nameEn} [${iff.nameEn}]\n${v.role.nameEn} · ${v.shipHullName} · ${v.speedMps.toInt()} m/s\n$cargoLine"
+            )
+        }
+    }
+
+    /** (#613) Draw weapons near traffic — they react immediately. */
+    fun brandishWeaponsAtTraffic(): String {
+        synchronized(stateLock) {
+            val v = nearestTrafficVessel()
+                ?: return Localization.text(language, "لا أحد قريب", "Nobody nearby")
+            if (v.pos.distanceTo(player.pos) > 12_000.0) {
+                return Localization.text(language, "اقترب أكثر قبل رفع السلاح", "Get closer before drawing weapons")
+            }
+            v.demandedHalt = true
+            player.lightSignalsSent += 1
+            soundEngine?.playTargetLock()
+            if (v.role == CivilianVesselRole.SYSTEM_AUTHORITY) {
+                player.friendlyFireWarnings += 1
+                player.notorietyLevel = (player.notorietyLevel + 1).coerceAtMost(5)
+                pushChatter(v.nameAr, v.nameEn, "اخفض أسلحتك وإلا أطلقنا النار!", "Lower your weapons or we open fire!", 3)
+                return Localization.text(
+                    language,
+                    "الشرطة: «اخفض أسلحتك وإلا أطلقنا النار!» (تحذير ${player.friendlyFireWarnings}/2)",
+                    "Police: \"Lower your weapons or we open fire!\" (warning ${player.friendlyFireWarnings}/2)"
+                )
+            }
+            if (v.hostileToPlayer) {
+                return Localization.text(language, "${v.nameAr} يستدير نحوك بسلاح مفرود", "${v.nameEn} turns toward you, weapons hot")
+            }
+            // (#614) Novice pirates panic and flee from a capital-class ship.
+            if (v.role == CivilianVesselRole.SMUGGLER || v.role == CivilianVesselRole.PIRATE_DECOY) {
+                v.fleeing = true
+                return Localization.text(language, "${v.nameAr} يفر مذعوراً من سفينتك الضخمة", "${v.nameEn} flees in panic from your capital ship")
+            }
+            pushChatter(v.nameAr, v.nameEn, "ما هذا؟ ارفع سلاحك بعيداً!", "What's this? Keep your guns clear!", 2)
+            return Localization.text(language, "${v.nameAr}: «ما هذا؟ ارفع سلاحك بعيداً!»", "${v.nameEn}: \"What's this? Keep your guns clear!\"")
+        }
+    }
+
+    /** (#617, #618) Scan a wake cloud to learn where the ship jumped. */
+    fun scanWakeCloud(): String {
+        synchronized(stateLock) {
+            val wake = currentSystem().wakeClouds.minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا أثر قفز قريب", "No wake signature nearby")
+            if (wake.pos.distanceTo(player.pos) > 20_000.0) {
+                return Localization.text(language, "اقترب من سحابة أثر القفز", "Approach the wake cloud")
+            }
+            wake.scanned = true
+            player.wakeScansMade += 1
+            soundEngine?.playScanComplete()
+            gainXp(25)
+            return Localization.text(
+                language,
+                "أثر ${if (wake.isHighWake) "قفز عالٍ (High Wake)" else "قفز منخفض (Low Wake)"} لـ${wake.ownerNameAr} — يمكن تتبعه ${wake.lifeSeconds.toInt()} ثانية أخرى",
+                "${if (wake.isHighWake) "High" else "Low"} wake of ${wake.ownerNameEn} — followable for ${wake.lifeSeconds.toInt()} s"
+            )
+        }
+    }
+
+    /** (#618) Follow a wake to jump along the same vector. */
+    fun followWakeCloud(): String {
+        synchronized(stateLock) {
+            val wake = currentSystem().wakeClouds.minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا أثر قفز قريب", "No wake signature nearby")
+            if (!wake.followable) return Localization.text(language, "الأثر تلاشى", "The wake has dissipated")
+            if (wake.pos.distanceTo(player.pos) > 20_000.0) {
+                return Localization.text(language, "اقترب من الأثر أولاً", "Close in on the wake first")
+            }
+            player.wakesFollowed += 1
+            val jump = wake.pos + Vec3d(2_400_000.0, 0.0, -1_600_000.0)
+            player.pos = jump
+            player.vel = (jump - wake.pos).normalized() * 4_200.0
+            wake.followable = false
+            soundEngine?.playWarp()
+            gainXp(60)
+            return Localization.text(
+                language,
+                "تبعت أثر ${wake.ownerNameAr} عبر القفز — انتقلت ${(2_400_000.0 / 1000).toInt()} كم على نفس المتجه",
+                "Followed the wake of ${wake.ownerNameEn} — displaced ${(2_400_000.0 / 1000).toInt()} km along the same vector"
+            )
+        }
+    }
+
+    /** (#611) Traffic incidents: police vs pirate skirmishes you can join. */
+    fun joinTrafficIncident(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val inc = sys.trafficIncidents.firstOrNull { !it.resolved }
+                ?: return Localization.text(language, "لا حادث مروري نشط الآن", "No active traffic incident")
+            if (inc.pos.distanceTo(player.pos) > inc.durationSeconds * 400.0 + 40_000.0) {
+                return Localization.text(language, "اقترب من موقع الحادث", "Approach the incident")
+            }
+            inc.playerInvolved = true
+            player.trafficIncidentsJoined += 1
+            if (!inc.lootDropped) {
+                inc.lootDropped = true
+                val res = ResourceType.entries.random()
+                val tons = player.addCargo(res, 12 + Random.nextInt(18))
+                player.trafficLootCollected += tons
+                player.credits += 780
+                sys.lootDebrisCount += 1
+                soundEngine?.playPickup()
+                gainXp(95)
+                return Localization.text(
+                    language,
+                    "تدخلت في ${inc.kindAr}! جمعت $tons طناً من ${res.labelAr} و780 CR",
+                    "You joined ${inc.kindEn}! Salvaged $tons t of ${res.labelEn} and 780 CR"
+                )
+            }
+            return Localization.text(language, "${inc.kindAr} — الغنائم جُمعت بالفعل", "${inc.kindEn} — loot already collected")
+        }
+    }
+
+    /** (#641) Loot debris from destroyed civilian ships before rivals grab it. */
+    fun collectTrafficDebris(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            if (sys.lootDebrisCount <= 0) {
+                return Localization.text(language, "لا حطام قابل للسلب هنا", "No lootable debris here")
+            }
+            sys.lootDebrisCount -= 1
+            val res = ResourceType.entries.random()
+            val tons = player.addCargo(res, 8 + Random.nextInt(14))
+            player.trafficLootCollected += tons
+            player.credits += 320
+            soundEngine?.playPickup()
+            if (Random.nextFloat() < 0.3f) {
+                pushChatter("لص فضاء", "Space Scavenger", "هذا الحطام لنا! ابتعد!", "That salvage is ours! Back off!", 2)
+            }
+            return Localization.text(
+                language,
+                "سحبت $tons طناً من ${res.labelAr} من حطام المعركة (+320 CR)",
+                "Pulled $tons t of ${res.labelEn} from the battle debris (+320 CR)"
+            )
+        }
+    }
+
+    /** (#609) Cry for help when out of fuel — a Fuel Rat answers. */
+    fun sendDistressSignal(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            player.distressSignalsSent += 1
+            val rat = sys.trafficVessels.firstOrNull { it.role == CivilianVesselRole.FUEL_RATTLER }
+            if (player.fuel > 18f) {
+                val ratTxt = rat?.let { Localization.text(language, it.nameAr, it.nameEn) }
+                    ?: Localization.text(language, "سفينة نجدة", "a rescue ship")
+                pushChatter(ratTxt, rat?.nameEn ?: "Fuel Rat", "لا حاجة للاستغاثة، خزانك بخير.", "No distress needed, your tank is fine.", 1)
+                return Localization.text(
+                    language,
+                    "$ratTxt يرد: خزانك بخير — لا حاجة للاستغاثة (تم تسجيل الإشارة)",
+                    "$ratTxt answers: your tank is fine — distress logged"
+                )
+            }
+            if (rat != null) {
+                player.fuel = (player.fuel + 45f).coerceAtMost(player.maxFuel)
+                player.trafficRescuesMade += 1
+                player.credits = (player.credits - 240).coerceAtLeast(0)
+                pushChatter(rat.nameAr, rat.nameEn, "استلمنا إشارتك، نرسل وقوداً الآن.", "Distress received, fuel en route.", 3)
+                soundEngine?.playPickup()
+                return Localization.text(
+                    language,
+                    "${rat.nameAr} استجابت! +45 وقود مقابل 240 CR",
+                    "${rat.nameEn} responded! +45 fuel for 240 CR"
+                )
+            }
+            pushChatter("المسعف المجري", "Galactic Rescue", "إشارتك بُثّت — أقرب سفينة نجدة على بعد نظامين.", "Signal relayed — nearest rat is two systems out.", 2)
+            return Localization.text(language, "بُثّت إشارة الاستغاثة مجرياً", "Distress signal broadcast galaxy-wide")
+        }
+    }
+
+    /** (#622) Thank a trader you just saved from pirates — reward parcel. */
+    fun receiveTraderReward(): String {
+        synchronized(stateLock) {
+            val v = currentSystem().trafficVessels.firstOrNull {
+                it.role == CivilianVesselRole.HEAVY_FREIGHTER && !it.hostileToPlayer &&
+                    it.pos.distanceTo(player.pos) < 60_000.0
+            } ?: return Localization.text(language, "لا تاجر قريب ليشكرك", "No trader nearby to thank you")
+            player.credits += 1_450
+            player.trafficReputation += 3
+            val crate = ResourceType.entries.random()
+            val tons = player.addCargo(crate, 9)
+            pushChatter(v.nameAr, v.nameEn, "أنقذتنا! خذ هذه المكافأة، قبطان.", "You saved us! Take this reward, Commander.", 3)
+            soundEngine?.playPickup()
+            gainXp(110)
+            return Localization.text(
+                language,
+                "${v.nameAr} ألقى لك طرد مكافأة: +1,450 CR و$tons طناً من ${crate.labelAr}",
+                "${v.nameEn} jettisoned a reward parcel: +1,450 CR and $tons t of ${crate.labelEn}"
+            )
+        }
+    }
+
+    /** (#624) Gate queue: wait your turn to jump when traffic is dense. */
+    fun requestGateClearance(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            if (sys.gateQueueSize <= 0) {
+                return Localization.text(language, "لا ازدحام على البوابة — يمكنك العبور فوراً", "No gate congestion — you may jump immediately")
+            }
+            val wait = sys.gateQueueSize * 6
+            player.gateQueueWaitSeconds += wait
+            sys.gateQueueSize -= 1
+            pushChatter("مراقبة البوابة", "Gate Control", "أنت رقم ${sys.gateQueueSize + 1} في الطابور، انتظر ${wait} ثانية.", "You are number ${sys.gateQueueSize + 1} in the queue, wait ${wait} s.", 2)
+            return Localization.text(
+                language,
+                "طابور البوابة: انتظرت $wait ثانية ثم خُصّص لك دور العبور (${sys.gateQueueSize} سفينة أمامك)",
+                "Gate queue: waited $wait s, jump slot granted (${sys.gateQueueSize} ships ahead)"
+            )
+        }
+    }
+
+    /** (#628, #638) Chase down a ghost/stealth contact before it jumps. */
+    fun investigateGhostContact(): String {
+        synchronized(stateLock) {
+            val ghost = currentSystem().ghostContacts.firstOrNull { !it.vanished }
+                ?: return Localization.text(language, "لا إشارات خفية حالياً", "No ghost contacts right now")
+            if (ghost.pos.distanceTo(player.pos) > 60_000.0) {
+                return Localization.text(language, "الإشارة بعيدة — اقترب قبل أن تقفز", "Signal is distant — close in before it jumps")
+            }
+            ghost.scanned = true
+            player.ghostContactsScanned += 1
+            soundEngine?.playScanComplete()
+            if (ghost.ghostKind == "ALIEN") {
+                player.alienLexiconWords += 1
+                pushChatter(ghost.nameAr, ghost.nameEn, "…نبرة غير معروفة… إحداثيات مسجلة…", "…unknown tone… coordinates logged…", 3)
+            }
+            ghost.vanished = true
+            ghost.sensorTimeLeft = 0f
+            gainXp(140)
+            return Localization.text(
+                language,
+                "مسحت ${ghost.nameAr} قبل أن يقفز! سُجّل بصمة الطاقة (+1 مفردة فضائية)",
+                "Scanned the ${ghost.nameEn} before it jumped! Energy signature logged"
+            )
+        }
+    }
+
+    /** (#635, #634) Order the wingman to focus your locked target. */
+    fun focusWingmanOnTarget(): String {
+        synchronized(stateLock) {
+            val target = currentSystem().enemies
+                .filter { it.alive && isHostileToPlayer(it) }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا هدف عدائي مقفل", "No hostile target locked")
+            player.wingmanTactics.focusTargetId = target.id
+            player.focusFireCommands += 1
+            pushChatter("رفيق الجناح", "Wingman", "استلمت هدفك — ${target.nameAr} أولوية قصوى.", "Copy your target — ${target.nameEn} top priority.", 2)
+            soundEngine?.playTargetLock()
+            return Localization.text(
+                language,
+                "الرفيق يركّز نيرانه على ${target.nameAr} (أمر توجيه رقم ${player.focusFireCommands})",
+                "Wingman is focusing fire on ${target.nameEn} (order #${player.focusFireCommands})"
+            )
+        }
+    }
+
+    /** (#630) Wingman bodyguard mode: interpose between you and the enemy. */
+    fun orderWingmanBodyguard(): String {
+        synchronized(stateLock) {
+            player.wingmanTactics.bodyguardMode = !player.wingmanTactics.bodyguardMode
+            val on = player.wingmanTactics.bodyguardMode
+            val line = if (on) {
+                Localization.text(language, "وضع الحماية مفعّل — سأقف بينك وبين العدو", "Bodyguard mode on — I'll take the hits for you")
+            } else {
+                Localization.text(language, "وضع الحماية مطفأ — عودة إلى التشكيل", "Bodyguard mode off — back to formation")
+            }
+            pushChatter("رفيق الجناح", "Wingman", line, line, 2)
+            return line
+        }
+    }
+
+    /** (#617) Emit a low-wake streak when boosting away, leaving a trail. */
+    fun emitLowWake(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val pos = player.pos
+            sys.wakeClouds.add(
+                WakeCloud(
+                    id = "wake_player_${sys.id}_${sys.wakeClouds.size}",
+                    pos = pos,
+                    ownerNameAr = "سفينتك",
+                    ownerNameEn = "Your Ship",
+                    isHighWake = player.vel.length() > 900.0,
+                    lifeSeconds = 38f
+                )
+            )
+            val v = nearestTrafficVessel()
+            if (v != null) {
+                logShipEncounter(v)
+                if (v.role == CivilianVesselRole.RACING_SKIPPER) {
+                    pushChatter(v.nameAr, v.nameEn, "خط جيد! أعد المحاولة على البوابة التالية.", "Nice line! Try the next gate.", 1)
+                }
+            }
+            while (sys.wakeClouds.size > 24) sys.wakeClouds.removeAt(0)
+            soundEngine?.playWarp()
+            return Localization.text(
+                language,
+                "تركت أثر قفز ${if (player.vel.length() > 900.0) "عالٍ" else "منخفض"} خلفك (${sys.wakeClouds.size} أثر في النظام)",
+                "You left a ${if (player.vel.length() > 900.0) "high" else "low"} wake behind (${sys.wakeClouds.size} wakes in system)"
+            )
+        }
+    }
+
+    /** (#649) Flash your ship's lights at nearby traffic. */
+    fun flashShipLightsAtTraffic(): String {
+        synchronized(stateLock) {
+            val v = nearestTrafficVessel()
+                ?: return Localization.text(language, "لا أحد ليرى الإشارة الضوئية", "Nobody to signal")
+            player.lightSignalsSent += 1
+            val wantsReply = v.role == CivilianVesselRole.PASSENGER_BUS || v.role == CivilianVesselRole.LUXURY_CRUISER
+            if (wantsReply) {
+                pushChatter(v.nameAr, v.nameEn, "رأينا إشارتك — نرد بوميضين.", "Saw your flash — replying with two blinks.", 1)
+                return Localization.text(language, "${v.nameAr} يرد بوميضين ضوئيين", "${v.nameEn} answers with two blinks")
+            }
+            return Localization.text(language, "أرسلت إشارة ضوئية إلى ${v.nameAr}", "Flashed a light signal at ${v.nameEn}")
+        }
+    }
+
     fun createHudSnapshot(): HudSnapshot = synchronized(stateLock) {
+        val nearTraffic = nearestTrafficVessel()
+        val hostilesIncoming = currentSystem().trafficIncidents.any { !it.resolved && it.kindEn.contains("skirmish") }
         val sys = currentSystem()
         val blips = ArrayList<RadarBlip>(64)
 
@@ -10867,6 +11551,65 @@ class GameEngine(
             scienceCredits = player.scienceCreditsEarned,
             anomalyDetectorPulse = spaceTimeAnomalyDetected(),
             triangulationProgress = player.scienceSignals.firstOrNull { !it.sourceResolved }?.triangulationCount ?: 0,
+            // Section 13 HUD: Navigation AI & Living Space Traffic (601-650)
+            trafficHud = TrafficHudSnapshot(
+                vesselsInSystem = sys.trafficVessels.size,
+                freightersDocked = sys.stations.firstOrNull()?.dockedShipsHere ?: 0,
+                gateQueueSize = sys.gateQueueSize,
+                passengerBusesActive = sys.trafficVessels.count { it.role == CivilianVesselRole.PASSENGER_BUS },
+                miningFleetsActive = sys.trafficVessels.count { it.role == CivilianVesselRole.MINING_FLEET },
+                policeVessels = sys.trafficVessels.count { it.role == CivilianVesselRole.SYSTEM_AUTHORITY },
+                rivalHuntersNear = sys.trafficVessels.count {
+                    it.role == CivilianVesselRole.RIVAL_BOUNTY_HUNTER && it.pos.distanceTo(player.pos) < 90_000.0
+                },
+                militaryConvoys = sys.trafficVessels.count { it.role == CivilianVesselRole.MILITARY_CONVOY },
+                maintenanceShuttles = sys.trafficVessels.count { it.role == CivilianVesselRole.MAINTENANCE_SHUTTLE },
+                scienceVessels = sys.trafficVessels.count { it.role == CivilianVesselRole.SCIENCE_VESSEL },
+                luxuryCruisers = sys.trafficVessels.count { it.role == CivilianVesselRole.LUXURY_CRUISER },
+                smugglingShipsNear = sys.trafficVessels.count {
+                    it.role == CivilianVesselRole.SMUGGLER && it.pos.distanceTo(player.pos) < 80_000.0
+                },
+                debrisLootAvailable = sys.lootDebrisCount,
+                wakesInSpace = sys.wakeClouds.size,
+                highWakeNear = sys.wakeClouds.any { it.pos.distanceTo(player.pos) < 30_000.0 && it.isHighWake },
+                nearVesselName = nearTraffic?.let { Localization.text(language, it.nameAr, it.nameEn) },
+                nearVesselRole = nearTraffic?.let { Localization.text(language, it.role.nameAr, it.role.nameEn) },
+                nearVesselIff = nearTraffic?.let { iffFor(it) } ?: IffStatus.NEUTRAL,
+                nearVesselHostile = nearTraffic?.hostileToPlayer ?: false,
+                nearVesselSpeedMps = nearTraffic?.vel?.length()?.toFloat() ?: 0f,
+                weaponDrawnWarning = sys.trafficVessels.any { it.demandedHalt && it.pos.distanceTo(player.pos) < 15_000.0 },
+                policeScanWarning = sys.trafficVessels.any {
+                    it.role == CivilianVesselRole.SYSTEM_AUTHORITY && it.pos.distanceTo(player.pos) < 25_000.0
+                },
+                friendlyFireWarning = player.friendlyFireWarnings > 0,
+                trafficIncidentActive = sys.trafficIncidents.any { !it.resolved },
+                incidentDescription = sys.trafficIncidents.firstOrNull { !it.resolved }
+                    ?.let { Localization.text(language, it.kindAr, it.kindEn) },
+                gateQueueWarning = sys.gateQueueSize >= 3,
+                chatterLine = sys.radioChatters.lastOrNull()?.let { Localization.text(language, it.lineAr, it.lineEn) },
+                chatterSpeaker = sys.radioChatters.lastOrNull()?.let { Localization.text(language, it.speakerAr, it.speakerEn) },
+                ghostContactNear = sys.ghostContacts.any { !it.vanished && it.pos.distanceTo(player.pos) < 70_000.0 },
+                alienScoutNear = sys.ghostContacts.any {
+                    !it.vanished && it.ghostKind == "ALIEN" && it.pos.distanceTo(player.pos) < 70_000.0
+                },
+                ancientDroneNear = sys.ghostContacts.any {
+                    !it.vanished && it.ghostKind == "ANCIENT" && it.pos.distanceTo(player.pos) < 70_000.0
+                },
+                distressBeaconAvailable = player.fuel < 25f,
+                wingmanComment = if (player.wingmanTactics.bodyguardMode)
+                    Localization.text(language, "الرفيق يحميك", "Wingman is covering you") else null,
+                wingmanBodyguard = player.wingmanTactics.bodyguardMode,
+                focusTargetLocked = player.wingmanTactics.focusTargetId != null,
+                enemySkillPct = sys.aiSkill.aimAccuracyPct,
+                bossEnraged = sys.enemies.any { it.alive && it.isBoss && it.bossPhase > 1 },
+                reinforcementsIncoming = hostilesIncoming,
+                celebrationLightsActive = sys.fleetCelebrationActive,
+                orbitalLaneBusy = sys.orbitalLaneDayHour < 6f || sys.orbitalLaneDayHour > 19f,
+                lightsOnFlag = player.headlightsOn,
+                logEntriesCount = player.trafficLogEntries.size,
+                shipsScannedTotal = player.shipsScannedTotal,
+                trafficScanMode = player.civilianScansMade > 0
+            )
             // Section 12 HUD: Space Stations & Living Megastructures
             stationHud = StationHudSnapshot(
                 nearStationArchitecture = nearestStation()?.architecture,

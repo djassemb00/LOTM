@@ -177,6 +177,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         }
     }
 
+    override fun onTrafficClicked() {
+        runOnUiThread {
+            OverlayDialogs.showTrafficDialog(this, engine) { saveProgress() }
+        }
+    }
+
     override fun onMenuClicked() {
         runOnUiThread {
             OverlayDialogs.showPauseMenu(

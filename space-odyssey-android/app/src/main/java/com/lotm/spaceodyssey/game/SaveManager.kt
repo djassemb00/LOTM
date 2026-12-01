@@ -18,6 +18,9 @@ import com.lotm.spaceodyssey.game.SurveyProbe
 import com.lotm.spaceodyssey.game.PlayerModuleKind
 import com.lotm.spaceodyssey.game.PlayerStationModule
 import com.lotm.spaceodyssey.game.StationConcourse
+import com.lotm.spaceodyssey.game.IffStatus
+import com.lotm.spaceodyssey.game.ShipLogEntry
+import com.lotm.spaceodyssey.game.RivalCaptain
 import com.lotm.spaceodyssey.game.AsteroidMapListing
 import com.lotm.spaceodyssey.game.CometHarvestState
 import com.lotm.spaceodyssey.game.MiningContest
@@ -797,6 +800,75 @@ object SaveManager {
             stnModuleArr.put(o)
         }
         root.put("stnModules", stnModuleArr)
+
+        // ------------------------------------------------------------------
+        // Section 13: Navigation AI & Living Space Traffic (601-650)
+        // ------------------------------------------------------------------
+        root.put("trfScans", player.trafficScanCount)
+        root.put("trfCivScans", player.civilianScansMade)
+        root.put("trfInterdicts", player.vesselsInterdictedCount)
+        root.put("trfSmugglers", player.smugglingShipsCaught)
+        root.put("trfPassengers", player.trafficPassengersCarried)
+        root.put("trfConvoyEscorts", player.trafficConvoyEscorts)
+        root.put("trfRescues", player.trafficRescuesMade)
+        root.put("trfIncidents", player.trafficIncidentsJoined)
+        root.put("trfLoot", player.trafficLootCollected)
+        root.put("trfWakeScans", player.wakeScansMade)
+        root.put("trfWakesFollowed", player.wakesFollowed)
+        root.put("trfWarnings", player.warningsIssuedByPolice)
+        root.put("trfFriendlyFire", player.friendlyFireWarnings)
+        root.put("trfStopped", player.hostileTrafficStopped)
+        root.put("trfGhosts", player.ghostContactsScanned)
+        root.put("trfRivalsBeaten", player.rivalCaptainsBeaten)
+        root.put("trfGrudges", player.rivalCaptainGrudges)
+        root.put("trfWingComments", player.wingmanCommentsReceived)
+        root.put("trfWingIntercepts", player.wingmanInterceptions)
+        root.put("trfFocusCmds", player.focusFireCommands)
+        root.put("trfEvasion", player.enemyEvasionObserved)
+        root.put("trfGateWait", player.gateQueueWaitSeconds)
+        root.put("trfNightHours", player.nightOrbitHours.toDouble())
+        root.put("trfLightSignals", player.lightSignalsSent)
+        root.put("trfShipsMet", player.shipsMetTotal)
+        root.put("trfShipsScanned", player.shipsScannedTotal)
+        root.put("trfDistress", player.distressSignalsSent)
+        root.put("trfScCut", player.supercruiseCutCount)
+        root.put("trfRep", player.trafficReputation)
+        root.put("trfBodyguard", player.wingmanTactics.bodyguardMode)
+        root.put("trfFocusTarget", player.wingmanTactics.focusTargetId ?: "")
+        root.put("trfIff", player.iffMode.name)
+
+        val trfLogArr = JSONArray()
+        for (e in player.trafficLogEntries) {
+            val o = JSONObject()
+            o.put("id", e.vesselId)
+            o.put("nameAr", e.nameAr)
+            o.put("nameEn", e.nameEn)
+            o.put("roleAr", e.roleAr)
+            o.put("roleEn", e.roleEn)
+            o.put("day", e.dayMet)
+            o.put("seen", e.timesSeen)
+            o.put("scanned", e.scannedPct)
+            o.put("iff", e.iff.name)
+            o.put("facAr", e.factionAr)
+            o.put("facEn", e.factionEn)
+            trfLogArr.put(o)
+        }
+        root.put("trfLog", trfLogArr)
+
+        val trfRivalArr = JSONArray()
+        for (r in player.rivalCaptainRoster) {
+            val o = JSONObject()
+            o.put("id", r.id)
+            o.put("nameAr", r.nameAr)
+            o.put("nameEn", r.nameEn)
+            o.put("titleAr", r.titleAr)
+            o.put("titleEn", r.titleEn)
+            o.put("grudge", r.grudgeLevel)
+            o.put("defeats", r.defeatsSuffered)
+            o.put("bounty", r.bountyOnPlayer)
+            trfRivalArr.put(o)
+        }
+        root.put("trfRivals", trfRivalArr)
 
         val escortArr = JSONArray()
         for (e in player.escortContracts) {
@@ -1840,6 +1912,82 @@ object SaveManager {
                         nameAr = kind.labelAr,
                         nameEn = kind.labelEn,
                         built = o.optBoolean("built", false)
+                    )
+                )
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Section 13: Navigation AI & Living Space Traffic (601-650)
+        // ------------------------------------------------------------------
+        player.trafficScanCount = root.optInt("trfScans", 0).coerceAtLeast(0)
+        player.civilianScansMade = root.optInt("trfCivScans", 0).coerceAtLeast(0)
+        player.vesselsInterdictedCount = root.optInt("trfInterdicts", 0).coerceAtLeast(0)
+        player.smugglingShipsCaught = root.optInt("trfSmugglers", 0).coerceAtLeast(0)
+        player.trafficPassengersCarried = root.optInt("trfPassengers", 0).coerceAtLeast(0)
+        player.trafficConvoyEscorts = root.optInt("trfConvoyEscorts", 0).coerceAtLeast(0)
+        player.trafficRescuesMade = root.optInt("trfRescues", 0).coerceAtLeast(0)
+        player.trafficIncidentsJoined = root.optInt("trfIncidents", 0).coerceAtLeast(0)
+        player.trafficLootCollected = root.optInt("trfLoot", 0).coerceAtLeast(0)
+        player.wakeScansMade = root.optInt("trfWakeScans", 0).coerceAtLeast(0)
+        player.wakesFollowed = root.optInt("trfWakesFollowed", 0).coerceAtLeast(0)
+        player.warningsIssuedByPolice = root.optInt("trfWarnings", 1).coerceAtLeast(0)
+        player.friendlyFireWarnings = root.optInt("trfFriendlyFire", 0).coerceAtLeast(0)
+        player.hostileTrafficStopped = root.optInt("trfStopped", 0).coerceAtLeast(0)
+        player.ghostContactsScanned = root.optInt("trfGhosts", 0).coerceAtLeast(0)
+        player.rivalCaptainsBeaten = root.optInt("trfRivalsBeaten", 0).coerceAtLeast(0)
+        player.rivalCaptainGrudges = root.optInt("trfGrudges", 0).coerceAtLeast(0)
+        player.wingmanCommentsReceived = root.optInt("trfWingComments", 0).coerceAtLeast(0)
+        player.wingmanInterceptions = root.optInt("trfWingIntercepts", 0).coerceAtLeast(0)
+        player.focusFireCommands = root.optInt("trfFocusCmds", 0).coerceAtLeast(0)
+        player.enemyEvasionObserved = root.optInt("trfEvasion", 0).coerceAtLeast(0)
+        player.gateQueueWaitSeconds = root.optInt("trfGateWait", 0).coerceAtLeast(0)
+        player.nightOrbitHours = root.optDouble("trfNightHours", 0.0).toFloat()
+        player.lightSignalsSent = root.optInt("trfLightSignals", 0).coerceAtLeast(0)
+        player.shipsMetTotal = root.optInt("trfShipsMet", 0).coerceAtLeast(0)
+        player.shipsScannedTotal = root.optInt("trfShipsScanned", 0).coerceAtLeast(0)
+        player.distressSignalsSent = root.optInt("trfDistress", 0).coerceAtLeast(0)
+        player.supercruiseCutCount = root.optInt("trfScCut", 0).coerceAtLeast(0)
+        player.trafficReputation = root.optInt("trfRep", 0)
+        player.wingmanTactics.bodyguardMode = root.optBoolean("trfBodyguard", false)
+        player.wingmanTactics.focusTargetId = root.optString("trfFocusTarget", "").ifBlank { null }
+        player.iffMode = IffStatus.entries.firstOrNull { it.name == root.optString("trfIff", "NEUTRAL") } ?: IffStatus.NEUTRAL
+
+        player.trafficLogEntries.clear()
+        root.optJSONArray("trfLog")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.trafficLogEntries.add(
+                    ShipLogEntry(
+                        vesselId = o.optString("id"),
+                        nameAr = o.optString("nameAr"),
+                        nameEn = o.optString("nameEn"),
+                        roleAr = o.optString("roleAr"),
+                        roleEn = o.optString("roleEn"),
+                        dayMet = o.optInt("day", 1),
+                        timesSeen = o.optInt("seen", 1),
+                        scannedPct = o.optInt("scanned", 0),
+                        iff = IffStatus.entries.firstOrNull { it.name == o.optString("iff") } ?: IffStatus.NEUTRAL,
+                        factionAr = o.optString("facAr"),
+                        factionEn = o.optString("facEn")
+                    )
+                )
+            }
+        }
+        player.rivalCaptainRoster.clear()
+        root.optJSONArray("trfRivals")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.rivalCaptainRoster.add(
+                    RivalCaptain(
+                        id = o.optString("id"),
+                        nameAr = o.optString("nameAr"),
+                        nameEn = o.optString("nameEn"),
+                        titleAr = o.optString("titleAr"),
+                        titleEn = o.optString("titleEn"),
+                        grudgeLevel = o.optInt("grudge", 1),
+                        defeatsSuffered = o.optInt("defeats", 0),
+                        bountyOnPlayer = o.optInt("bounty", 0)
                     )
                 )
             }

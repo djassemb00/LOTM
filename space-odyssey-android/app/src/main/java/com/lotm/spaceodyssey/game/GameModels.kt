@@ -1399,7 +1399,23 @@ class StarSystem(
     val raceCourses: MutableList<StationRaceCourse> = mutableListOf(),
     val stationPopulations: MutableList<StationPopulationState> = mutableListOf(),
     val constructionProjects: MutableList<StationConstructionProject> = mutableListOf(),
-    val stationPads: MutableMap<String, MutableList<LandingPad>> = HashMap()
+    val stationPads: MutableMap<String, MutableList<LandingPad>> = HashMap(),
+    // Section 13: Navigation AI & Living Space Traffic (601-650)
+    val trafficVessels: MutableList<TrafficVessel> = mutableListOf(),
+    val wakeClouds: MutableList<WakeCloud> = mutableListOf(),
+    val radioChatters: MutableList<RadioChatter> = mutableListOf(),
+    val trafficIncidents: MutableList<TrafficIncident> = mutableListOf(),
+    val ghostContacts: MutableList<GhostContact> = mutableListOf(),
+    val rivalCaptains: MutableList<RivalCaptain> = mutableListOf(),
+    var trafficFlow: TrafficFlowState = TrafficFlowState(),
+    var gateQueueSize: Int = 0,
+    var gateQueueTimer: Float = 0f,
+    var fleetCelebrationActive: Boolean = false,
+    var celebrationTimer: Float = 0f,
+    var sectorWarWinner: MajorFaction? = null,
+    var orbitalLaneDayHour: Float = 8f,
+    var lootDebrisCount: Int = 0,
+    var aiSkill: AiSkillProfile = AiSkillProfile(1, 55, 45, 30, 1.1f, 15)
 ) {
     val sunPos: Vec3d = Vec3d.ZERO
 
@@ -1816,6 +1832,42 @@ class PlayerState {
     var stationLightsServiced: Int = 0
     var telemetryLog: MutableList<String> = mutableListOf()
     var trafficFinesPaid: Int = 0
+    // Section 13: Navigation AI & Living Space Traffic (601-650)
+    var trafficScanCount: Int = 0
+    var civilianScansMade: Int = 0
+    var vesselsInterdictedCount: Int = 0
+    var smugglingShipsCaught: Int = 0
+    var trafficPassengersCarried: Int = 0
+    var trafficConvoyEscorts: Int = 0
+    var trafficRescuesMade: Int = 0
+    var trafficIncidentsJoined: Int = 0
+    var trafficLootCollected: Int = 0
+    var wakeScansMade: Int = 0
+    var wakesFollowed: Int = 0
+    var warningsIssuedByPolice: Int = 1
+    var friendlyFireWarnings: Int = 0
+    var hostileTrafficStopped: Int = 0
+    var ghostContactsScanned: Int = 0
+    var rivalCaptainsBeaten: Int = 0
+    var rivalCaptainGrudges: Int = 0
+    var wingmanCommentsReceived: Int = 0
+    var wingmanInterceptions: Int = 0
+    var focusFireCommands: Int = 0
+    var enemyEvasionObserved: Int = 0
+    var gateQueueWaitSeconds: Int = 0
+    var nightOrbitHours: Float = 0f
+    var lightSignalsSent: Int = 0
+    var shipsMetTotal: Int = 0
+    var shipsScannedTotal: Int = 0
+    var distressSignalsSent: Int = 0
+    var supercruiseCutCount: Int = 0
+    var trafficLogEntries: MutableList<ShipLogEntry> = mutableListOf()
+    var rivalCaptainRoster: MutableList<RivalCaptain> = mutableListOf()
+    var iffMode: IffStatus = IffStatus.NEUTRAL
+    var wingmanTactics: WingmanTactics = WingmanTactics()
+    var aiSkillProfile: AiSkillProfile = AiSkillProfile(1, 55, 45, 30, 1.1f, 15)
+    var lastTrafficTickDay: Int = 0
+    var trafficReputation: Int = 0
     var mailslotEntries: Int = 0
     var gravityMatchBest: Float = 0f
     var meshCollisions: Int = 0
@@ -2208,7 +2260,9 @@ data class HudSnapshot(
     val anomalyDetectorPulse: Boolean = false,
     val triangulationProgress: Int = 0,
     // Section 12 HUD Snapshot Fields — Space Stations & Living Megastructures (grouped)
-    val stationHud: StationHudSnapshot = StationHudSnapshot()
+    val stationHud: StationHudSnapshot = StationHudSnapshot(),
+    // Section 13 HUD Snapshot Fields — Navigation AI & Living Space Traffic (grouped)
+    val trafficHud: TrafficHudSnapshot = TrafficHudSnapshot()
 )
 /** Section 12 HUD group: station docking, megastructures & living-station state. */
 data class StationHudSnapshot(
@@ -2252,6 +2306,54 @@ data class StationHudSnapshot(
     val tugAvailable: Boolean = false,
     val trafficViolation: Boolean = false,
     val stationTrafficWarning: String? = null
+)
+
+/** Section 13 HUD group: living civilian traffic, wakes, chatter & IFF. */
+data class TrafficHudSnapshot(
+    val vesselsInSystem: Int = 0,
+    val freightersDocked: Int = 0,
+    val gateQueueSize: Int = 0,
+    val passengerBusesActive: Int = 0,
+    val miningFleetsActive: Int = 0,
+    val policeVessels: Int = 0,
+    val rivalHuntersNear: Int = 0,
+    val militaryConvoys: Int = 0,
+    val maintenanceShuttles: Int = 0,
+    val scienceVessels: Int = 0,
+    val luxuryCruisers: Int = 0,
+    val smugglingShipsNear: Int = 0,
+    val debrisLootAvailable: Int = 0,
+    val wakesInSpace: Int = 0,
+    val highWakeNear: Boolean = false,
+    val nearVesselName: String? = null,
+    val nearVesselRole: String? = null,
+    val nearVesselIff: IffStatus = IffStatus.NEUTRAL,
+    val nearVesselHostile: Boolean = false,
+    val nearVesselSpeedMps: Float = 0f,
+    val weaponDrawnWarning: Boolean = false,
+    val policeScanWarning: Boolean = false,
+    val friendlyFireWarning: Boolean = false,
+    val trafficIncidentActive: Boolean = false,
+    val incidentDescription: String? = null,
+    val gateQueueWarning: Boolean = false,
+    val chatterLine: String? = null,
+    val chatterSpeaker: String? = null,
+    val ghostContactNear: Boolean = false,
+    val alienScoutNear: Boolean = false,
+    val ancientDroneNear: Boolean = false,
+    val distressBeaconAvailable: Boolean = false,
+    val wingmanComment: String? = null,
+    val wingmanBodyguard: Boolean = false,
+    val focusTargetLocked: Boolean = false,
+    val enemySkillPct: Int = 0,
+    val bossEnraged: Boolean = false,
+    val reinforcementsIncoming: Boolean = false,
+    val celebrationLightsActive: Boolean = false,
+    val orbitalLaneBusy: Boolean = false,
+    val lightsOnFlag: Boolean = false,
+    val logEntriesCount: Int = 0,
+    val shipsScannedTotal: Int = 0,
+    val trafficScanMode: Boolean = false
 )
 
 
@@ -3565,4 +3667,185 @@ class RecoveryTugJob(
     var etaSeconds: Float = 45f,
     var dispatched: Boolean = false,
     var arrived: Boolean = false
+)
+
+// =============================================================================
+// Section 13: Navigation AI & Living Space Traffic (601-650)
+// =============================================================================
+
+/** (#601, #624) Civilian traffic lanes: freighters queue at stations and gates. */
+enum class CivilianVesselRole(
+    val nameAr: String,
+    val nameEn: String,
+    val isArmed: Boolean = false,
+    val cargoTons: Int = 40
+) {
+    HEAVY_FREIGHTER("سفينة شحن عملاقة", "Heavy Freighter", false, 620),
+    PASSENGER_BUS("حافلة فضائية للركاب", "Passenger Shuttle Bus", false, 18),
+    MINING_FLEET("أسطول تعدين صديق", "Friendly Mining Fleet", false, 90),
+    SYSTEM_AUTHORITY("دورية سلطة النظام", "System Authority Vessel", true, 0),
+    RIVAL_BOUNTY_HUNTER("صائد جوائز منافس", "Rival Bounty Hunter", true, 0),
+    MILITARY_CONVOY("قافلة إمداد عسكرية", "Military Supply Convoy", true, 240),
+    MAINTENANCE_SHUTTLE("مكوك صيانة", "Maintenance Shuttle", false, 6),
+    SCIENCE_VESSEL("سفينة استكشاف علمية", "Science Survey Vessel", false, 12),
+    FUEL_RATTLER("سفينة وقود ونجدة", "Fuel Rat Rescue Ship", false, 55),
+    LUXURY_CRUISER("سفينة سياحية فاخرة", "Luxury Cruise Liner", false, 30),
+    SMUGGLER("سفينة تهريب سريعة", "Fast Smuggler", true, 45),
+    PIRATE_DECOY("قرصان متنكر بزي إنقاذ", "Pirate Decoy Ship", true, 20),
+    GAS_HARVESTER("سفينة حصاد غاز", "Gas Harvester", false, 120),
+    RACING_SKIPPER("مركبة سباق فضائية", "Racing Skipper", false, 0),
+    GHOST_DRONE("مركبة قديمة تائهة", "Ancient Wandering Drone", true, 0),
+    ALIEN_SCOUT("كشّاف فضائي غريب", "Alien Scout", true, 0),
+    HIDDEN_SURVEYOR("سفينة مسح خفية", "Stealth Surveyor", true, 0),
+    MILITARY_ESCORT("مركبة مرافقة عسكرية", "Military Escort", true, 8)
+}
+
+/** (#601-#650) One live civilian/NPC vessel cruising the system. */
+class TrafficVessel(
+    val id: String,
+    var role: CivilianVesselRole,
+    var nameAr: String,
+    var nameEn: String,
+    var pos: Vec3d,
+    var vel: Vec3d = Vec3d.ZERO,
+    var routeAnchor: Vec3d = pos,
+    var routeRadiusMeters: Double = 18_000.0,
+    var phase: Float = 0f,
+    var speedMps: Double = 220.0,
+    var transponder: String = "CIV",
+    var factionColor: MajorFaction = MajorFaction.TERRAN_ALLIANCE,
+    var hostileToPlayer: Boolean = false,
+    var demandedHalt: Boolean = false,
+    var scanned: Boolean = false,
+    var scannedByPlayer: Boolean = false,
+    var cargoLoot: ResourceType? = null,
+    var cargoTons: Int = 0,
+    var wakeTimer: Float = 0f,
+    var jumpChargePct: Float = 0f,
+    var fleeing: Boolean = false,
+    var queuedAtGate: Boolean = false,
+    var escortedBy: Int = 0,
+    var radioLineAr: String = "",
+    var radioLineEn: String = "",
+    var logIndex: Int = 0,
+    var debrisCollected: Boolean = false,
+    var escortSpeedLock: Boolean = false,
+    var shipHullName: String = "Cobra MkIII"
+)
+
+/** (#618, #617) FSD wake cloud left behind after any jump. */
+class WakeCloud(
+    val id: String,
+    val pos: Vec3d,
+    val ownerNameAr: String,
+    val ownerNameEn: String,
+    val isHighWake: Boolean,
+    var lifeSeconds: Float = 42f,
+    var scanned: Boolean = false,
+    var followable: Boolean = true
+)
+
+/** (#612, #619, #645) Live radio chatter line queued to the comms panel. */
+class RadioChatter(
+    val speakerAr: String,
+    val speakerEn: String,
+    val lineAr: String,
+    val lineEn: String,
+    val channel: String = "GUARD",
+    var lifeSeconds: Float = 14f,
+    val priority: Int = 1
+)
+
+/** (#611) Spontaneous traffic incident between police and pirates. */
+class TrafficIncident(
+    val id: String,
+    val kindAr: String,
+    val kindEn: String,
+    var pos: Vec3d,
+    var elapsed: Float = 0f,
+    var durationSeconds: Float = 55f,
+    var resolved: Boolean = false,
+    var lootDropped: Boolean = false,
+    var playerInvolved: Boolean = false
+)
+
+/** (#605, #627) Recurring named NPC with a grudge or rivalry. */
+class RivalCaptain(
+    val id: String,
+    var nameAr: String,
+    var nameEn: String,
+    var titleAr: String,
+    var titleEn: String,
+    var grudgeLevel: Int = 1,
+    var defeatsSuffered: Int = 0,
+    var bountyOnPlayer: Int = 0,
+    var lastSeenDay: Int = 0,
+    var allyOf: String? = null
+)
+
+/** (#625, #630, #634, #635) Escort/companion behaviour state. */
+class WingmanTactics(
+    var holdingFire: Boolean = false,
+    var focusTargetId: String? = null,
+    var bodyguardMode: Boolean = false,
+    var commentsHeard: Int = 0,
+    var interceptionsMade: Int = 0,
+    var speedMatchEnabled: Boolean = true
+)
+
+/** (#637, #628) Ghost/stealth contacts that appear on sensors only briefly. */
+class GhostContact(
+    val id: String,
+    var nameAr: String,
+    var nameEn: String,
+    var pos: Vec3d,
+    var ghostKind: String = "ANCIENT",
+    var sensorTimeLeft: Float = 22f,
+    var vanished: Boolean = false,
+    var scanned: Boolean = false
+)
+
+/** (#646, #647) Difficulty-scaled AI skill profile for a system. */
+class AiSkillProfile(
+    val systemDanger: Int,
+    val aimAccuracyPct: Int,
+    val manoeuvreSkillPct: Int,
+    val focusFirePct: Int,
+    val reactionSeconds: Float,
+    val bossEscalationPct: Int
+)
+
+/** (#639) IFF identification state for contacts. */
+enum class IffStatus(val nameAr: String, val nameEn: String, val colorArgb: Int) {
+    ALLIED("حليف (أخضر)", "Allied (Green)", 0xFF22C55E.toInt()),
+    NEUTRAL("محايد (أصفر)", "Neutral (Yellow)", 0xFFFACC15.toInt()),
+    HOSTILE("عدو (أحمر)", "Hostile (Red)", 0xFFEF4444.toInt()),
+    WANTED("مطلوب (أرجواني)", "Wanted (Purple)", 0xFFA855F7.toInt())
+}
+
+/** (#650, #632) Encounter log entry recording every vessel met & scanned. */
+class ShipLogEntry(
+    val vesselId: String,
+    val nameAr: String,
+    val nameEn: String,
+    val roleAr: String,
+    val roleEn: String,
+    val dayMet: Int,
+    var timesSeen: Int = 1,
+    var scannedPct: Int = 0,
+    var iff: IffStatus = IffStatus.NEUTRAL,
+    var factionAr: String = "",
+    var factionEn: String = "",
+    var notes: String = ""
+)
+
+/** (#601, #602, #623, #633) Traffic flow statistics for the HUD ticker. */
+class TrafficFlowState(
+    var vesselsActive: Int = 0,
+    var vesselsDocked: Int = 0,
+    var vesselsQueuedAtGate: Int = 0,
+    var wakesActive: Int = 0,
+    var incidentsActive: Int = 0,
+    var chatterLines: Int = 0,
+    var avgTrafficSpeedMps: Float = 0f
 )

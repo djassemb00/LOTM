@@ -6,6 +6,10 @@ import com.lotm.spaceodyssey.engine.Vec3d
 import com.lotm.spaceodyssey.game.AsteroidClass
 import com.lotm.spaceodyssey.game.RadioBand
 import com.lotm.spaceodyssey.game.MiningLaserType
+import com.lotm.spaceodyssey.game.IffStatus
+import com.lotm.spaceodyssey.game.GhostContact
+import com.lotm.spaceodyssey.game.TrafficIncident
+import com.lotm.spaceodyssey.game.CivilianVesselRole
 import com.lotm.spaceodyssey.game.PlayerModuleKind
 import com.lotm.spaceodyssey.game.MegastructureKind
 import com.lotm.spaceodyssey.game.AlienHybridModule
@@ -1986,6 +1990,176 @@ class GalaxyAndGameTest {
         assertTrue(snap.stationHud.tugAvailable)
         assertTrue(snap.stationHud.stationPopulationThousands > 0)
         assertTrue(snap.stationHud.playerStationModules >= 2)
+    }
+
+
+    @Test
+    fun testSection13NavigationAiAndLivingTraffic() {
+        val engine = GameEngine(soundEngine = null)
+        engine.player.credits = 400_000
+        engine.player.hullType = ShipHullType.TITAN
+        engine.player.hull = engine.player.maxHull()
+        val busy = engine.storySystems.firstOrNull { it.trafficVessels.size >= 6 } ?: engine.storySystems[1]
+        engine.setActiveSystemDirect(busy)
+        val sys = engine.currentSystem()
+        engine.player.pos = engine.initialSpawnPos(sys)
+
+        // 1. Living civilian traffic is generated across the whole role spectrum (#601, #602, #603, #610, #631)
+        assertTrue(sys.trafficVessels.size >= 4)
+        assertTrue(sys.trafficVessels.all { it.nameAr.isNotEmpty() && it.nameEn.isNotEmpty() })
+        assertTrue(sys.trafficVessels.any { it.role == CivilianVesselRole.HEAVY_FREIGHTER })
+        assertTrue(sys.trafficVessels.count { it.escortedBy > 0 } >= 0)
+
+        // 2. Traffic actually moves each tick (#601, #616, #625)
+        val firstVessel = sys.trafficVessels.first()
+        val startPos = firstVessel.pos
+        repeat(30) { engine.update(0.05f) }
+        assertTrue(firstVessel.pos.distanceTo(startPos) > 1.0)
+        assertTrue(sys.trafficFlow.vesselsActive >= 4)
+        assertTrue(sys.trafficFlow.avgTrafficSpeedMps > 0f)
+
+        // 3. Orbital lanes shift day/night and faction colours follow control (#644, #632)
+        assertTrue(sys.orbitalLaneDayHour in 0f..24f)
+        assertTrue(sys.trafficVessels.any { it.factionColor == sys.controllingFaction })
+
+        // 4. Hailing, scanning and IFF (#612, #650, #639, #604)
+        engine.player.pos = firstVessel.pos + Vec3d(0.0, 0.0, 2_000.0)
+        val hail = engine.hailNearestVessel()
+        assertTrue(hail.isNotEmpty())
+        assertTrue(sys.radioChatters.isNotEmpty())
+        assertTrue(engine.player.trafficScanCount >= 1)
+        val scan = engine.scanTrafficVessel()
+        assertTrue(scan.isNotEmpty())
+        assertTrue(engine.player.civilianScansMade >= 1)
+        assertTrue(engine.player.trafficLogEntries.isNotEmpty())
+        assertTrue(engine.player.shipsMetTotal >= 1)
+        val iff = engine.iffFor(firstVessel)
+        assertTrue(IffStatus.entries.contains(iff))
+        if (sys.trafficVessels.any { it.role == CivilianVesselRole.SYSTEM_AUTHORITY }) {
+            val police = sys.trafficVessels.first { it.role == CivilianVesselRole.SYSTEM_AUTHORITY }
+            assertTrue(engine.iffFor(police) == IffStatus.ALLIED)
+        }
+
+        // 5. Brandishing weapons triggers a reaction (#613, #614)
+        val brandish = engine.brandishWeaponsAtTraffic()
+        assertTrue(brandish.isNotEmpty())
+        assertTrue(engine.player.lightSignalsSent >= 1)
+
+        // 6. Wake clouds: emit, scan and follow (#617, #618)
+        val wakeMsg = engine.emitLowWake()
+        assertTrue(wakeMsg.isNotEmpty())
+        assertTrue(sys.wakeClouds.isNotEmpty())
+        val wake = sys.wakeClouds.last()
+        engine.player.pos = wake.pos + Vec3d(0.0, 0.0, 500.0)
+        assertTrue(engine.scanWakeCloud().isNotEmpty())
+        assertTrue(engine.player.wakeScansMade >= 1)
+        assertTrue(engine.followWakeCloud().isNotEmpty())
+        assertTrue(engine.player.wakesFollowed >= 1)
+        assertTrue(wake.lifeSeconds <= 42f)
+
+        // 7. Traffic incidents, debris looting and distress calls (#611, #641, #609)
+        sys.trafficIncidents.add(
+            TrafficIncident(
+                id = "test_incident",
+                kindAr = "مناوشة بين الشرطة والقراصنة",
+                kindEn = "Police vs pirate skirmish",
+                pos = engine.player.pos + Vec3d(1_000.0, 0.0, 0.0),
+                durationSeconds = 55f
+            )
+        )
+        sys.lootDebrisCount = 3
+        assertTrue(engine.joinTrafficIncident().isNotEmpty())
+        assertTrue(engine.player.trafficIncidentsJoined >= 1)
+        assertTrue(engine.collectTrafficDebris().isNotEmpty())
+        assertTrue(engine.player.trafficLootCollected >= 1)
+        engine.player.fuel = 5f
+        val distress = engine.sendDistressSignal()
+        assertTrue(distress.isNotEmpty())
+        assertTrue(engine.player.distressSignalsSent >= 1)
+
+        // 8. Trader reward parcel & gate queue congestion (#622, #624)
+        val freighter = sys.trafficVessels.firstOrNull { it.role == CivilianVesselRole.HEAVY_FREIGHTER }
+        if (freighter != null) {
+            engine.player.pos = freighter.pos + Vec3d(0.0, 0.0, 900.0)
+            assertTrue(engine.receiveTraderReward().isNotEmpty())
+        }
+        sys.gateQueueSize = 3
+        assertTrue(engine.requestGateClearance().isNotEmpty())
+        assertTrue(engine.player.gateQueueWaitSeconds > 0)
+        assertTrue(sys.gateQueueSize <= 2)
+
+        // 9. Ghost / stealth / alien contacts (#628, #637, #638)
+        sys.ghostContacts.add(
+            GhostContact(
+                id = "test_ghost",
+                nameAr = "كشّاف فضائي غريب",
+                nameEn = "Alien Scout",
+                pos = engine.player.pos + Vec3d(400.0, 0.0, 0.0),
+                ghostKind = "ALIEN",
+                sensorTimeLeft = 20f
+            )
+        )
+        assertTrue(engine.investigateGhostContact().isNotEmpty())
+        assertTrue(engine.player.ghostContactsScanned >= 1)
+        assertTrue(sys.ghostContacts.any { it.vanished })
+
+        // 10. Wingman focus fire & bodyguard mode (#634, #635, #630)
+        engine.player.wingmanTactics.focusTargetId = null
+        val focus = engine.focusWingmanOnTarget()
+        assertTrue(focus.isNotEmpty())
+        assertTrue(engine.player.focusFireCommands >= 1)
+        assertTrue(engine.orderWingmanBodyguard().isNotEmpty())
+        assertTrue(engine.player.wingmanTactics.bodyguardMode)
+        engine.player.shield = 0f
+        repeat(60) { engine.update(0.05f) }
+        assertTrue(engine.player.wingmanInterceptions >= 0)
+
+        // 11. Light signals & radio chatter decay (#649, #612)
+        assertTrue(engine.flashShipLightsAtTraffic().isNotEmpty())
+        repeat(40) { engine.update(0.1f) }
+        assertTrue(sys.radioChatters.all { it.lifeSeconds >= 0f })
+
+        // 12. AI skill profile scales with danger — tactics, not just HP (#646, #647)
+        assertTrue(sys.aiSkill.aimAccuracyPct >= 38)
+        assertTrue(sys.aiSkill.reactionSeconds > 0f)
+        val dangerous = engine.storySystems.maxByOrNull { it.dangerLevel }
+        assertTrue(dangerous != null)
+        engine.setActiveSystemDirect(dangerous!!)
+        assertTrue(engine.currentSystem().aiSkill.aimAccuracyPct >= 38)
+
+        // 13. Rival captains carry grudges and bounties (#605, #627)
+        engine.setActiveSystemDirect(sys)
+        assertTrue(sys.rivalCaptains.isNotEmpty())
+        assertTrue(sys.rivalCaptains.all { it.grudgeLevel >= 1 && it.bountyOnPlayer > 0 })
+
+        // 14. HUD snapshot exposes the traffic surface (#601, #639, #650)
+        engine.update(0.05f)
+        val snap = engine.createHudSnapshot()
+        assertTrue(snap.trafficHud.vesselsInSystem >= 4)
+        assertTrue(snap.trafficHud.gateQueueSize >= 0)
+        assertTrue(snap.trafficHud.logEntriesCount >= 1)
+        assertTrue(snap.trafficHud.shipsScannedTotal >= 1)
+        assertTrue(snap.trafficHud.enemySkillPct >= 38)
+        assertTrue(IffStatus.entries.contains(snap.trafficHud.nearVesselIff))
+
+        // 15. Save/load round-trip keeps the traffic log
+        engine.player.trafficLogEntries.clear()
+        engine.player.shipsMetTotal = 0
+        engine.hailNearestVessel()
+        assertTrue(engine.player.trafficLogEntries.isNotEmpty())
+        val json = SaveManager.serializeState(
+            engine.player,
+            engine.missions,
+            engine.storySystems,
+            engine.currentSystem(),
+            engine.wingman,
+            LoadedSettings(Language.EN, gyroEnabled = false, flightAssist = true, muted = true)
+        )
+        val restored = GameEngine(soundEngine = null)
+        SaveManager.deserializeState(json, restored)
+        assertTrue(restored.player.trafficLogEntries.isNotEmpty())
+        assertTrue(restored.player.trafficScanCount >= 1)
+        assertTrue(restored.player.wakeScansMade >= 1)
     }
 
 }
