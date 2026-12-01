@@ -20665,7 +20665,8 @@ class GameEngine(
     fun stepFixedPhysics(rawDt: Float): String {
         synchronized(stateLock) {
             val ft = player.fixedTimestep
-            ft.fixedHz = (1f / FramePolicy.FIXED_STEP_SEC).toInt()
+            // Round rather than truncate: 1/(1/120) is 119.99999 in Float.
+            ft.fixedHz = kotlin.math.round(1f / FramePolicy.FIXED_STEP_SEC).toInt()
             ft.maxStepsPerFrame = FramePolicy.MAX_FIXED_STEPS
             ft.accumulatorSec += rawDt.coerceAtMost(FramePolicy.MAX_DT)
             var steps = 0

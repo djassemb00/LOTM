@@ -36,10 +36,11 @@ class ArchitectureTest {
         assertEquals(0.016f, FramePolicy.clampDt(0.016f), 0.0001f)
         assertTrue(FramePolicy.isStalled(0.2f))
         assertFalse(FramePolicy.isStalled(0.016f))
-        assertEquals(60f, FramePolicy.budgetMs(60), 0.001f)
+        // budgetMs is the per-frame budget, not the rate itself.
+        assertEquals(16.667f, FramePolicy.budgetMs(60), 0.01f)
         // A target below the floor or above the ceiling is clamped, not honoured.
-        assertEquals(24f, FramePolicy.budgetMs(1), 0.001f)
-        assertTrue(FramePolicy.budgetMs(1000) > 0f)
+        assertEquals(1_000f / 24f, FramePolicy.budgetMs(1), 0.01f)
+        assertEquals(1_000f / 120f, FramePolicy.budgetMs(1000), 0.01f)
     }
 
     @Test
