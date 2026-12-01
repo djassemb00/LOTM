@@ -858,7 +858,14 @@ class SpaceStation(
     val vaultGrades: MutableMap<ResourceType, OreGrade> = HashMap(),
     val blueprintsOwned: MutableSet<String> = HashSet(), // (#442) secure blueprint vault
     var dockedShipsHere: Int = 0,
-    var fuelReservesPct: Float = 100f // (#436) interconnected economy
+    var fuelReservesPct: Float = 100f, // (#436) interconnected economy
+    // Section 12 (#551-#600): station architecture, interiors & traffic
+    var architecture: StationArchitecture = StationArchitecture.CYLINDER,
+    var spinRpm: Float = 1.8f,
+    var hasMailSlot: Boolean = true,
+    var hasConcourse: Boolean = false,
+    var hasObservationDeck: Boolean = false,
+    var casinoAvailable: Boolean = false
 ) {
     var spinAngle: Float = 0f
 
@@ -1367,7 +1374,32 @@ class StarSystem(
     val miningBeacons: MutableList<MiningBeacon> = mutableListOf(),
     val rivalMiners: MutableList<RivalMiner> = mutableListOf(),
     val salvageWrecks: MutableList<SalvageWreck> = mutableListOf(),
-    val dustClouds: MutableList<AsteroidDustCloud> = mutableListOf()
+    val dustClouds: MutableList<AsteroidDustCloud> = mutableListOf(),
+    // Section 12: Space Stations & Living Megastructures runtime state
+    val megastructures: MutableList<Megastructure> = mutableListOf(),
+    val graveyards: MutableList<GraveyardSite> = mutableListOf(),
+    val containmentFacilities: MutableList<ContainmentFacility> = mutableListOf(),
+    val penalColonies: MutableList<PenalColony> = mutableListOf(),
+    val orbitalShipyards: MutableList<OrbitalShipyard> = mutableListOf(),
+    val radioArrays: MutableList<RadioDishArray> = mutableListOf(),
+    val asteroidSettlements: MutableList<AsteroidSettlement> = mutableListOf(),
+    val fuelDepots: MutableList<FuelDepot> = mutableListOf(),
+    val approachBeacons: MutableList<ApproachBeacon> = mutableListOf(),
+    val defenceTowers: MutableList<DefenceTower> = mutableListOf(),
+    val cargoArms: MutableList<CargoArm> = mutableListOf(),
+    val emergencies: MutableList<StationEmergency> = mutableListOf(),
+    val solarMirrorWings: MutableList<SolarMirrorWing> = mutableListOf(),
+    val bioHazardLabs: MutableList<BioHazardLab> = mutableListOf(),
+    val hyperlaneRings: MutableList<HyperlaneRing> = mutableListOf(),
+    val vonNeumannFoundries: MutableList<VonNeumannFoundry> = mutableListOf(),
+    val derelictGenerators: MutableList<DerelictGenerator> = mutableListOf(),
+    val subspaceRelays: MutableList<SubspaceRelay> = mutableListOf(),
+    val gasTankFarms: MutableList<GasTankFarm> = mutableListOf(),
+    val magneticDockWings: MutableList<MagneticDockWing> = mutableListOf(),
+    val raceCourses: MutableList<StationRaceCourse> = mutableListOf(),
+    val stationPopulations: MutableList<StationPopulationState> = mutableListOf(),
+    val constructionProjects: MutableList<StationConstructionProject> = mutableListOf(),
+    val stationPads: MutableMap<String, MutableList<LandingPad>> = HashMap()
 ) {
     val sunPos: Vec3d = Vec3d.ZERO
 
@@ -1745,6 +1777,50 @@ class PlayerState {
     var supernovaWatchActive: Boolean = false
     var constellationIndex: Int = 0
     var campaignDay: Int = 1
+
+    // ---------------------------------------------------------------------
+    // Section 12: Space Stations & Living Megastructures (551-600)
+    // ---------------------------------------------------------------------
+    var dockingSequence: DockingSequence? = null
+    var dockingRadioCalls: Int = 0
+    var assignedPadIndex: Int = 0
+    var harborAlignmentPct: Float = 0f
+    var clampAttached: Boolean = false
+    var concourseVisits: MutableMap<String, StationConcourse> = HashMap()
+    var stationModulePlans: MutableList<PlayerStationModule> = mutableListOf()
+    var playerStationName: String = "محطة أوديسي"
+    var playerStationBuilt: Boolean = false
+    var playerStationParts: Int = 120
+    var stationWalkthroughActive: Boolean = false
+    var rescueCreditsPaid: Int = 0
+    var prisonersLiberated: Int = 0
+    var stationEmergenciesResolved: Int = 0
+    var derelictVaultsOpened: Int = 0
+    var gasTanksDestroyed: Int = 0
+    var hyperlaneBoostCount: Int = 0
+    var raceBestTimes: MutableMap<String, Float> = HashMap()
+    var raceRunsCompleted: Int = 0
+    var tugDispatches: Int = 0
+    var depotRefuels: Int = 0
+    var megastructuresVisited: MutableSet<String> = HashSet()
+    var elevatorRides: Int = 0
+    var ringTransits: Int = 0
+    var megastructureScanCount: Int = 0
+    var ringworldAtmosphereChecks: Int = 0
+    var graveyardSalvageTons: Int = 0
+    var obsDishSignalsDecoded: Int = 0
+    var solarWingAlignments: Int = 0
+    var bioLabSamplesSecured: Int = 0
+    var pirateBasesRaided: Int = 0
+    var foundryPartsCollected: Int = 0
+    var stationLightsServiced: Int = 0
+    var telemetryLog: MutableList<String> = mutableListOf()
+    var trafficFinesPaid: Int = 0
+    var mailslotEntries: Int = 0
+    var gravityMatchBest: Float = 0f
+    var meshCollisions: Int = 0
+    var lastDockingAt: Float = -999f
+    fun stationEmergencyResolvedCount(): Int = stationEmergenciesResolved
     var scanTuningProgress: Float = 0f
     var fssTargetId: String? = null
     var cmbMapScans: Int = 0 // (#538)
@@ -2130,7 +2206,48 @@ data class HudSnapshot(
     val labSamplesHeld: Int = 0,
     val scienceCredits: Int = 0,
     val anomalyDetectorPulse: Boolean = false,
-    val triangulationProgress: Int = 0
+    val triangulationProgress: Int = 0,
+    // Section 12 HUD Snapshot Fields — Space Stations & Living Megastructures
+    val nearStationArchitecture: StationArchitecture? = null,
+    val stationSpinRpm: Float = 0f,
+    val dockingSequenceActive: Boolean = false,
+    val assignedPad: Int = 0,
+    val radioGranted: Boolean = false,
+    val harborAlignmentPct: Float = 0f,
+    val dockingCountdownSec: Float = 0f,
+    val mailSlotInRange: Boolean = false,
+    val gravityMatchPct: Float = 0f,
+    val concourseAvailable: Boolean = false,
+    val observationDeckAvailable: Boolean = false,
+    val stationPopulationThousands: Int = 0,
+    val litWindowsPct: Int = 0,
+    val stationEmergencyActive: Boolean = false,
+    val emergencyCrewTrapped: Int = 0,
+    val nearMegastructureName: String? = null,
+    val megastructureKind: MegastructureKind? = null,
+    val spaceElevatorInRange: Boolean = false,
+    val orbitalRingNear: Boolean = false,
+    val ringworldNear: Boolean = false,
+    val hyperlaneRingNear: Boolean = false,
+    val graveyardNear: String? = null,
+    val penalColonyNear: String? = null,
+    val fuelDepotNear: Boolean = false,
+    val shipyardNear: String? = null,
+    val radioArrayNear: Boolean = false,
+    val biohazardLabNear: Boolean = false,
+    val vonNeumannNear: Boolean = false,
+    val derelictGeneratorNear: Boolean = false,
+    val gasTankFarmNear: Boolean = false,
+    val cargoArmCount: Int = 0,
+    val defenceTowerCount: Int = 0,
+    val constructionProjectActive: Boolean = false,
+    val constructionProgressPct: Int = 0,
+    val playerStationModules: Int = 0,
+    val raceCourseActive: Boolean = false,
+    val raceGatesPassed: Int = 0,
+    val tugAvailable: Boolean = false,
+    val trafficViolation: Boolean = false,
+    val stationTrafficWarning: String? = null
 )
 
 // =========================================================================
@@ -3044,3 +3161,400 @@ object AstroScience {
     /** (#525) Parsecs from light-years. */
     fun parsecs(ly: Double): Double = ly / 3.26156
 }
+
+// =========================================================================
+// Section 12: Space Stations & Living Megastructures (551-600)
+// =========================================================================
+
+/** (#551, #556, #557, #560, #561) Station architectural classes. */
+enum class StationArchitecture(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val spinRpm: Float,
+    val hasMailSlot: Boolean
+) {
+    CYLINDER("cylinder", "أسطوانة أونيل الدوّارة", "Rotating O'Neill Cylinder", 1.8f, true),
+    CORIOLIS("coriolis", "محطة كوريلوس الثمانية", "Coriolis Octahedral Station", 2.4f, true),
+    RING("ring", "حلقة مدارية كاملة", "Full Orbital Ring", 0.9f, true),
+    RINGWORLD("ringworld", "عالم حلقي عملاق", "Ringworld / Halo Structure", 0.35f, true),
+    ASTEROID("asteroid", "مستوطنة كويكبية محفورة", "Hollowed Asteroid Settlement", 3.1f, false),
+    CLOUD_CITY("cloud", "مدينة سحابية في غلاف عملاق", "Gas-Giant Cloud City", 1.2f, false),
+    FUEL_DEPOT("depot", "مستودع وقود مداري", "Orbital Fuel Depot", 0.4f, false),
+    RESEARCH("research", "محطة أبحاث فوق القطب النجمي", "Stellar Polar Research Station", 0.6f, true),
+    PENAL("penal", "سجن فضائي عالي الحراسة", "High-Security Penal Station", 1.1f, true),
+    SHIPYARD("shipyard", "حوض بناء سفن مداري", "Orbital Shipyard", 0.5f, false),
+    DISH_ARRAY("dish", "مصفوفة راديوية عملاقة", "Giant Radio Dish Array", 0.2f, false),
+    SOLAR_FARM("solar", "محطة طاقة شمسية مرآوية", "Mirror-Wing Solar Power Station", 0.3f, false),
+    RESORT("resort", "منتجع ترفيهي فاخر", "Luxury Resort Casino", 1.4f, true),
+    PIRATE_BASE("pirate", "قاعدة قراصنة محصنة", "Fortified Pirate Base", 2.0f, true),
+    DERELICT("derelict", "حطام محطة منقسم", "Split Derelict Station", 0f, true),
+    USER_BUILT("user", "محطة اللاعب الخاصة", "Player-Built Station", 1.2f, true),
+    VON_NEUMANN("vonneumann", "مصنع فون نويمان ذاتي التكرار", "Self-Replicating Von Neumann Foundry", 0.8f, false)
+}
+
+/** (#552, #576, #577, #589) Docking pad with approach corridor & assignment state. */
+class LandingPad(
+    val index: Int,
+    val nameAr: String,
+    val nameEn: String,
+    val isEntryCorridor: Boolean = false,
+    var assignedToPlayer: Boolean = false,
+    var occupied: Boolean = false
+) {
+    /** (#576) Green lights in, red lights out. */
+    fun lightColorAr(): String = if (isEntryCorridor) "أضواء خضراء (دخول)" else "أضواء حمراء (خروج)"
+    fun lightColorEn(): String = if (isEntryCorridor) "Green lights (entry)" else "Red lights (exit)"
+}
+
+/** (#551, #553, #554, #557, #577) Live docking approach telemetry. */
+class DockingSequence(
+    val stationId: String,
+    val stationNameAr: String,
+    val stationNameEn: String,
+    val padIndex: Int,
+    var startedAt: Float = 0f,
+    var radioGranted: Boolean = false,
+    var alignedPct: Float = 0f,
+    var rollErrorDeg: Float = 0f,
+    var rotationMatchPct: Float = 0f,
+    var clamped: Boolean = false,
+    var secondsRemaining: Float = 90f,
+    var evicted: Boolean = false
+)
+
+/** (#558, #593) Construction ship building a new station stage by stage. */
+class StationConstructionProject(
+    val id: String,
+    val systemSeed: Long,
+    val nameAr: String,
+    val nameEn: String,
+    var stage: Int = 0,
+    val totalStages: Int = 6,
+    var progressPct: Float = 0f,
+    var convoyShips: Int = 2,
+    var completed: Boolean = false
+) {
+    fun stageNameAr(): String = when (stage) {
+        0 -> "تجريف الموقع"
+        1 -> "الهيكل الخارجي"
+        2 -> "الأجنحة والوحدات"
+        3 -> "المفاعلات والدروع"
+        4 -> "بوابات الإرساء"
+        else -> "التشغيل الكامل"
+    }
+    fun stageNameEn(): String = when (stage) {
+        0 -> "Site clearance"
+        1 -> "Outer hull"
+        2 -> "Wings & modules"
+        3 -> "Reactors & shields"
+        4 -> "Docking bays"
+        else -> "Fully operational"
+    }
+}
+
+/** (#559, #560, #561) Megastructure geometry anchored to a planet or star. */
+class Megastructure(
+    val id: String,
+    val kind: MegastructureKind,
+    val nameAr: String,
+    val nameEn: String,
+    var anchorId: String,
+    var pos: Vec3d,
+    val radiusMeters: Double,
+    val altitudeMeters: Double = 0.0,
+    var built: Boolean = true,
+    var visited: Boolean = false,
+    var populationMillions: Int = 0
+)
+
+enum class MegastructureKind(val nameAr: String, val nameEn: String) {
+    SPACE_ELEVATOR("مصعد فضائي مداري", "Orbital Space Elevator"),
+    ORBITAL_RING("حلقة مدارية كاملة", "Orbital Ring"),
+    RINGWORLD("عالم حلقي", "Ringworld"),
+    SOLAR_MIRROR_FARM("مزرعة مرايا شمسية", "Solar Mirror Farm"),
+    SUBSpace_RELAY("مكرر اتصالات تحت-فضائي", "Subspace Relay"),
+    ANTIMATTER_PLANT("مصنع طاقة مضادة", "Antimatter Plant"),
+    HABITAT_BIODOME("قبة حيوية زجاجية", "Glass Biodome Park"),
+    HYPERLANE_RING("حلقة تسريع فضائي", "Accelerator Ring"),
+    CATHEDRAL_HULK("بناء أثري ميت بمقياس كوكبي", "Planet-Scale Dead Megalith")
+}
+
+/** (#562, #595) Capital ship graveyard / split station derelict. */
+class GraveyardSite(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    val radiusMeters: Double,
+    val wreckCount: Int,
+    val isSplitStation: Boolean = false,
+    var salvageProgressPct: Float = 0f,
+    var recoveredData: Boolean = false,
+    var emergencyLightsOn: Boolean = true
+)
+
+/** (#564, #590) Glowing containment / cloud-city facility. */
+class ContainmentFacility(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    val isAntimatter: Boolean,
+    val outputPct: Float = 100f,
+    var breached: Boolean = false,
+    val dangerLevel: Int = 3
+)
+
+/** (#566) Penal colony with security perimeter & prisoners to free. */
+class PenalColony(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    val minefieldRadiusMeters: Double,
+    val patrolCount: Int,
+    val prisonersHeld: Int,
+    val securityLevel: Int = 4,
+    var liberatedPrisoners: Int = 0
+)
+
+/** (#565, #574) Orbital shipyard building hulls / drydock for huge ships. */
+class OrbitalShipyard(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    val slipways: Int,
+    var hullUnderConstruction: ShipHullType?,
+    var buildProgressPct: Float = 0f,
+    val canDrydockGiants: Boolean = true
+)
+
+/** (#567) Radio observatory array with dozens of dishes. */
+class RadioDishArray(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    val dishCount: Int,
+    val armLengthMeters: Double,
+    var listening: Boolean = true,
+    var lastSignalAr: String = "",
+    var lastSignalEn: String = ""
+)
+
+/** (#568) Hollow asteroid settlement with a carved maw docking door. */
+class AsteroidSettlement(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val asteroidId: String,
+    var pos: Vec3d,
+    val populationThousands: Int,
+    val mawRadiusMeters: Double,
+    var inhabited: Boolean = true
+)
+
+/** (#569) Floating fuel depot — quick refuel without a hangar. */
+class FuelDepot(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    var fuelStockTons: Int,
+    val pricePerTon: Int = 42,
+    var busyShips: Int = 0
+)
+
+/** (#570, #571, #572) Station perimeter: approach beacons, defence towers, cargo arms. */
+class ApproachBeacon(
+    val id: String,
+    val stationId: String,
+    var pos: Vec3d,
+    val pulsePhase: Float = 0f,
+    val rangeIndex: Int = 0
+)
+
+class DefenceTower(
+    val id: String,
+    val stationId: String,
+    var pos: Vec3d,
+    var targetShipId: String? = null,
+    var cooldown: Float = 0f,
+    var shotsFired: Int = 0,
+    val trackingConeDeg: Float = 35f
+)
+
+class CargoArm(
+    val id: String,
+    var pos: Vec3d,
+    val stationId: String,
+    var travelFraction: Float = 0f,
+    val direction: Int = 1,
+    val spanMeters: Double = 900.0
+)
+
+/** (#573) Station emergency requiring thermal masks & evacuation. */
+class StationEmergency(
+    val stationId: String,
+    val nameAr: String,
+    val nameEn: String,
+    val kindAr: String,
+    val kindEn: String,
+    var crewTrapped: Int,
+    var rescued: Int = 0,
+    var resolved: Boolean = false,
+    var heatLevelPct: Float = 88f,
+    var timerSeconds: Float = 240f
+)
+
+/** (#578, #579, #586) Walkable station concourse & observation deck. */
+class StationConcourse(
+    val stationId: String,
+    var workshopVisited: Boolean = false,
+    var cafeVisited: Boolean = false,
+    var marketVisited: Boolean = false,
+    var observationDeckVisited: Boolean = false,
+    var creditsSpent: Int = 0,
+    var tradeBonusPct: Float = 0f
+)
+
+/** (#580, #587) Solar mirror wings & periodic light maintenance. */
+class SolarMirrorWing(
+    val id: String,
+    val stationId: String,
+    var pos: Vec3d,
+    val spanMeters: Double,
+    var alignmentPct: Float = 100f,
+    var lampsLit: Boolean = true,
+    var weldingGlintPct: Float = 60f
+)
+
+/** (#581) Biohazard quarantine lab on the system rim. */
+class BioHazardLab(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    val containmentPct: Float,
+    var samplesSecured: Int = 0,
+    var breached: Boolean = false,
+    val hazardLevel: Int = 5
+)
+
+/** (#583) Accelerator ring that throws ships across the system. */
+class HyperlaneRing(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    val targetPos: Vec3d,
+    val boostSpeedMps: Double,
+    val cooldown: Float = 0f
+)
+
+/** (#585) Von Neumann foundry chewing an asteroid belt. */
+class VonNeumannFoundry(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    var dronesActive: Int,
+    var processedTons: Int = 0,
+    val replicationRatePct: Float = 3.5f,
+    var partsStockpile: Int = 0
+)
+
+/** (#588) Derelict generator the player can restart to open data vaults. */
+class DerelictGenerator(
+    val id: String,
+    val stationId: String,
+    var pos: Vec3d,
+    var powered: Boolean = false,
+    var fuelCellsNeeded: Int = 3,
+    var fuelCellsLoaded: Int = 0,
+    var vaultOpened: Boolean = false
+)
+
+/** (#591) Subspace relay boosting the galaxy map & remote prices. */
+class SubspaceRelay(
+    val id: String,
+    var pos: Vec3d,
+    val signalStrengthPct: Float,
+    var boosted: Boolean = false,
+    val systemsLinked: Int = 4
+)
+
+/** (#592) Explosive spherical gas tank farm. */
+class GasTankFarm(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    val tankCount: Int,
+    var destroyedTanks: Int = 0,
+    val blastRadiusMeters: Double = 2_400.0
+) {
+    fun exploded(): Boolean = destroyedTanks >= tankCount
+}
+
+/** (#594) Player-built station modules. */
+class PlayerStationModule(
+    val id: String,
+    val kind: PlayerModuleKind,
+    val nameAr: String,
+    val nameEn: String,
+    var built: Boolean = false,
+    val costCredits: Int = 12_000,
+    val costParts: Int = 40
+)
+
+enum class PlayerModuleKind(val labelAr: String, val labelEn: String) {
+    DOCKING_PAD("رصيف إرساء", "Docking Pad"),
+    REFINERY("مصفاة", "Refinery"),
+    WORKSHOP("ورشة", "Workshop"),
+    DEFENCE_TURRET("برج دفاعي", "Defence Turret"),
+    HABITAT("وحدة سكنية", "Habitat Module"),
+    SOLAR_ARRAY("مصفوفة شمسية", "Solar Array")
+}
+
+/** (#596) Magnetic flexible docking wing with air bridges. */
+class MagneticDockWing(
+    val id: String,
+    var pos: Vec3d,
+    val berths: Int,
+    val maxHullTonnage: Double,
+    var berthedShips: Int = 0,
+    var bridgeAttached: Boolean = false
+)
+
+/** (#598) Timed ring-racing skill course around a megastructure. */
+class StationRaceCourse(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val stationId: String,
+    val gateCount: Int,
+    var gatesPassed: Int = 0,
+    var bestTimeSeconds: Float = 0f,
+    var active: Boolean = false,
+    var elapsedSeconds: Float = 0f
+)
+
+/** (#599, #600) Population/lighting stats and paid recovery tugs. */
+class StationPopulationState(
+    val stationId: String,
+    var populationThousands: Int = 0,
+    var litWindowsPct: Int = 70,
+    var boomFactorPct: Int = 0
+)
+
+class RecoveryTugJob(
+    val id: String,
+    val stationId: String,
+    val cost: Int,
+    var etaSeconds: Float = 45f,
+    var dispatched: Boolean = false,
+    var arrived: Boolean = false
+)

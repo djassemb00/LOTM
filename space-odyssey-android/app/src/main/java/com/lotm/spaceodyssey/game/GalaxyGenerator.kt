@@ -2059,6 +2059,461 @@ object GalaxyGenerator {
         populateSection9Economy(sys, rng)
         populateSection10Mining(sys, rng)
         populateSection11Science(sys, rng)
+        populateSection12Stations(sys, rng)
+    }
+
+    // =========================================================================
+    // Section 12 (#551-#600): Space Stations & Living Megastructures
+    // =========================================================================
+    fun populateSection12Stations(sys: StarSystem, rng: Random) {
+        for ((si, st) in sys.stations.withIndex()) {
+            // (#551, #556, #557, #560, #561) Architecture drives spin, mail slot and interiors.
+            st.architecture = when (st.specialization) {
+                StationSpecialization.MINING_OUTPOST -> if (si % 2 == 0) StationArchitecture.ASTEROID else StationArchitecture.CYLINDER
+                StationSpecialization.EXTRACTION -> StationArchitecture.CLOUD_CITY
+                StationSpecialization.HIGH_TECH -> StationArchitecture.CORIOLIS
+                StationSpecialization.MILITARY -> StationArchitecture.PENAL
+                StationSpecialization.INDUSTRIAL -> StationArchitecture.SHIPYARD
+                StationSpecialization.TOURISM -> StationArchitecture.RESORT
+                StationSpecialization.AGRICULTURAL -> StationArchitecture.CYLINDER
+            }
+            if (sys.index == 0) st.architecture = StationArchitecture.CORIOLIS
+            st.spinRpm = st.architecture.spinRpm
+            st.hasMailSlot = st.architecture.hasMailSlot
+            st.hasConcourse = true
+            st.hasObservationDeck = true
+            st.casinoAvailable = st.architecture == StationArchitecture.RESORT
+            // (#552, #576, #589) Landing pads with entry/exit light corridors.
+            val padCount = 6 + rng.nextInt(8)
+            val pads = mutableListOf<LandingPad>()
+            for (pi in 1..padCount) {
+                pads.add(
+                    LandingPad(
+                        index = pi,
+                        nameAr = "منصة هبوط #${pi.toString().padStart(2, '0')}",
+                        nameEn = "Landing Pad #${pi.toString().padStart(2, '0')}",
+                        isEntryCorridor = pi % 2 == 1,
+                        occupied = rng.nextFloat() < 0.35f
+                    )
+                )
+            }
+            sys.stationPads[st.id] = pads
+            // (#599) Population & lit windows track the system economy.
+            val pop = (18 + rng.nextInt(420)) * (if (st.techTier >= 3) 3 else 1)
+            sys.stationPopulations.add(
+                StationPopulationState(
+                    stationId = st.id,
+                    populationThousands = pop,
+                    litWindowsPct = (45 + rng.nextInt(55)).coerceAtMost(100),
+                    boomFactorPct = when (sys.econState) {
+                        SystemEconState.BOOM -> 25
+                        SystemEconState.DEPRESSION -> -30
+                        else -> 0
+                    }
+                )
+            )
+            // (#570) Approach corridor beacons pulsing toward the mail slot.
+            for (bi in 0 until 5) {
+                val frac = (bi + 1) / 5.0
+                sys.approachBeacons.add(
+                    ApproachBeacon(
+                        id = "beacon_${st.id}_$bi",
+                        stationId = st.id,
+                        pos = st.pos + Vec3d(0.0, 0.0, (1.0 - frac) * st.radiusMeters * 9.0),
+                        pulsePhase = bi * 0.7f,
+                        rangeIndex = bi
+                    )
+                )
+            }
+            // (#571) Defence towers track and fire on hostiles.
+            val towers = if (st.specialization == StationSpecialization.MILITARY || sys.dangerLevel >= 4) 4 else 1 + rng.nextInt(2)
+            for (ti in 0 until towers) {
+                val ang = ti * 2.0 * Math.PI / towers.coerceAtLeast(1)
+                sys.defenceTowers.add(
+                    DefenceTower(
+                        id = "tower_${st.id}_$ti",
+                        stationId = st.id,
+                        pos = st.pos + Vec3d(
+                            Math.cos(ang) * st.radiusMeters * 0.9,
+                            st.radiusMeters * 0.35,
+                            Math.sin(ang) * st.radiusMeters * 0.9
+                        )
+                    )
+                )
+            }
+            // (#572) Cargo arms shuttling between station wings.
+            for (ci in 0 until 2 + rng.nextInt(3)) {
+                sys.cargoArms.add(
+                    CargoArm(
+                        id = "arm_${st.id}_$ci",
+                        pos = st.pos + Vec3d(st.radiusMeters * (0.5 + ci * 0.3), 0.0, 0.0),
+                        stationId = st.id,
+                        travelFraction = rng.nextFloat(),
+                        direction = if (rng.nextBoolean()) 1 else -1,
+                        spanMeters = 600.0 + rng.nextDouble() * 900.0
+                    )
+                )
+            }
+            // (#573) Occasional emergencies requiring evacuation.
+            if (rng.nextFloat() < 0.3f) {
+                val kinds = listOf(
+                    Triple("حريق في وحدة الدعم الحيوي", "Fire in the life-support module", 2),
+                    Triple("تسرب وقود في الحظيرة", "Fuel leak in the hangar", 1),
+                    Triple("انهيار حاجز الحرارة في المحرك", "Reactor thermal barrier collapse", 3)
+                )
+                val k = kinds.random(rng)
+                sys.emergencies.add(
+                    StationEmergency(
+                        stationId = st.id,
+                        nameAr = st.nameAr,
+                        nameEn = st.nameEn,
+                        kindAr = k.first,
+                        kindEn = k.second,
+                        crewTrapped = 4 + rng.nextInt(18),
+                        heatLevelPct = 70f + rng.nextFloat() * 28f
+                    )
+                )
+            }
+            // (#580, #587) Solar mirror wings & periodic lamp maintenance.
+            if (st.specialization == StationSpecialization.AGRICULTURAL || rng.nextFloat() < 0.4f) {
+                for (wi in 0 until 2 + rng.nextInt(3)) {
+                    sys.solarMirrorWings.add(
+                        SolarMirrorWing(
+                            id = "mirror_${st.id}_$wi",
+                            stationId = st.id,
+                            pos = st.pos + Vec3d(st.radiusMeters * (1.6 + wi * 0.5), st.radiusMeters * 0.2, 0.0),
+                            spanMeters = 3_000.0 + rng.nextDouble() * 9_000.0,
+                            alignmentPct = 55f + rng.nextFloat() * 45f,
+                            lampsLit = rng.nextFloat() < 0.75f,
+                            weldingGlintPct = rng.nextFloat() * 100f
+                        )
+                    )
+                }
+            }
+            // (#591) Subspace relays on developed stations.
+            if (st.techTier >= 3) {
+                sys.subspaceRelays.add(
+                    SubspaceRelay(
+                        id = "relay_${st.id}",
+                        pos = st.pos + Vec3d(0.0, st.radiusMeters * 2.2, 0.0),
+                        signalStrengthPct = 60f + rng.nextFloat() * 40f,
+                        systemsLinked = 3 + rng.nextInt(6)
+                    )
+                )
+            }
+            // (#569) Floating fast-refuel depots.
+            if (st.specialization == StationSpecialization.EXTRACTION || rng.nextFloat() < 0.3f) {
+                sys.fuelDepots.add(
+                    FuelDepot(
+                        id = "depot_${st.id}",
+                        nameAr = "مستودع الوقود العائم ${st.nameAr}",
+                        nameEn = "Floating Fuel Depot ${st.nameEn}",
+                        pos = st.pos + Vec3d(0.0, st.radiusMeters * 1.4, 0.0),
+                        fuelStockTons = 4_000 + rng.nextInt(16_000),
+                        busyShips = rng.nextInt(6)
+                    )
+                )
+            }
+            // (#588, #595) Derelict hulks with restartable generators.
+            if (rng.nextFloat() < 0.22f) {
+                val split = rng.nextBoolean()
+                sys.graveyards.add(
+                    GraveyardSite(
+                        id = "grave_${st.id}",
+                        nameAr = if (split) "حطام محطة منقسمة ${st.nameAr}" else "مقبرة سفن حربية قرب ${st.nameAr}",
+                        nameEn = if (split) "Split Derelict ${st.nameEn}" else "Capital Ship Graveyard near ${st.nameEn}",
+                        pos = st.pos + Vec3d(st.radiusMeters * 2.4, 0.0, st.radiusMeters * 1.2),
+                        radiusMeters = st.radiusMeters * 1.5,
+                        wreckCount = 3 + rng.nextInt(9),
+                        isSplitStation = split,
+                        emergencyLightsOn = true
+                    )
+                )
+                sys.derelictGenerators.add(
+                    DerelictGenerator(
+                        id = "gen_${st.id}",
+                        stationId = st.id,
+                        pos = st.pos + Vec3d(0.0, -st.radiusMeters * 0.6, 0.0),
+                        fuelCellsNeeded = 3
+                    )
+                )
+            }
+        }
+
+        // (#558, #593) Frontier station construction projects with part convoys.
+        if (sys.index > 0 && rng.nextFloat() < 0.45f) {
+            sys.constructionProjects.add(
+                StationConstructionProject(
+                    id = "proj_${sys.id}",
+                    systemSeed = sys.seed,
+                    nameAr = "محطة ${sys.nameAr} الجديدة",
+                    nameEn = "New ${sys.nameEn} Station",
+                    stage = rng.nextInt(3),
+                    progressPct = rng.nextFloat() * 60f,
+                    convoyShips = 1 + rng.nextInt(4)
+                )
+            )
+        }
+
+        // (#559, #560, #561, #580) Megastructures anchored to planets.
+        for (p in sys.planets) {
+            val kind = when {
+                p.type == PlanetType.GAS_GIANT && rng.nextFloat() < 0.5f -> MegastructureKind.HABITAT_BIODOME
+                p.type == PlanetType.TERRAN && rng.nextFloat() < 0.55f -> MegastructureKind.SPACE_ELEVATOR
+                p.type == PlanetType.ICE && rng.nextFloat() < 0.35f -> MegastructureKind.SOLAR_MIRROR_FARM
+                p.hasRings && rng.nextFloat() < 0.4f -> MegastructureKind.ORBITAL_RING
+                else -> null
+            } ?: continue
+            val alt = when (kind) {
+                MegastructureKind.SPACE_ELEVATOR -> 35_786_000.0
+                MegastructureKind.ORBITAL_RING -> p.radiusMeters * 1.36 + 900_000.0
+                MegastructureKind.SOLAR_MIRROR_FARM -> p.radiusMeters * 1.9
+                else -> p.radiusMeters * 1.22
+            }
+            val nameAr = when (kind) {
+                MegastructureKind.SPACE_ELEVATOR -> "مصعد ${p.nameAr} المداري"
+                MegastructureKind.ORBITAL_RING -> "الحلقة المدارية حول ${p.nameAr}"
+                MegastructureKind.SOLAR_MIRROR_FARM -> "مزرعة المرايا الشمسية عند ${p.nameAr}"
+                else -> "القبة الحيوية الزجاجية عند ${p.nameAr}"
+            }
+            val nameEn = when (kind) {
+                MegastructureKind.SPACE_ELEVATOR -> "${p.nameEn} Orbital Elevator"
+                MegastructureKind.ORBITAL_RING -> "Orbital Ring of ${p.nameEn}"
+                MegastructureKind.SOLAR_MIRROR_FARM -> "Solar Mirror Farm at ${p.nameEn}"
+                else -> "Glass Biodome at ${p.nameEn}"
+            }
+            sys.megastructures.add(
+                Megastructure(
+                    id = "mega_${p.id}_${kind.name}",
+                    kind = kind,
+                    nameAr = nameAr,
+                    nameEn = nameEn,
+                    anchorId = p.id,
+                    pos = p.pos + Vec3d(alt, 0.0, 0.0),
+                    radiusMeters = when (kind) {
+                        MegastructureKind.ORBITAL_RING -> p.radiusMeters * 1.36 + 900_000.0
+                        MegastructureKind.SPACE_ELEVATOR -> 120_000.0
+                        else -> 180_000.0
+                    },
+                    altitudeMeters = alt,
+                    populationMillions = 2 + rng.nextInt(340)
+                )
+            )
+        }
+        // (#561) Rare legendary Ringworld.
+        if (sys.index == 0 || rng.nextFloat() < 0.12f) {
+            sys.megastructures.add(
+                Megastructure(
+                    id = "ringworld_${sys.id}",
+                    kind = MegastructureKind.RINGWORLD,
+                    nameAr = "العالم الحلقي الأسطوري في ${sys.nameAr}",
+                    nameEn = "Legendary Ringworld of ${sys.nameEn}",
+                    anchorId = sys.id,
+                    pos = Vec3d(AstronomicalUnits.AU_METERS * 1.1, 0.0, 0.0),
+                    radiusMeters = AstronomicalUnits.AU_METERS * 0.98,
+                    altitudeMeters = AstronomicalUnits.AU_METERS * 0.35,
+                    populationMillions = 4_200 + rng.nextInt(9_000)
+                )
+            )
+        }
+        // (#583) Intra-system accelerator rings.
+        repeat(1 + rng.nextInt(2)) { hi ->
+            sys.hyperlaneRings.add(
+                HyperlaneRing(
+                    id = "hyper_${sys.id}_$hi",
+                    nameAr = "حلقة تسريع فضائي #${hi + 1}",
+                    nameEn = "Accelerator Ring #${hi + 1}",
+                    pos = Vec3d(
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 2.0,
+                        0.0,
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 2.0
+                    ),
+                    targetPos = Vec3d(
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 2.0,
+                        0.0,
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 2.0
+                    ),
+                    boostSpeedMps = 24_000.0 + rng.nextDouble() * 40_000.0
+                )
+            )
+        }
+        // (#563, #567, #581, #582, #585, #590, #592) Specialised outliers.
+        sys.radioArrays.add(
+            RadioDishArray(
+                id = "array_${sys.id}",
+                nameAr = "مصفوفة ${sys.nameAr} الراديوية العملاقة",
+                nameEn = "Giant Radio Array of ${sys.nameEn}",
+                pos = Vec3d(AstronomicalUnits.AU_METERS * (2.2 + rng.nextDouble()), 0.0, AstronomicalUnits.AU_METERS * 0.6),
+                dishCount = 24 + rng.nextInt(60),
+                armLengthMeters = 4_000.0 + rng.nextDouble() * 12_000.0
+            )
+        )
+        sys.orbitalShipyards.add(
+            OrbitalShipyard(
+                id = "yard_${sys.id}",
+                nameAr = "حوض بناء السفن المداري ${sys.nameAr}",
+                nameEn = "Orbital Shipyard of ${sys.nameEn}",
+                pos = sys.stations.firstOrNull()?.pos?.plus(Vec3d(0.0, 60_000.0, 0.0)) ?: Vec3d(0.0, 60_000.0, 0.0),
+                slipways = 2 + rng.nextInt(5),
+                hullUnderConstruction = ShipHullType.entries.filter { it.price > 0 }.randomOrNull(rng),
+                buildProgressPct = rng.nextFloat() * 100f
+            )
+        )
+        if (sys.dangerLevel >= 3) {
+            sys.penalColonies.add(
+                PenalColony(
+                    id = "penal_${sys.id}",
+                    nameAr = "سجن ${sys.nameAr} الفضائي عالي الحراسة",
+                    nameEn = "High-Security Penal Colony of ${sys.nameEn}",
+                    pos = Vec3d(
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 3.0,
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 0.3,
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 3.0
+                    ),
+                    minefieldRadiusMeters = 18_000.0,
+                    patrolCount = 3 + rng.nextInt(6),
+                    prisonersHeld = 12 + rng.nextInt(90),
+                    securityLevel = 3 + rng.nextInt(3)
+                )
+            )
+            sys.bioHazardLabs.add(
+                BioHazardLab(
+                    id = "bio_${sys.id}",
+                    nameAr = "مختبر الحجر البيولوجي في ${sys.nameAr}",
+                    nameEn = "Biohazard Quarantine Lab of ${sys.nameEn}",
+                    pos = Vec3d(AstronomicalUnits.AU_METERS * 4.6, 0.0, AstronomicalUnits.AU_METERS * 1.4),
+                    containmentPct = 88f + rng.nextFloat() * 11f,
+                    hazardLevel = 4 + rng.nextInt(2)
+                )
+            )
+            sys.vonNeumannFoundries.add(
+                VonNeumannFoundry(
+                    id = "vonn_${sys.id}",
+                    nameAr = "مصنع فون نويمان ذاتي التكرار",
+                    nameEn = "Self-Replicating Von Neumann Foundry",
+                    pos = sys.asteroids.firstOrNull()?.pos?.plus(Vec3d(0.0, 40_000.0, 0.0)) ?: Vec3d(0.0, 40_000.0, 0.0),
+                    dronesActive = 8 + rng.nextInt(40),
+                    partsStockpile = rng.nextInt(200)
+                )
+            )
+            sys.gasTankFarms.add(
+                GasTankFarm(
+                    id = "tanks_${sys.id}",
+                    nameAr = "مستودع خزانات الغاز الكروية",
+                    nameEn = "Spherical Gas Tank Farm",
+                    pos = Vec3d(
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 2.0,
+                        0.0,
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 2.0
+                    ),
+                    tankCount = 4 + rng.nextInt(8)
+                )
+            )
+        }
+        if (sys.starKind == StarKind.BLACK_HOLE || sys.starKind == StarKind.PULSAR || sys.starKind == StarKind.MAGNETAR) {
+            // (#563) Research stations above the glowing polar jets.
+            sys.containmentFacilities.add(
+                ContainmentFacility(
+                    id = "polar_${sys.id}",
+                    nameAr = "محطة البحث القطبية فوق ${sys.nameAr}",
+                    nameEn = "Polar Research Station above ${sys.nameEn}",
+                    pos = Vec3d(0.0, sys.sunRadiusMeters * 4.4, 0.0),
+                    isAntimatter = false,
+                    outputPct = 100f,
+                    dangerLevel = 5
+                )
+            )
+            // (#590) Glowing antimatter containment plants.
+            sys.containmentFacilities.add(
+                ContainmentFacility(
+                    id = "antimatter_${sys.id}",
+                    nameAr = "منشأة احتواء المادة المضادة",
+                    nameEn = "Antimatter Containment Facility",
+                    pos = Vec3d(sys.sunRadiusMeters * 6.0, 0.0, 0.0),
+                    isAntimatter = true,
+                    outputPct = 92f + rng.nextFloat() * 8f,
+                    dangerLevel = 5
+                )
+            )
+        }
+        // (#582) Planet-scale dead megaliths.
+        if (rng.nextFloat() < 0.18f) {
+            sys.megastructures.add(
+                Megastructure(
+                    id = "megalith_${sys.id}",
+                    kind = MegastructureKind.CATHEDRAL_HULK,
+                    nameAr = "بناء أثري ميت بمقياس كوكبي",
+                    nameEn = "Planet-Scale Dead Megalith",
+                    anchorId = sys.id,
+                    pos = Vec3d(
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 4.0,
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 0.4,
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 4.0
+                    ),
+                    radiusMeters = 460_000.0,
+                    built = false,
+                    populationMillions = 0
+                )
+            )
+        }
+        // (#568) Hollow asteroid settlements with carved maw doors.
+        for (ast in sys.asteroids.take(6)) {
+            if (ast.radiusMeters < 150.0) continue
+            if (rng.nextFloat() > 0.35f) continue
+            sys.asteroidSettlements.add(
+                AsteroidSettlement(
+                    id = "settle_${ast.id}",
+                    nameAr = "مستوطنة ${ast.id} الكويكبية",
+                    nameEn = "Asteroid Settlement ${ast.id}",
+                    asteroidId = ast.id,
+                    pos = ast.pos,
+                    populationThousands = 2 + rng.nextInt(60),
+                    mawRadiusMeters = ast.radiusMeters * 0.32
+                )
+            )
+        }
+        // (#596) Magnetic flexible docking wings for capital ships.
+        sys.stations.firstOrNull()?.let { st ->
+            sys.magneticDockWings.add(
+                MagneticDockWing(
+                    id = "magdock_${st.id}",
+                    pos = st.pos + Vec3d(0.0, -st.radiusMeters * 1.1, 0.0),
+                    berths = 4 + rng.nextInt(8),
+                    maxHullTonnage = 1_800.0
+                )
+            )
+            // (#598) Skill-racing course around the station rings.
+            sys.raceCourses.add(
+                StationRaceCourse(
+                    id = "race_${st.id}",
+                    nameAr = "سباق الحلقات حول ${st.nameAr}",
+                    nameEn = "Ring Sprint around ${st.nameEn}",
+                    stationId = st.id,
+                    gateCount = 8
+                )
+            )
+        }
+        // (#584) Fortified pirate bases hidden behind dark moons.
+        if (sys.dangerLevel >= 2 && rng.nextFloat() < 0.5f) {
+            val hideOut = sys.planets.firstOrNull { p -> p.moons.any { it.type == PlanetType.ICE } }
+                ?.moons?.firstOrNull()
+            val anchor = hideOut?.pos
+                ?: sys.stations.firstOrNull()?.pos?.plus(Vec3d(220_000.0, 0.0, 60_000.0))
+                ?: Vec3d(220_000.0, 0.0, 0.0)
+            sys.megastructures.add(
+                Megastructure(
+                    id = "pirate_base_${sys.id}",
+                    kind = MegastructureKind.VON_NEUMANN,
+                    nameAr = "قاعدة قراصنة محصنة",
+                    nameEn = "Fortified Pirate Base",
+                    anchorId = sys.id,
+                    pos = anchor + Vec3d(90_000.0, 0.0, 0.0),
+                    radiusMeters = 14_000.0,
+                    populationMillions = 0,
+                    built = true
+                )
+            )
+        }
     }
 
     // =========================================================================

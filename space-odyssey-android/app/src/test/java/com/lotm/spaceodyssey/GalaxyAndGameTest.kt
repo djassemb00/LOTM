@@ -6,6 +6,8 @@ import com.lotm.spaceodyssey.engine.Vec3d
 import com.lotm.spaceodyssey.game.AsteroidClass
 import com.lotm.spaceodyssey.game.RadioBand
 import com.lotm.spaceodyssey.game.MiningLaserType
+import com.lotm.spaceodyssey.game.PlayerModuleKind
+import com.lotm.spaceodyssey.game.MegastructureKind
 import com.lotm.spaceodyssey.game.AlienHybridModule
 import com.lotm.spaceodyssey.game.ArmorComposite
 import com.lotm.spaceodyssey.game.AuctionLot
@@ -1744,4 +1746,235 @@ class GalaxyAndGameTest {
         assertEquals(engine.player.scienceCreditsEarned, restored.player.scienceCreditsEarned)
         assertEquals(engine.player.campaignDay, restored.player.campaignDay)
     }
+
+    @Test
+    fun testSection12SpaceStationsAndLivingMegastructures() {
+        val engine = GameEngine(soundEngine = null)
+        engine.player.credits = 900_000
+        engine.player.hullType = ShipHullType.TITAN
+        engine.player.hull = engine.player.maxHull()
+        engine.setActiveSystemDirect(engine.storySystems[1])
+        val sys = engine.currentSystem()
+        engine.player.pos = engine.initialSpawnPos(sys)
+
+        // 1. Station architectures, spin, mail slots, pads & population (#551, #552, #556, #557, #576, #599)
+        assertTrue(sys.stations.isNotEmpty())
+        assertTrue(sys.stations.all { it.spinRpm > 0f })
+        assertTrue(sys.stationPads.isNotEmpty())
+        assertTrue(sys.stationPads.values.all { it.size >= 6 })
+        assertTrue(sys.stationPads.values.flatten().any { it.isEntryCorridor })
+        assertTrue(sys.stationPads.values.flatten().any { !it.isEntryCorridor })
+        assertTrue(sys.stationPopulations.isNotEmpty())
+        assertTrue(sys.stationPopulations.all { it.populationThousands > 0 })
+
+        // 2. Docking radio sequence & 90-second window (#553, #554, #577)
+        val st = engine.nearestStationPublic()
+        assertTrue(st != null)
+        engine.player.pos = st!!.pos + Vec3d(0.0, 0.0, st.radiusMeters * 3.0)
+        val billboard = engine.stationBillboard()
+        assertTrue(billboard.isNotEmpty())
+        val docking = engine.requestDockingPermission()
+        assertTrue(docking.isNotEmpty())
+        assertTrue(engine.player.dockingSequence != null)
+        assertTrue(engine.player.assignedPadIndex > 0)
+        assertTrue(engine.hangarAlignmentReport().isNotEmpty())
+        repeat(20) { engine.update(0.05f) }
+        assertTrue((engine.player.dockingSequence?.secondsRemaining ?: 0f) < 90f)
+
+        // 3. Mail-slot fly-through & precise mesh collider (#555, #597)
+        val mailslot = engine.attemptMailSlotDocking()
+        assertTrue(mailslot.isNotEmpty())
+        engine.player.pos = st.pos + Vec3d(0.0, 0.0, st.radiusMeters * 0.5)
+        engine.player.vel = Vec3d(0.0, 0.0, 400.0)
+        val collision = engine.checkStationMeshCollision()
+        assertTrue(collision != null)
+        assertTrue(engine.player.meshCollisions >= 1)
+
+        // 4. Station interior: concourse rooms, observation deck, casino (#578, #579, #586)
+        engine.player.pos = st.pos + Vec3d(0.0, 0.0, st.radiusMeters * 2.0)
+        assertTrue(engine.walkStationConcourse("workshop").isNotEmpty())
+        assertTrue(engine.walkStationConcourse("cafe").isNotEmpty())
+        assertTrue(engine.walkStationConcourse("market").isNotEmpty())
+        assertTrue(engine.walkStationConcourse("observation").isNotEmpty())
+        assertTrue(engine.playStationCasino(500).isNotEmpty())
+        assertTrue(engine.stationPopulationReport().isNotEmpty())
+        assertTrue(engine.player.concourseVisits.isNotEmpty())
+
+        // 5. Construction project supply & station emergencies (#558, #573, #593)
+        assertTrue(sys.constructionProjects.isNotEmpty())
+        val supply = engine.supplyConstructionProject()
+        assertTrue(supply.isNotEmpty())
+        assertTrue(sys.constructionProjects.first().convoyShips >= 1)
+        assertTrue(sys.emergencies.isNotEmpty())
+        val emergency = engine.respondToStationEmergency()
+        assertTrue(emergency.isNotEmpty())
+        repeat(30) { engine.update(0.05f) }
+
+        // 6. Megastructures: elevator, orbital ring, ringworld & dead megalith (#559, #560, #561, #582)
+        val withMega = engine.storySystems.firstOrNull { s ->
+            s.megastructures.any { it.kind == MegastructureKind.SPACE_ELEVATOR }
+        }
+        if (withMega != null) {
+            engine.setActiveSystemDirect(withMega)
+            val elevator = withMega.megastructures.first { it.kind == MegastructureKind.SPACE_ELEVATOR }
+            engine.player.pos = elevator.pos + Vec3d(0.0, 0.0, 200_000.0)
+            assertTrue(engine.rideSpaceElevator().isNotEmpty())
+        }
+        val withRing = engine.storySystems.firstOrNull { s -> s.megastructures.any { it.kind == MegastructureKind.ORBITAL_RING } }
+        if (withRing != null) {
+            engine.setActiveSystemDirect(withRing)
+            val ring = withRing.megastructures.first { it.kind == MegastructureKind.ORBITAL_RING }
+            engine.player.pos = ring.pos + Vec3d(0.0, 0.0, 1_000_000.0)
+            assertTrue(engine.transitOrbitalRing().isNotEmpty())
+        }
+        val withHulk = engine.storySystems.firstOrNull { s -> s.megastructures.any { it.kind == MegastructureKind.CATHEDRAL_HULK } }
+        if (withHulk != null) {
+            engine.setActiveSystemDirect(withHulk)
+            val hulk = withHulk.megastructures.first { it.kind == MegastructureKind.CATHEDRAL_HULK }
+            engine.player.pos = hulk.pos + Vec3d(0.0, 0.0, hulk.radiusMeters * 2.0)
+            assertTrue(engine.scanMegalith().isNotEmpty())
+            assertTrue(engine.player.megastructureScanCount >= 1)
+        }
+
+        // 7. Graveyard salvage, penal colony, bio-lab, antimatter, gas tanks (#562, #564, #566, #581, #590, #592)
+        engine.setActiveSystemDirect(sys)
+        if (sys.graveyards.isNotEmpty()) {
+            val grave = sys.graveyards.first()
+            engine.player.pos = grave.pos + Vec3d(0.0, 0.0, grave.radiusMeters * 2.0)
+            assertTrue(engine.salvageGraveyard().isNotEmpty())
+        }
+        if (sys.penalColonies.isNotEmpty()) {
+            val colony = sys.penalColonies.first()
+            engine.player.pos = colony.pos + Vec3d(0.0, 0.0, colony.minefieldRadiusMeters * 1.1)
+            assertTrue(engine.liberatePenalColony().isNotEmpty())
+        }
+        if (sys.bioHazardLabs.isNotEmpty()) {
+            val lab = sys.bioHazardLabs.first()
+            engine.player.pos = lab.pos + Vec3d(0.0, 0.0, 100_000.0)
+            assertTrue(engine.secureBiohazardSamples().isNotEmpty())
+            assertTrue(engine.player.bioLabSamplesSecured >= 2)
+        }
+        if (sys.containmentFacilities.isNotEmpty()) {
+            val fac = sys.containmentFacilities.first()
+            engine.player.pos = fac.pos + Vec3d(0.0, 0.0, 200_000.0)
+            assertTrue(engine.serviceAntimatterPlant().isNotEmpty())
+        }
+        if (sys.gasTankFarms.isNotEmpty()) {
+            val farm = sys.gasTankFarms.first()
+            engine.player.pos = farm.pos + Vec3d(0.0, 0.0, farm.blastRadiusMeters)
+            assertTrue(engine.sabotageGasTanks().isNotEmpty())
+            assertTrue(engine.player.gasTanksDestroyed >= 1)
+        }
+
+        // 8. Von Neumann foundry, derelict generator, subspace relay, dish array, mirrors (#585, #588, #591, #567, #580)
+        if (sys.vonNeumannFoundries.isNotEmpty()) {
+            val f = sys.vonNeumannFoundries.first()
+            engine.player.pos = f.pos + Vec3d(0.0, 0.0, 60_000.0)
+            assertTrue(engine.harvestVonNeumannParts().isNotEmpty())
+        }
+        if (sys.derelictGenerators.isNotEmpty()) {
+            val g = sys.derelictGenerators.first()
+            engine.player.pos = g.pos + Vec3d(0.0, 0.0, 12_000.0)
+            assertTrue(engine.restartDerelictGenerator().isNotEmpty())
+            assertTrue(engine.player.derelictVaultsOpened >= 1)
+        }
+        if (sys.subspaceRelays.isNotEmpty()) {
+            engine.player.pos = sys.subspaceRelays.first().pos + Vec3d(0.0, 0.0, 80_000.0)
+            assertTrue(engine.boostSubspaceRelay().isNotEmpty())
+        }
+        if (sys.radioArrays.isNotEmpty()) {
+            engine.player.pos = sys.radioArrays.first().pos + Vec3d(0.0, 0.0, 400_000.0)
+            assertTrue(engine.tuneRadioDishArray().isNotEmpty())
+        }
+        if (sys.solarMirrorWings.isNotEmpty()) {
+            engine.player.pos = sys.solarMirrorWings.first().pos + Vec3d(0.0, 0.0, 20_000.0)
+            assertTrue(engine.alignSolarMirrors().isNotEmpty())
+        }
+
+        // 9. Shipyard, depot refuel, asteroid settlement, cloud city, polar station (#565, #568, #564, #569, #575)
+        if (sys.orbitalShipyards.isNotEmpty()) {
+            engine.player.pos = sys.orbitalShipyards.first().pos + Vec3d(0.0, 0.0, 40_000.0)
+            assertTrue(engine.useOrbitalShipyard().isNotEmpty())
+        }
+        if (sys.fuelDepots.isNotEmpty()) {
+            engine.player.fuel = 40f
+            engine.player.pos = sys.fuelDepots.first().pos + Vec3d(0.0, 0.0, 10_000.0)
+            assertTrue(engine.quickRefuelAtDepot().isNotEmpty())
+            assertTrue(engine.player.depotRefuels >= 1)
+        }
+        if (sys.asteroidSettlements.isNotEmpty()) {
+            engine.player.pos = sys.asteroidSettlements.first().pos + Vec3d(0.0, 0.0, 5_000.0)
+            assertTrue(engine.dockAtAsteroidSettlement().isNotEmpty())
+        }
+        if (sys.containmentFacilities.any { !it.isAntimatter }) {
+            val city = sys.containmentFacilities.first { !it.isAntimatter }
+            engine.player.pos = city.pos + Vec3d(0.0, 0.0, 200_000.0)
+            assertTrue(engine.harvestCloudCity().isNotEmpty())
+        }
+
+        // 10. Defence towers & cargo arms animate on the tick (#571, #572, #570)
+        assertTrue(sys.approachBeacons.isNotEmpty())
+        val beaconsBefore = sys.approachBeacons.first().pulsePhase
+        repeat(20) { engine.update(0.05f) }
+        assertTrue(sys.approachBeacons.first().pulsePhase != beaconsBefore)
+
+        // 11. Hyperlane accelerator ring boost (#583)
+        val withLane = engine.storySystems.firstOrNull { it.hyperlaneRings.isNotEmpty() }
+        if (withLane != null) {
+            engine.setActiveSystemDirect(withLane)
+            val ring = withLane.hyperlaneRings.first()
+            engine.player.pos = ring.pos
+            assertTrue(engine.useHyperlaneRing().isNotEmpty())
+            assertTrue(engine.player.hyperlaneBoostCount >= 1)
+        }
+
+        // 12. Pirate base raid & maintenance wing (#584, #589)
+        engine.setActiveSystemDirect(sys)
+        engine.player.shield = 600f
+        val pirate = sys.megastructures.firstOrNull { it.id.startsWith("pirate_base") }
+        assertTrue(pirate != null)
+        engine.player.pos = pirate!!.pos + Vec3d(0.0, 0.0, 20_000.0)
+        assertTrue(engine.raidPirateBase().isNotEmpty())
+        assertTrue(engine.player.pirateBasesRaided >= 1)
+        if (sys.magneticDockWings.isNotEmpty()) {
+            engine.player.pos = sys.magneticDockWings.first().pos
+            assertTrue(engine.requestMaintenanceWing().isNotEmpty())
+        }
+
+        // 13. Player-built station modules (#594)
+        engine.player.playerStationParts = 500
+        engine.player.credits = 500_000
+        assertTrue(engine.buildPlayerStationModule(PlayerModuleKind.DOCKING_PAD).isNotEmpty())
+        assertTrue(engine.player.stationModulePlans.any { it.kind == PlayerModuleKind.DOCKING_PAD && it.built })
+        assertTrue(engine.buildPlayerStationModule(PlayerModuleKind.SOLAR_ARRAY).isNotEmpty())
+        assertTrue(engine.player.stationModulePlans.count { it.built } >= 2)
+
+        // 14. Ring race course with best-time tracking (#598)
+        if (sys.raceCourses.isNotEmpty()) {
+            val course = sys.raceCourses.first()
+            assertTrue(engine.runStationRace().isNotEmpty())
+            assertTrue(course.active)
+            repeat(course.gateCount) { engine.runStationRace() }
+            assertTrue(engine.player.raceRunsCompleted >= 1)
+            assertTrue(engine.player.raceBestTimes.containsKey(course.id))
+        }
+
+        // 15. Paid recovery tug (#600)
+        engine.player.credits = 200_000
+        engine.player.pos = st.pos + Vec3d(0.0, 0.0, 4_000_000.0)
+        assertTrue(engine.callRecoveryTug().isNotEmpty())
+        assertTrue(engine.player.tugDispatches >= 1)
+        assertTrue(engine.player.rescueCreditsPaid > 0)
+        assertTrue(engine.player.pos.distanceTo(st.pos) < 4_000_000.0)
+
+        // 16. HUD snapshot carries the whole Section 12 surface
+        val snap = engine.createHudSnapshot()
+        assertTrue(snap.defenceTowerCount >= 0)
+        assertTrue(snap.cargoArmCount >= 0)
+        assertTrue(snap.constructionProjectActive)
+        assertTrue(snap.tugAvailable)
+        assertTrue(snap.stationPopulationThousands > 0)
+        assertTrue(snap.playerStationModules >= 2)
+    }
+
 }

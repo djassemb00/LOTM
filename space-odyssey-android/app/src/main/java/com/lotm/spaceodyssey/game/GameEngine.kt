@@ -82,6 +82,7 @@ class GameEngine(
     var binaryCollisionTimer: Float = 30f
     var bioEnergyCharged: Float = 0f
     var trackBeamProgress: Float = 0f
+    var dockingTrafficViolation: Boolean = false
 
     @Volatile private var pendingYawDelta: Float = 0f
     @Volatile private var pendingPitchDelta: Float = 0f
@@ -651,6 +652,7 @@ class GameEngine(
             updateSection9Economy(dt, sys)
             updateSection10Mining(dt, sys)
             updateSection11Science(dt, sys)
+            updateSection12Stations(dt, sys)
             updateWingman(dt, sys)
             updateProbesAndDebris(dt, sys)
             updateWeaponsAndMining(dt, sys)
@@ -9123,6 +9125,1195 @@ class GameEngine(
         )
     }
 
+
+    // =========================================================================
+    // Section 12: Space Stations & Living Megastructures (551-600)
+    // =========================================================================
+
+    /** Master Section 12 tick: traffic, towers, cargo arms, emergencies, construction. */
+    private fun updateSection12Stations(dt: Float, sys: StarSystem) {
+        // (#554, #557) Docking countdown: the 90-second eviction timer keeps running.
+        player.dockingSequence?.let { seq ->
+            if (seq.secondsRemaining > 0f) seq.secondsRemaining = (seq.secondsRemaining - dt).coerceAtLeast(0f)
+            if (seq.secondsRemaining <= 0f && !seq.clamped) {
+                seq.evicted = true
+                player.trafficFinesPaid += 320
+                player.credits = (player.credits - 320).coerceAtLeast(0)
+                player.dockingSequence = null
+                dockingTrafficViolation = true
+                showBanner(
+                    Localization.text(
+                        language,
+                        "انتهت مهلة الإرساء (90 ث)! غرامة 320 CR — أعد طلب الإذن",
+                        "Docking window expired (90 s)! 320 CR fine — request clearance again"
+                    ),
+                    3.2f
+                )
+            }
+        }
+        if (dockingTrafficViolation && player.dockingSequence != null) dockingTrafficViolation = false
+
+        // (#570) Approach beacons pulse & cargo arms shuttle between wings.
+        for (b in sys.approachBeacons) b.pulsePhase += dt * 2.4f
+        for (arm in sys.cargoArms) {
+            arm.travelFraction += dt * 0.12f * arm.direction
+            if (arm.travelFraction > 1f) {
+                arm.travelFraction = 1f
+                arm.direction = -1
+            } else if (arm.travelFraction < 0f) {
+                arm.travelFraction = 0f
+                arm.direction = 1
+            }
+            val base = sys.stations.firstOrNull { it.id == arm.stationId }?.pos ?: arm.pos
+            arm.pos = base + Vec3d(arm.spanMeters * arm.travelFraction, 0.0, 0.0)
+        }
+
+        // (#571) Defence towers auto-track and fire on hostile ships.
+        for (tower in sys.defenceTowers) {
+            tower.cooldown = (tower.cooldown - dt).coerceAtLeast(0f)
+            val hostile = sys.enemies.filter { it.alive && isHostileToPlayer(it) }
+                .minByOrNull { it.pos.distanceSqTo(tower.pos) }
+            tower.targetShipId = hostile?.id
+            if (hostile != null && tower.cooldown <= 0f && hostile.pos.distanceTo(tower.pos) < 60_000.0) {
+                tower.cooldown = 1.8f
+                tower.shotsFired += 1
+                hostile.shield = (hostile.shield - 22f).coerceAtLeast(0f)
+                hostile.hp = (hostile.hp - 12f).coerceAtLeast(0f)
+                particles.emitSparks((tower.pos - player.pos).toVec3(), 0.55f, 0.95f, 1.0f, 2)
+            }
+        }
+
+        // (#573) Emergencies escalate while unattended.
+        for (em in sys.emergencies) {
+            if (em.resolved) continue
+            em.timerSeconds = (em.timerSeconds - dt).coerceAtLeast(0f)
+            em.heatLevelPct = (em.heatLevelPct + dt * 0.35f).coerceAtMost(100f)
+            if (em.timerSeconds <= 0f && em.rescued < em.crewTrapped) {
+                em.resolved = true
+                showBanner(
+                    Localization.text(
+                        language,
+                        "فشل إخلاء ${em.nameAr} — خسائر في الطاقم",
+                        "Evacuation of ${em.nameEn} failed — crew lost"
+                    ),
+                    3.0f
+                )
+            }
+        }
+
+        // (#558, #593) Construction progresses with convoys arriving.
+        for (p in sys.constructionProjects) {
+            if (p.completed) continue
+            p.progressPct = (p.progressPct + dt * 0.35f).coerceAtMost(100f)
+            if (p.progressPct >= 100f) {
+                p.progressPct = 0f
+                if (p.stage < p.totalStages - 1) p.stage += 1 else p.completed = true
+            }
+        }
+
+        // (#583) Accelerator rings cool down.
+        for (r in sys.hyperlaneRings) r.cooldown = (r.cooldown - dt).coerceAtLeast(0f)
+
+        // (#585) Von Neumann foundries replicate and process the belt.
+        for (f in sys.vonNeumannFoundries) {
+            f.processedTons += (dt * f.dronesActive * 0.4f).toInt()
+            if (Random.nextFloat() < dt * 0.02f) f.dronesActive = (f.dronesActive + 1).coerceAtMost(400)
+            f.partsStockpile = (f.partsStockpile + (dt * f.replicationRatePct).toInt()).coerceAtMost(9_999)
+        }
+
+        // (#590) Containment breach decay.
+        for (c in sys.containmentFacilities) {
+            if (c.breached) {
+                c.outputPct = (c.outputPct - dt * 2.5f).coerceAtLeast(30f)
+                if (player.pos.distanceTo(c.pos) < 200_000.0) {
+                    player.heat = (player.heat + dt * 3f).coerceAtMost(155f)
+                }
+            }
+        }
+
+        // (#587) Solar mirror wing drift & glinting welds.
+        for (w in sys.solarMirrorWings) {
+            w.alignmentPct = (w.alignmentPct - dt * 0.12f).coerceAtLeast(20f)
+            w.weldingGlintPct = (w.weldingGlintPct + dt * 4f) % 100f
+        }
+
+        // (#598) Race timer while a course is active.
+        for (course in sys.raceCourses) {
+            if (course.active) course.elapsedSeconds += dt
+        }
+
+        // (#599) Station population & lit windows react to the economy.
+        for (pop in sys.stationPopulations) {
+            val target = when (sys.econState) {
+                SystemEconState.BOOM -> 88
+                SystemEconState.DEPRESSION -> 42
+                else -> 68
+            }
+            pop.litWindowsPct += ((target - pop.litWindowsPct) * dt * 0.05f).toInt().let {
+                if (it == 0 && pop.litWindowsPct != target) (if (target > pop.litWindowsPct) 1 else -1) else it
+            }
+            pop.litWindowsPct = pop.litWindowsPct.coerceIn(20, 100)
+            pop.boomFactorPct = target - 68
+        }
+
+        // (#597) Precise mesh collision against station geometry.
+        checkStationMeshCollision()?.let { msg ->
+            showBanner(msg, 2.2f)
+        }
+
+        // (#569) Depot traffic churn.
+        for (d in sys.fuelDepots) {
+            if (Random.nextFloat() < dt * 0.03f) d.busyShips = (d.busyShips + 1).coerceAtMost(8)
+        }
+        // Keep the station telemetry log bounded.
+        if (player.telemetryLog.size > 60) player.telemetryLog.removeAt(0)
+    }
+
+    fun nearestStationPublic(): SpaceStation? = nearestStation()
+
+    private fun nearestStation(): SpaceStation? {
+        val sys = currentSystem()
+        return sys.stations.minByOrNull { it.pos.distanceSqTo(player.pos) }
+    }
+
+    /** (#552) Radio request for docking permission & pad assignment. */
+    fun requestDockingPermission(): String {
+        synchronized(stateLock) {
+            val st = nearestStation()
+                ?: return Localization.text(language, "لا محطة قريبة للاتصال", "No station in radio range")
+            if (st.pos.distanceTo(player.pos) > st.dockRangeMeters * 6.0) {
+                return Localization.text(language, "المحطة أبعد من نطاق الراديو", "Station is outside radio range")
+            }
+            val pads = currentSystem().stationPads[st.id] ?: mutableListOf()
+            val pad = pads.filter { !it.occupied }.randomOrNull() ?: pads.randomOrNull()
+                ?: LandingPad(1, "منصة هبوط #01", "Landing Pad #01", true)
+            pad.occupied = true
+            pad.assignedToPlayer = true
+            player.assignedPadIndex = pad.index
+            player.dockingRadioCalls += 1
+            player.dockingSequence = DockingSequence(
+                stationId = st.id,
+                stationNameAr = st.nameAr,
+                stationNameEn = st.nameEn,
+                padIndex = pad.index,
+                radioGranted = true,
+                secondsRemaining = 90f
+            )
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "برج المراقبة ${st.nameAr}: تم منح الإذن — المخصص لك ${pad.nameAr} (${pad.lightColorAr()})",
+                "Traffic control ${st.nameEn}: clearance granted — assigned ${pad.nameEn} (${pad.lightColorEn()})"
+            )
+            showBanner(msg, 3.2f)
+            return msg
+        }
+    }
+
+    /** (#551, #553, #557) Fly through the mail slot and align with the rotating harness. */
+    fun attemptMailSlotDocking(): String {
+        synchronized(stateLock) {
+            val st = nearestStation()
+                ?: return Localization.text(language, "لا محطة قريبة", "No station nearby")
+            val seq = player.dockingSequence
+                ?: return requestDockingPermission()
+            if (!seq.radioGranted) return requestDockingPermission()
+            val dist = st.pos.distanceTo(player.pos)
+            val slotRadius = st.radiusMeters * 1.05
+            if (!st.hasMailSlot) {
+                // (#596) Magnetic wing berthing instead of a mail slot.
+                val wing = currentSystem().magneticDockWings.firstOrNull { it.pos.distanceTo(player.pos) < 20_000.0 }
+                if (wing != null) {
+                    wing.berthedShips = (wing.berthedShips + 1).coerceAtMost(wing.berths)
+                    wing.bridgeAttached = true
+                    player.clampAttached = true
+                    player.mailslotEntries += 1
+                    soundEngine?.playScanComplete()
+                    val msg = Localization.text(
+                        language,
+                        "التحمت magnetically بجناح الإرساء: ${wing.berthedShips}/${wing.berths} رصيف مشغول، الجسر الهوائي مثبت",
+                        "Magnetically berthed at the flexible wing: ${wing.berthedShips}/${wing.berths} berths, air bridge attached"
+                    )
+                    showBanner(msg, 3.2f)
+                    return msg
+                }
+            }
+            // (#551) Must physically thread the slot: within ~1.6 station radii and roughly aligned.
+            val fwd = player.orientation.forwardDouble()
+            val toStation = (st.pos - player.pos).normalized()
+            val alignment = toStation.dot(fwd)
+            if (dist > slotRadius * 2.4) {
+                return Localization.text(
+                    language,
+                    "اقترب من فتحة الإرساء (Mail Slot) — المسافة ${(dist / 1000).toInt()} كم",
+                    "Approach the mail slot — ${(dist / 1000).toInt()} km out"
+                )
+            }
+            if (alignment < 0.72) {
+                seq.alignedPct = (alignment * 100f).coerceIn(0f, 100f)
+                return Localization.text(
+                    language,
+                    "حاذِ فتحة الإرساء! الزاوية الحالية ${(alignment * 100).toInt()}%",
+                    "Align with the mail slot! Current alignment ${(alignment * 100).toInt()}%"
+                )
+            }
+            // (#557) Match the station's rotation or get bounced with a fine.
+            val spin = st.spinRpm * 6.2831853f / 60f
+            val playerSpin = kotlin.math.abs(player.angularVel.z)
+            val relSpinError = kotlin.math.abs(playerSpin - spin) / spin.coerceAtLeast(0.01f)
+            seq.rotationMatchPct = ((1f - relSpinError) * 100f).coerceIn(0f, 100f)
+            if (seq.rotationMatchPct < 55f) {
+                // (#577) 90-second eviction timer + traffic fine.
+                seq.secondsRemaining -= 6f
+                seq.rollErrorDeg = relSpinError * 90f
+                if (seq.secondsRemaining <= 0f || seq.evicted) {
+                    seq.evicted = true
+                    player.trafficFinesPaid += 320
+                    player.credits = (player.credits - 320).coerceAtLeast(0)
+                    player.dockingSequence = null
+                    soundEngine?.playAlert()
+                    return Localization.text(
+                        language,
+                        "تم إخلاؤك من المدخل! غرامة مرورية 320 CR — طابق دوران المحطة (${st.spinRpm} لفة/د)",
+                        "Evicted from the slot! 320 CR traffic fine — match station spin (${st.spinRpm} rpm)"
+                    )
+                }
+                return Localization.text(
+                    language,
+                    "طابق دوران المحطة! التطابق ${seq.rotationMatchPct.toInt()}% — المتبقي ${seq.secondsRemaining.toInt()} ث",
+                    "Match station rotation! ${seq.rotationMatchPct.toInt()}% — ${seq.secondsRemaining.toInt()} s left"
+                )
+            }
+            // (#554) Clamps engage, platform lowers to the sub-hangar.
+            seq.clamped = true
+            player.clampAttached = true
+            player.harborAlignmentPct = 100f
+            player.mailslotEntries += 1
+            player.gravityMatchBest = kotlin.math.max(player.gravityMatchBest, seq.rotationMatchPct)
+            player.lastDockingAt = totalTime
+            player.dockingSequence = null
+            soundEngine?.playScanComplete()
+            gainXp(60)
+            val arch = Localization.text(language, st.architecture.nameAr, st.architecture.nameEn)
+            val msg = Localization.text(
+                language,
+                "دخلت فتحة الإرساء بنجاح! ${arch} — مخالب التثبيت أغلقت والمنصة تنزل للمصعد التحتي",
+                "Mail slot transit complete! $arch — clamps engaged, platform descending to the sub-hangar lift"
+            )
+            showBanner(msg, 3.6f)
+            return msg
+        }
+    }
+
+    /** (#553) 3D hangar alignment guidance readout. */
+    fun hangarAlignmentReport(): String {
+        val seq = player.dockingSequence ?: return Localization.text(language, "لا تسلسل إرساء نشط", "No active docking sequence")
+        val st = nearestStation()
+        val rollErr = if (st != null) {
+            val spin = st.spinRpm * 6.2831853f / 60f
+            kotlin.math.abs(kotlin.math.abs(player.angularVel.z) - spin) * 57.2958f
+        } else 0f
+        return Localization.text(
+            language,
+            "إرشاد الحظيرة: محاذاة ${seq.alignedPct.toInt()}% · خطأ الدوران ${rollErr.toInt()}° · الدوران مطابق ${seq.rotationMatchPct.toInt()}%",
+            "Hangar guidance: alignment ${seq.alignedPct.toInt()}% · roll error ${rollErr.toInt()}° · rotation ${seq.rotationMatchPct.toInt()}%"
+        )
+    }
+
+    /** (#555) Holographic billboard warnings on arrival. */
+    fun stationBillboard(): String {
+        val st = nearestStation() ?: return Localization.text(language, "لا محطة قريبة", "No station nearby")
+        val speedLimit = 250
+        val law = Localization.text(language, currentSystem().lawLevel.nameAr, currentSystem().lawLevel.nameEn)
+        return Localization.text(
+            language,
+            "إعلان هولوغرافي — مرحباً بك في ${st.nameAr}\nالحد الأقصى للسرعة: $speedLimit م/ث · مستوى القانون: $law\n${if (st.hasBlackMarket) "تحذير: أسواق سوداء مرصودة" else "تداول قانوني فقط"}",
+            "Holographic billboard — welcome to ${st.nameEn}\nSpeed limit: $speedLimit m/s · Law level: $law\n${if (st.hasBlackMarket) "Warning: black markets detected" else "Legal trade only"}"
+        )
+    }
+
+    /** (#556, #578, #579) Walk the station concourse: workshops, cafés, markets, observation deck. */
+    fun walkStationConcourse(venue: String): String {
+        synchronized(stateLock) {
+            val st = nearestStation()
+                ?: return Localization.text(language, "ارسُ أولاً لدخول المحطة", "Dock first to enter the station")
+            if (st.pos.distanceTo(player.pos) > st.dockRangeMeters * 2.0) {
+                return Localization.text(language, "اقترب من المحطة للمشي داخلها", "Get closer to the station to walk inside")
+            }
+            val concourse = player.concourseVisits.getOrPut(st.id) { StationConcourse(st.id) }
+            player.stationWalkthroughActive = true
+            val msg = when (venue) {
+                "workshop" -> {
+                    concourse.workshopVisited = true
+                            Localization.text(language, "ورشة المحطة: فحص الهيكل وتعديل الوحدات مجاناً اليوم", "Station workshop: free hull inspection & module tuning")
+                }
+                "cafe" -> {
+                    concourse.cafeVisited = true
+                    concourse.creditsSpent += 45
+                    player.credits = (player.credits - 45).coerceAtLeast(0)
+                    player.heat = (player.heat - 18f).coerceAtLeast(0f)
+                    Localization.text(language, "مقهى المحطة: قهوة ساخنة تبرّد المفاعل (-18 حرارة، -45 CR)", "Station café: hot coffee cools the reactor (-18 heat, -45 CR)")
+                }
+                "market" -> {
+                    concourse.marketVisited = true
+                    concourse.tradeBonusPct = 3f
+                    Localization.text(language, "سوق المحطة الداخلي: +3% أفضلية سعرية على الصفقة القادمة", "Inner market: +3% price advantage on your next trade")
+                }
+                else -> {
+                    concourse.observationDeckVisited = true
+                    player.credits += 60
+                    Localization.text(language, "نافذة المراقبة الزجاجية: إطلالة على السفن الهابطة والكوكب العملاق (+60 CR صور)", "Glass observation deck: landers and the giant planet in frame (+60 CR photos)")
+                }
+            }
+            soundEngine?.playClick()
+            showBanner(msg, 3.0f)
+            return msg
+        }
+    }
+
+    /** (#586) Resort casino: gamble for credits. */
+    fun playStationCasino(bet: Int): String {
+        synchronized(stateLock) {
+            val st = nearestStation()
+                ?: return Localization.text(language, "لا محطة قريبة", "No station nearby")
+            if (!st.casinoAvailable) {
+                return Localization.text(language, "لا كازينو في هذه المحطة", "No casino at this station")
+            }
+            val amount = bet.coerceIn(50, 5_000)
+            if (player.credits < amount) {
+                return Localization.text(language, "رصيد غير كافٍ للمقامرة", "Not enough credits to wager")
+            }
+            player.credits -= amount
+            val win = Random.nextFloat() < 0.42f
+            if (win) {
+                val payout = (amount * (1.6f + Random.nextFloat() * 1.4f)).toInt()
+                player.credits += payout
+                showBanner(Localization.text(language, "فوز في الكازينو! +$payout CR", "Casino win! +$payout CR"), 2.8f)
+                return Localization.text(language, "فوز! +$payout CR", "Win! +$payout CR")
+            }
+            return Localization.text(language, "خسارة الرهان (-$amount CR)", "Wager lost (-$amount CR)")
+        }
+    }
+
+    /** (#558, #593) Deliver parts to the construction site to advance the project. */
+    fun supplyConstructionProject(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val project = sys.constructionProjects.firstOrNull { !it.completed }
+                ?: return Localization.text(language, "لا مشاريع بناء في هذا النظام", "No construction projects in this system")
+            val parts = player.cargo[ResourceType.TITANIUM] ?: 0
+            if (parts < 4) {
+                return Localization.text(language, "تحتاج 4 أطنان تيتانيوم لتوريد الهيكل", "You need 4 t of titanium to supply the hull")
+            }
+            player.removeCargo(ResourceType.TITANIUM, 4)
+            project.progressPct = (project.progressPct + 18f).coerceAtMost(100f)
+            if (project.progressPct >= 100f) {
+                project.progressPct = 0f
+                project.stage += 1
+                if (project.stage >= project.totalStages) {
+                    project.completed = true
+                    player.credits += 6_500
+                    gainXp(240)
+                    showBanner(
+                        Localization.text(language, "اكتملت ${project.nameAr}! +6,500 CR", "${project.nameEn} completed! +6,500 CR"),
+                        3.4f
+                    )
+                    return Localization.text(language, "اكتمل بناء المحطة: ${project.nameAr}", "Station construction finished: ${project.nameEn}")
+                }
+                showBanner(
+                    Localization.text(
+                        language,
+                        "${project.nameAr}: المرحلة ${project.stage} — ${project.stageNameAr()}",
+                        "${project.nameEn}: stage ${project.stage} — ${project.stageNameEn()}"
+                    ),
+                    3.0f
+                )
+            }
+            player.credits += 420
+            return Localization.text(
+                language,
+                "توريد قطع لـ ${project.nameAr}: ${project.progressPct.toInt()}% من المرحلة ${project.stage + 1} (+420 CR)",
+                "Supplied parts to ${project.nameEn}: ${project.progressPct.toInt()}% of stage ${project.stage + 1} (+420 CR)"
+            )
+        }
+    }
+
+    /** (#559) Ride the space elevator from a planet's surface to the orbital station. */
+    fun rideSpaceElevator(): String {
+        synchronized(stateLock) {
+            val system = currentSystem()
+            val elevator = system.megastructures.firstOrNull {
+                it.kind == MegastructureKind.SPACE_ELEVATOR && it.pos.distanceTo(player.pos) < 400_000.0
+            } ?: return Localization.text(language, "لا مصعد فضائي في المدى", "No space elevator in range")
+            if (player.credits < 260) {
+                return Localization.text(language, "تذكرة المصعد 260 CR", "Elevator ticket costs 260 CR")
+            }
+            player.credits -= 260
+            player.elevatorRides += 1
+            player.megastructuresVisited.add(elevator.id)
+            player.pos = elevator.pos + Vec3d(0.0, 2_200.0, 0.0)
+            player.vel = Vec3d(0.0, 0.0, 0.0)
+            soundEngine?.playScanComplete()
+            gainXp(90)
+            val msg = Localization.text(
+                language,
+                "صعدت كابل ${elevator.nameAr} بطول ${(elevator.altitudeMeters / 1000).toInt()} كم إلى المحطة المدارية",
+                "Rode ${elevator.nameEn} — ${(elevator.altitudeMeters / 1000).toInt()} km of cable up to the orbital station"
+            )
+            showBanner(msg, 3.4f)
+            return msg
+        }
+    }
+
+    /** (#560, #561) Fly around / through a ring structure and log the transit. */
+    fun transitOrbitalRing(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val ring = sys.megastructures.firstOrNull {
+                (it.kind == MegastructureKind.ORBITAL_RING || it.kind == MegastructureKind.RINGWORLD) &&
+                    it.pos.distanceTo(player.pos) < 3_500_000.0
+            } ?: return Localization.text(language, "لا حلقة مدارية قريبة", "No orbital ring nearby")
+            player.ringTransits += 1
+            player.megastructuresVisited.add(ring.id)
+            if (ring.kind == MegastructureKind.RINGWORLD) {
+                // (#561) Confined atmosphere on the inner face.
+                player.ringworldAtmosphereChecks += 1
+                player.heat = (player.heat - 25f).coerceAtLeast(0f)
+                player.shield = (player.shield + 40f).coerceAtMost(player.maxShield())
+            }
+            player.credits += 480
+            gainXp(75)
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "عبور ${ring.nameAr}: محيط ${(ring.radiusMeters / 1000).toInt()} كم · سكان ${ring.populationMillions} مليون (+480 CR)",
+                "Transit of ${ring.nameEn}: ${(ring.radiusMeters / 1000).toInt()} km circumference · ${ring.populationMillions}M citizens (+480 CR)"
+            )
+            showBanner(msg, 3.4f)
+            return msg
+        }
+    }
+
+    /** (#562, #595) Salvage a capital-ship graveyard or split derelict station. */
+    fun salvageGraveyard(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val site = sys.graveyards.filter { it.salvageProgressPct < 100f }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا مقبرة سفن قريبة", "No graveyard nearby")
+            if (site.pos.distanceTo(player.pos) > site.radiusMeters * 6.0) {
+                return Localization.text(language, "اقترب من المنطقة الميتة", "Approach the dead zone")
+            }
+            site.salvageProgressPct = (site.salvageProgressPct + 28f).coerceAtMost(100f)
+            val scrap = 6 + Random.nextInt(10)
+            val added = player.addCargo(ResourceType.WAR_SALVAGE, scrap)
+            player.graveyardSalvageTons += added
+            player.credits += 380
+            soundEngine?.playMiningPulse()
+            if (site.salvageProgressPct >= 100f && !site.recoveredData) {
+                site.recoveredData = true
+                player.credits += 2_400
+                gainXp(210)
+                showBanner(
+                    Localization.text(
+                        language,
+                        "استُعيد سجل بيانات كامل من ${site.nameAr}! +2,400 CR",
+                        "Full data record recovered from ${site.nameEn}! +2,400 CR"
+                    ),
+                    3.4f
+                )
+            }
+            val lights = if (site.isSplitStation) Localization.text(language, "أضواء طوارئ ضعيفة تومض في الممرات", "weak emergency lights still flicker in the corridors") else ""
+            return Localization.text(
+                language,
+                "${site.nameAr}: ${site.salvageProgressPct.toInt()}% مُسال +$added خردة $lights",
+                "${site.nameEn}: ${site.salvageProgressPct.toInt()}% salvaged, +$added scrap $lights"
+            )
+        }
+    }
+
+    /** (#563) Polar research station above a compact object. */
+    fun visitPolarResearchStation(): String {
+        synchronized(stateLock) {
+            val fac = currentSystem().containmentFacilities.firstOrNull { !it.isAntimatter }
+                ?: return Localization.text(language, "لا محطة بحث قطبية هنا", "No polar research station here")
+            if (fac.pos.distanceTo(player.pos) > 6_000_000.0) {
+                return Localization.text(language, "المحطة القطبية بعيدة جداً", "The polar station is too far away")
+            }
+            player.credits += 960
+            player.scienceCreditsEarned += 960
+            player.megastructureScanCount += 1
+            gainXp(120)
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "محطة البحث القطبية: قياس نفاثات النجم عند ${fac.outputPct.toInt()}% طاقة (+960 CR علمي)",
+                "Polar research station: stellar jet measurements at ${fac.outputPct.toInt()}% output (+960 science CR)"
+            )
+        }
+    }
+
+    /** (#564) Cloud city / upper-atmosphere refinery. */
+    fun harvestCloudCity(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val cloud = sys.stations.firstOrNull { it.architecture == StationArchitecture.CLOUD_CITY }
+                ?: return Localization.text(language, "لا مدينة سحابية في هذا النظام", "No cloud city in this system")
+            if (cloud.pos.distanceTo(player.pos) > cloud.radiusMeters * 8.0) {
+                return Localization.text(language, "اقترب من المدينة السحابية", "Approach the cloud city")
+            }
+            val gas = player.addCargo(ResourceType.HELIUM3, 3)
+            player.gasScoopCount += gas
+            player.credits += 540
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "منشأة التكرير السحابية ${cloud.nameAr}: +$gas هيليوم-3 و+540 CR",
+                "Cloud refinery ${cloud.nameEn}: +$gas helium-3 & +540 CR"
+            )
+        }
+    }
+
+    /** (#565, #574) Orbital shipyard: watch hulls being welded, or drydock a giant. */
+    fun useOrbitalShipyard(): String {
+        synchronized(stateLock) {
+            val yard = currentSystem().orbitalShipyards.firstOrNull()
+                ?: return Localization.text(language, "لا حوض بناء سفن هنا", "No shipyard here")
+            if (yard.pos.distanceTo(player.pos) > 90_000.0) {
+                return Localization.text(language, "اقترب من حوض البناء", "Approach the shipyard")
+            }
+            yard.buildProgressPct = (yard.buildProgressPct + 14f)
+            if (yard.buildProgressPct >= 100f) {
+                val built = yard.hullUnderConstruction
+                yard.hullUnderConstruction = ShipHullType.entries.filter { it.price > 0 }.randomOrNull()
+                yard.buildProgressPct = 0f
+                player.credits += 720
+                gainXp(160)
+                showBanner(
+                    Localization.text(
+                        language,
+                        "سلّم حوض البناء هيكل ${built?.nameAr ?: "سفينة حربية"} إلى المدار (+720 CR)",
+                        "Shipyard delivered a ${built?.nameEn ?: "warship"} hull to orbit (+720 CR)"
+                    ),
+                    3.2f
+                )
+            }
+            // (#574) External drydock for hulls too large for a hangar.
+            val drydockOk = player.totalMassTons() > 120.0
+            return Localization.text(
+                language,
+                "حوض البناء: ${yard.slipways} مسلبة · تقدم ${yard.buildProgressPct.toInt()}% · " +
+                    (if (drydockOk && yard.canDrydockGiants) "أرصفة إصلاح خارجية متاحة لهيكلك الضخم" else "إصلاح داخلي متاح"),
+                "Shipyard: ${yard.slipways} slipways · ${yard.buildProgressPct.toInt()}% complete · " +
+                    (if (drydockOk && yard.canDrydockGiants) "external drydock available for your heavy hull" else "internal repair available")
+            )
+        }
+    }
+
+    /** (#566) Approach a penal colony, clear the minefield and free prisoners. */
+    fun liberatePenalColony(): String {
+        synchronized(stateLock) {
+            val colony = currentSystem().penalColonies.firstOrNull()
+                ?: return Localization.text(language, "لا مستعمرة عقابية هنا", "No penal colony here")
+            val dist = colony.pos.distanceTo(player.pos)
+            if (dist > colony.minefieldRadiusMeters * 1.5) {
+                return Localization.text(
+                    language,
+                    "حقل الألغام على بعد ${(dist / 1000).toInt()} كم — اقترب بحذر",
+                    "Minefield at ${(dist / 1000).toInt()} km — approach carefully"
+                )
+            }
+            if (dist < colony.minefieldRadiusMeters * 0.45) {
+                val damage = 34f + Random.nextFloat() * 40f
+                player.hull = (player.hull - damage).coerceAtLeast(1f)
+                soundEngine?.playExplosion()
+                return Localization.text(
+                    language,
+                    "انفجر لغم! ضرر ${damage.toInt()} للهيكل — اكتسح الحقل أولاً",
+                    "Mine detonated! ${damage.toInt()} hull damage — sweep the field first"
+                )
+            }
+            val freed = 4 + Random.nextInt(8)
+            colony.liberatedPrisoners = (colony.liberatedPrisoners + freed).coerceAtMost(colony.prisonersHeld)
+            player.prisonersLiberated += freed
+            player.credits += 1_900
+            adjustFactionRep(MajorFaction.TERRAN_ALLIANCE, 8, "تحرير أسرى", "Freed prisoners", silent = true)
+            gainXp(240)
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "حرّرت $freed سجيناً من ${colony.nameAr}! +1,900 CR و+8 سمعة",
+                "Freed $freed prisoners from ${colony.nameEn}! +1,900 CR & +8 reputation"
+            )
+        }
+    }
+
+    /** (#567) Task the giant dish array to listen for signals. */
+    fun tuneRadioDishArray(): String {
+        synchronized(stateLock) {
+            val array = currentSystem().radioArrays.firstOrNull()
+                ?: return Localization.text(language, "لا مصفوفة أطباق هنا", "No dish array here")
+            array.listening = true
+            val found = Random.nextFloat() < 0.6f
+            if (found) {
+                array.lastSignalAr = "بث دوري عند ${(1_400 + Random.nextInt(900))} ميجاهرتز"
+                array.lastSignalEn = "Periodic burst at ${(1_400 + Random.nextInt(900))} MHz"
+                player.obsDishSignalsDecoded += 1
+                player.credits += 760
+                gainXp(90)
+            }
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "${array.dishCount} طبقاً بأذرع ${(array.armLengthMeters / 1000).toInt()} كم: ${if (found) array.lastSignalAr else "لا إشارة جديدة"}",
+                "${array.dishCount} dishes on ${(array.armLengthMeters / 1000).toInt()} km arms: ${if (found) array.lastSignalEn else "no new signal"}"
+            )
+        }
+    }
+
+    /** (#568) Dock inside a hollowed asteroid settlement's carved maw. */
+    fun dockAtAsteroidSettlement(): String {
+        synchronized(stateLock) {
+            val settlement = currentSystem().asteroidSettlements.minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا مستوطنة كويكبية قريبة", "No asteroid settlement nearby")
+            if (settlement.pos.distanceTo(player.pos) > settlement.mawRadiusMeters * 12.0) {
+                return Localization.text(language, "اقترب من فوهة المرسى المحفورة", "Approach the carved maw dock")
+            }
+            player.credits += 320
+            player.concourseVisits.getOrPut(settlement.id) { StationConcourse(settlement.id) }.marketVisited = true
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "رسوت داخل ${settlement.nameAr} — ${settlement.populationThousands} ألف نسمة داخل الصخرة (+320 CR تجارة)",
+                "Docked inside ${settlement.nameEn} — ${settlement.populationThousands}k residents inside the rock (+320 CR trade)"
+            )
+        }
+    }
+
+    /** (#569) Quick refuel at a floating depot (no hangar needed). */
+    fun quickRefuelAtDepot(): String {
+        synchronized(stateLock) {
+            val depot = currentSystem().fuelDepots.minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا مستودع وقود قريب", "No fuel depot nearby")
+            if (depot.pos.distanceTo(player.pos) > 30_000.0) {
+                return Localization.text(language, "اقترب من المستودع العائم", "Approach the floating depot")
+            }
+            val missing = (player.maxFuel - player.fuel).coerceAtLeast(0f)
+            if (missing <= 0.5f) return Localization.text(language, "الخزان ممتلئ بالفعل", "Tanks are already full")
+            val tons = kotlin.math.ceil(missing / 2.0).toInt().coerceAtMost(depot.fuelStockTons)
+            val cost = tons * depot.pricePerTon
+            if (player.credits < cost) return Localization.text(language, "تكلفة التزود $cost CR", "Refuel costs $cost CR")
+            player.credits -= cost
+            player.fuel = (player.fuel + tons * 2.0).coerceAtMost(player.maxFuel)
+            depot.fuelStockTons -= tons
+            player.depotRefuels += 1
+            soundEngine?.playClick()
+            return Localization.text(
+                language,
+                "تزودت سريعاً من ${depot.nameAr}: +${tons * 2} وقود مقابل $cost CR (${depot.fuelStockTons} طن متبقٍ)",
+                "Fast-refuelled at ${depot.nameEn}: +${tons * 2} fuel for $cost CR (${depot.fuelStockTons} t left)"
+            )
+        }
+    }
+
+    /** (#573) Station emergency: thermal mask + crew evacuation. */
+    fun respondToStationEmergency(): String {
+        synchronized(stateLock) {
+            val em = currentSystem().emergencies.firstOrNull { !it.resolved }
+                ?: return Localization.text(language, "لا حالة طوارئ نشطة", "No active emergency")
+            if ((player.cargo[ResourceType.MED_SUPPLIES] ?: 0) <= 0 && player.credits < 900) {
+                return Localization.text(
+                    language,
+                    "تحتاج مستلزمات طبية أو 900 CR لمعدات الحرارة",
+                    "You need medical supplies or 900 CR for thermal gear"
+                )
+            }
+            if ((player.cargo[ResourceType.MED_SUPPLIES] ?: 0) > 0) player.removeCargo(ResourceType.MED_SUPPLIES, 1)
+            else player.credits -= 900
+            val rescued = (2 + Random.nextInt(7)).coerceAtMost(em.crewTrapped - em.rescued)
+            em.rescued += rescued
+            em.heatLevelPct = (em.heatLevelPct - 38f).coerceAtLeast(0f)
+            if (em.rescued >= em.crewTrapped) em.resolved = true
+            player.stationEmergenciesResolved += if (em.resolved) 1 else 0
+            player.credits += 1_450
+            gainXp(160)
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "أُجلِي $rescued من الطاقم المحاصر (${em.rescued}/${em.crewTrapped}) — حرارة ${em.heatLevelPct.toInt()}% (+1,450 CR)",
+                "Evacuated $rescued trapped crew (${em.rescued}/${em.crewTrapped}) — heat ${em.heatLevelPct.toInt()}% (+1,450 CR)"
+            )
+        }
+    }
+
+    /** (#580, #587) Align solar mirror wings & service the periodic lamps. */
+    fun alignSolarMirrors(): String {
+        synchronized(stateLock) {
+            val wings = currentSystem().solarMirrorWings
+            if (wings.isEmpty()) return Localization.text(language, "لا أجنحة مرايا شمسية هنا", "No solar mirror wings here")
+            var aligned = 0
+            for (w in wings) {
+                if (w.alignmentPct < 99f) {
+                    w.alignmentPct = (w.alignmentPct + 25f).coerceAtMost(100f)
+                    w.lampsLit = true
+                    aligned += 1
+                }
+            }
+            player.solarWingAlignments += aligned
+            player.stationLightsServiced += 1
+            val span = wings.sumOf { it.spanMeters } / 1000.0
+            val glint = wings.maxOf { it.weldingGlintPct }
+            player.credits += aligned * 180
+            return Localization.text(
+                language,
+                "محاذاة $aligned جناحاً مرآوياً (إجمالي ${span.toInt()} كم) — انعكاس اللحام ${glint.toInt()}% على الألواح",
+                "Aligned $aligned mirror wings (${span.toInt()} km total) — welding glint ${glint.toInt()}% on the panels"
+            )
+        }
+    }
+
+    /** (#581) Biohazard lab: secure samples under strict containment. */
+    fun secureBiohazardSamples(): String {
+        synchronized(stateLock) {
+            val lab = currentSystem().bioHazardLabs.firstOrNull()
+                ?: return Localization.text(language, "لا مختبر حجر بيولوجي هنا", "No biohazard lab here")
+            if (lab.pos.distanceTo(player.pos) > 400_000.0) {
+                return Localization.text(language, "اقترب من مختبر الحجر على أطراف النظام", "Approach the rim quarantine lab")
+            }
+            lab.samplesSecured += 2
+            player.bioLabSamplesSecured += 2
+            player.credits += 1_260
+            gainXp(150)
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "أمّنت عينتين خطيرتين في ${lab.nameAr} (احتواء ${lab.containmentPct.toInt()}%) +1,260 CR",
+                "Secured two hazardous samples at ${lab.nameEn} (containment ${lab.containmentPct.toInt()}%) +1,260 CR"
+            )
+        }
+    }
+
+    /** (#582) Scan a planet-scale dead megalith for its geometric signals. */
+    fun scanMegalith(): String {
+        synchronized(stateLock) {
+            val mega = currentSystem().megastructures.firstOrNull { it.kind == MegastructureKind.CATHEDRAL_HULK }
+                ?: return Localization.text(language, "لا بناء أثري ميت هنا", "No dead megalith here")
+            if (mega.pos.distanceTo(player.pos) > mega.radiusMeters * 4.0) {
+                return Localization.text(language, "اقترب من البناء الأثري", "Approach the megalith")
+            }
+            mega.visited = true
+            player.megastructuresVisited.add(mega.id)
+            player.megastructureScanCount += 1
+            player.alienLexiconWords += 2
+            player.credits += 2_850
+            gainXp(260)
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "البناء الأثري بمقياس ${(mega.radiusMeters / 1000).toInt()} كم يصدر إشارات هندسية غامضة (+2,850 CR و+2 مفردات)",
+                "The ${(mega.radiusMeters / 1000).toInt()} km megalith emits cryptic geometric signals (+2,850 CR & +2 lexicon)"
+            )
+        }
+    }
+
+    /** (#583) Accelerator ring launches the ship across the system. */
+    fun useHyperlaneRing(): String {
+        synchronized(stateLock) {
+            val ring = currentSystem().hyperlaneRings.minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا حلقة تسريع في هذا النظام", "No accelerator ring in this system")
+            if (ring.pos.distanceTo(player.pos) > 24_000.0) {
+                return Localization.text(language, "ادخل حلقة التسريع أولاً", "Enter the accelerator ring first")
+            }
+            if (ring.cooldown > 0f) {
+                return Localization.text(language, "الحلقة في فترة تبريد (${ring.cooldown.toInt()} ث)", "Ring is cooling down (${ring.cooldown.toInt()} s)")
+            }
+            val dir = (ring.targetPos - ring.pos)
+            val dist = dir.length().coerceAtLeast(1.0)
+            player.pos = ring.targetPos
+            player.vel = dir * (ring.boostSpeedMps / dist)
+            ring.cooldown = 25f
+            player.hyperlaneBoostCount += 1
+            player.credits += 150
+            soundEngine?.playMissile()
+            gainXp(60)
+            val msg = Localization.text(
+                language,
+                "قذفتك حلقة التسريع عبر النظام بسرعة ${(ring.boostSpeedMps / 1000).toInt()} كم/ث!",
+                "Accelerator ring flung you across the system at ${(ring.boostSpeedMps / 1000).toInt()} km/s!"
+            )
+            showBanner(msg, 3.0f)
+            return msg
+        }
+    }
+
+    /** (#584) Raid a fortified pirate base hidden behind a dark moon. */
+    fun raidPirateBase(): String {
+        synchronized(stateLock) {
+            val base = currentSystem().megastructures.firstOrNull {
+                it.id.startsWith("pirate_base") && it.pos.distanceTo(player.pos) < 160_000.0
+            } ?: return Localization.text(language, "لا قاعدة قراصنة في المدى", "No pirate base in range")
+            val defense = 3 + Random.nextInt(5)
+            if (player.shield < 200f) {
+                return Localization.text(language, "دروعك ضعيفة جداً لاقتحام القاعدة", "Your shields are too weak to storm the base")
+            }
+            player.shield = (player.shield - defense * 42f).coerceAtLeast(0f)
+            player.shieldRegenDelay = 3.5f
+            player.pirateBasesRaided += 1
+            player.credits += 3_400
+            adjustFactionRep(MajorFaction.CORSAIR_CLANS, -12, "اقتحام قاعدة قراصنة", "Raided a pirate base", silent = true)
+            gainXp(320)
+            soundEngine?.playExplosion()
+            return Localization.text(
+                language,
+                "اقتحمت ${base.nameAr} المحصنة! +3,400 CR (درعك فقد ${defense * 42} نقاط)",
+                "Stormed the fortified ${base.nameEn}! +3,400 CR (shield lost ${defense * 42} pts)"
+            )
+        }
+    }
+
+    /** (#585) Trick a Von Neumann foundry into producing free parts. */
+    fun harvestVonNeumannParts(): String {
+        synchronized(stateLock) {
+            val foundry = currentSystem().vonNeumannFoundries.firstOrNull()
+                ?: return Localization.text(language, "لا مصنع ذاتي التكرار هنا", "No self-replicating foundry here")
+            if (foundry.pos.distanceTo(player.pos) > 120_000.0) {
+                return Localization.text(language, "اقترب من المصنع", "Approach the foundry")
+            }
+            val parts = 6 + Random.nextInt(14)
+            foundry.partsStockpile = (foundry.partsStockpile - parts).coerceAtLeast(0)
+            foundry.dronesActive += 1
+            foundry.processedTons += 120
+            player.foundryPartsCollected += parts
+            player.playerStationParts += parts
+            player.credits += 260
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "المصنع الذاتي أنتج $parts قطعة صناعية (${foundry.dronesActive} طائرة نشطة، ${foundry.processedTons} طن مُعالجة)",
+                "The self-replicating foundry yielded $parts industrial parts (${foundry.dronesActive} drones, ${foundry.processedTons} t processed)"
+            )
+        }
+    }
+
+    /** (#588) Load fuel cells into a derelict generator to open its data vault. */
+    fun restartDerelictGenerator(): String {
+        synchronized(stateLock) {
+            val gen = currentSystem().derelictGenerators.firstOrNull()
+                ?: return Localization.text(language, "لا مولدات في حطام قريب", "No generators in a nearby derelict")
+            if (gen.pos.distanceTo(player.pos) > 25_000.0) {
+                return Localization.text(language, "اقترب من الحطام المهجور", "Approach the derelict")
+            }
+            if (gen.fuelCellsLoaded < gen.fuelCellsNeeded) {
+                val have = player.cargo[ResourceType.FUSION_CELLS] ?: 0
+                if (have > 0) {
+                    val use = minOf(have, gen.fuelCellsNeeded - gen.fuelCellsLoaded)
+                    player.removeCargo(ResourceType.FUSION_CELLS, use)
+                    gen.fuelCellsLoaded += use
+                } else if (player.credits >= 1_200) {
+                    player.credits -= 1_200
+                    gen.fuelCellsLoaded = gen.fuelCellsNeeded
+                } else {
+                    return Localization.text(
+                        language,
+                        "تحتاج ${gen.fuelCellsNeeded - gen.fuelCellsLoaded} خلايا وقود اندماجي (أو 1,200 CR)",
+                        "Need ${gen.fuelCellsNeeded - gen.fuelCellsLoaded} fusion fuel cells (or 1,200 CR)"
+                    )
+                }
+            }
+            if (gen.fuelCellsLoaded >= gen.fuelCellsNeeded && !gen.powered) {
+                gen.powered = true
+                soundEngine?.playScanComplete()
+            }
+            if (gen.powered && !gen.vaultOpened) {
+                gen.vaultOpened = true
+                player.derelictVaultsOpened += 1
+                player.credits += 4_100
+                player.secondaryCurrency += 2
+                gainXp(300)
+                showBanner(
+                    Localization.text(
+                        language,
+                        "أعاد المولد تشغيل الطاقة — انفتحت خزائن البيانات! +4,100 CR",
+                        "Generator restarted — the data vaults opened! +4,100 CR"
+                    ),
+                    3.6f
+                )
+            }
+            return Localization.text(
+                language,
+                "مولد الحطام: طاقة ${if (gen.powered) "مُعادة" else "مطفأة"} · خلايا ${gen.fuelCellsLoaded}/${gen.fuelCellsNeeded} · خزنة ${if (gen.vaultOpened) "مفتوحة" else "مغلقة"}",
+                "Derelict generator: ${if (gen.powered) "restarted" else "dead"} · cells ${gen.fuelCellsLoaded}/${gen.fuelCellsNeeded} · vault ${if (gen.vaultOpened) "open" else "locked"}"
+            )
+        }
+    }
+
+    /** (#589) Maintenance wing supporting 12 simultaneous dockings. */
+    fun requestMaintenanceWing(): String {
+        synchronized(stateLock) {
+            val wing = currentSystem().magneticDockWings.firstOrNull { it.berths >= 12 }
+                ?: currentSystem().magneticDockWings.firstOrNull()
+                ?: return Localization.text(language, "لا أجنحة صيانة هنا", "No maintenance wings here")
+            val occupied = wing.berthedShips.coerceAtLeast(0)
+            wing.berthedShips = (occupied + 1).coerceAtMost(wing.berths)
+            player.hull = (player.hull + 60f).coerceAtMost(player.maxHull())
+            soundEngine?.playClick()
+            return Localization.text(
+                language,
+                "جناح صيانة يرسو ${wing.berths} مركبة في آن واحد (${wing.berthedShips} مشغولة) — أُصلح 60 نقطة هيكل",
+                "Maintenance wing supports ${wing.berths} simultaneous dockings (${wing.berthedShips} busy) — 60 hull restored"
+            )
+        }
+    }
+
+    /** (#590) Antimatter plant containment — risky output boost. */
+    fun serviceAntimatterPlant(): String {
+        synchronized(stateLock) {
+            val plant = currentSystem().containmentFacilities.firstOrNull { it.isAntimatter }
+                ?: return Localization.text(language, "لا منشأة مادة مضادة هنا", "No antimatter plant here")
+            if (plant.pos.distanceTo(player.pos) > 900_000.0) {
+                return Localization.text(language, "اقترب من منشأة الاحتواء المغناطيسي", "Approach the magnetic containment plant")
+            }
+            val breachRisk = Random.nextFloat()
+            if (breachRisk < 0.22f) {
+                plant.breached = true
+                player.hull = (player.hull - 45f).coerceAtLeast(1f)
+                player.heat = (player.heat + 30f).coerceAtMost(155f)
+                showBanner(
+                    Localization.text(language, "اختراق في الحاوية المغناطيسية! ضرر هيكلي", "Magnetic containment breach! Hull damage"),
+                    3.0f
+                )
+            }
+            plant.outputPct = (plant.outputPct + 4f).coerceAtMost(120f)
+            player.credits += 1_150
+            player.secondaryCurrency += 1
+            gainXp(140)
+            return Localization.text(
+                language,
+                "منشأة المادة المضادة: إنتاج ${plant.outputPct.toInt()}% (توهج احتواء) +1,150 CR",
+                "Antimatter plant: ${plant.outputPct.toInt()}% output (glowing containment) +1,150 CR"
+            )
+        }
+    }
+
+    /** (#591) Subspace relay: strengthen the map & remote market prices. */
+    fun boostSubspaceRelay(): String {
+        synchronized(stateLock) {
+            val relay = currentSystem().subspaceRelays.firstOrNull()
+                ?: return Localization.text(language, "لا مكرر اتصالات هنا", "No subspace relay here")
+            if (relay.pos.distanceTo(player.pos) > 200_000.0) {
+                return Localization.text(language, "اقترب من برج المكرر", "Approach the relay tower")
+            }
+            relay.boosted = true
+            for (st in currentSystem().stations) {
+                st.marketMultipliers.entries.forEach { e -> e.setValue((e.value * 0.995f).coerceIn(0.5f, 2f)) }
+            }
+            player.credits += 380
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "مكرر تحت-فضائي مُقوّى: خريطة أوضح وأسعار ${relay.systemsLinked} أنظمة محدّثة (+380 CR)",
+                "Subspace relay boosted: sharper map & live prices for ${relay.systemsLinked} systems (+380 CR)"
+            )
+        }
+    }
+
+    /** (#592) Sabotage mission: detonate spherical gas tanks. */
+    fun sabotageGasTanks(): String {
+        synchronized(stateLock) {
+            val farm = currentSystem().gasTankFarms.firstOrNull()
+                ?: return Localization.text(language, "لا مستودع خزانات غاز هنا", "No gas tank farm here")
+            if (farm.pos.distanceTo(player.pos) > farm.blastRadiusMeters * 3.0) {
+                return Localization.text(language, "اقترب من الخزانات الكروية", "Approach the spherical tanks")
+            }
+            if (farm.exploded()) return Localization.text(language, "كل الخزانات دُمّرت بالفعل", "All tanks are already destroyed")
+            farm.destroyedTanks = (farm.destroyedTanks + 1).coerceAtMost(farm.tankCount)
+            player.gasTanksDestroyed += 1
+            player.credits += 1_050
+            player.notorietyLevel = (player.notorietyLevel + 1).coerceAtMost(5)
+            soundEngine?.playExplosion()
+            val exploded = farm.exploded()
+            if (exploded) {
+                player.credits += 2_200
+                showBanner(
+                    Localization.text(language, "انفجار متسلسل! المستودع بكامله دُمّر (+2,200 CR)", "Chain detonation! The whole farm is gone (+2,200 CR)"),
+                    3.4f
+                )
+            }
+            return Localization.text(
+                language,
+                "خزانات ${farm.nameAr}: ${farm.destroyedTanks}/${farm.tankCount} دُمّرت (نطاق الانفجار ${(farm.blastRadiusMeters / 1000).toInt()} كم)",
+                "${farm.nameEn}: ${farm.destroyedTanks}/${farm.tankCount} tanks destroyed (blast radius ${(farm.blastRadiusMeters / 1000).toInt()} km)"
+            )
+        }
+    }
+
+    /** (#594) Player-built modular station: build each module in turn. */
+    fun buildPlayerStationModule(kind: PlayerModuleKind): String {
+        synchronized(stateLock) {
+            if (player.stationModulePlans.isEmpty()) {
+                for (k in PlayerModuleKind.entries) {
+                    player.stationModulePlans.add(
+                        PlayerStationModule(
+                            id = "module_${k.name}",
+                            kind = k,
+                            nameAr = k.labelAr,
+                            nameEn = k.labelEn,
+                            costCredits = when (k) {
+                                PlayerModuleKind.DOCKING_PAD -> 12_000
+                                PlayerModuleKind.REFINERY -> 18_000
+                                PlayerModuleKind.WORKSHOP -> 15_000
+                                PlayerModuleKind.DEFENCE_TURRET -> 9_000
+                                PlayerModuleKind.HABITAT -> 11_000
+                                PlayerModuleKind.SOLAR_ARRAY -> 7_500
+                            },
+                            costParts = when (k) {
+                                PlayerModuleKind.DOCKING_PAD -> 40
+                                PlayerModuleKind.REFINERY -> 60
+                                PlayerModuleKind.WORKSHOP -> 50
+                                PlayerModuleKind.DEFENCE_TURRET -> 30
+                                PlayerModuleKind.HABITAT -> 35
+                                PlayerModuleKind.SOLAR_ARRAY -> 25
+                            }
+                        )
+                    )
+                }
+            }
+            val module = player.stationModulePlans.firstOrNull { it.kind == kind }
+                ?: return Localization.text(language, "وحدة غير معروفة", "Unknown module")
+            if (module.built) return Localization.text(language, "${module.nameAr} مبنية بالفعل", "${module.nameEn} is already built")
+            if (player.credits < module.costCredits) {
+                return Localization.text(language, "تكلفة ${module.nameAr}: ${module.costCredits} CR", "${module.nameEn} costs ${module.costCredits} CR")
+            }
+            if (player.playerStationParts < module.costParts) {
+                return Localization.text(
+                    language,
+                    "تحتاج ${module.costParts} قطعة صناعية (لديك ${player.playerStationParts})",
+                    "Need ${module.costParts} industrial parts (you have ${player.playerStationParts})"
+                )
+            }
+            player.credits -= module.costCredits
+            player.playerStationParts -= module.costParts
+            module.built = true
+            player.playerStationBuilt = player.stationModulePlans.all { it.built }
+            soundEngine?.playScanComplete()
+            gainXp(180)
+            val builtCount = player.stationModulePlans.count { it.built }
+            return Localization.text(
+                language,
+                "أُضيفت ${module.nameAr} إلى ${player.playerStationName} ($builtCount/${player.stationModulePlans.size} وحدات)",
+                "Added ${module.nameEn} to ${player.playerStationName} ($builtCount/${player.stationModulePlans.size} modules)"
+            )
+        }
+    }
+
+    /** (#597) Mesh collider contact with station geometry. */
+    fun checkStationMeshCollision(): String? {
+        val sys = currentSystem()
+        for (st in sys.stations) {
+            val d = st.pos.distanceTo(player.pos)
+            if (d < st.radiusMeters * 0.98 && player.vel.length() > 30.0) {
+                player.meshCollisions += 1
+                player.hull = (player.hull - 18f).coerceAtLeast(1f)
+                player.vel = (player.pos - st.pos).normalized() * 25.0
+                soundEngine?.playExplosion()
+                return Localization.text(
+                    language,
+                    "اصطدام دقيق بهيكل المحطة (Mesh Collider)! -18 هيكل",
+                    "Precise mesh-collider impact with the station hull! -18 hull"
+                )
+            }
+        }
+        return null
+    }
+
+    /** (#598) Ring-racing skill course around the station. */
+    fun runStationRace(): String {
+        synchronized(stateLock) {
+            val course = currentSystem().raceCourses.firstOrNull()
+                ?: return Localization.text(language, "لا مسار سباق هنا", "No race course here")
+            if (!course.active) {
+                course.active = true
+                course.gatesPassed = 0
+                course.elapsedSeconds = 0f
+                soundEngine?.playClick()
+                val msg = Localization.text(
+                    language,
+                    "بدأ سباق الحلقات! مرّ عبر ${course.gateCount} بوابة بأسرع وقت",
+                    "Ring sprint started! Thread all ${course.gateCount} gates as fast as possible"
+                )
+                showBanner(msg, 2.6f)
+                return msg
+            }
+            course.gatesPassed += 1
+            if (course.gatesPassed >= course.gateCount) {
+                course.active = false
+                val best = player.raceBestTimes[course.id] ?: Float.MAX_VALUE
+                val newBest = course.elapsedSeconds < best
+                if (newBest) player.raceBestTimes[course.id] = course.elapsedSeconds
+                player.raceRunsCompleted += 1
+                val reward = 1_600
+                player.credits += reward
+                gainXp(210)
+                soundEngine?.playScanComplete()
+                val msg = Localization.text(
+                    language,
+                    "أنهيت ${course.nameAr} في ${String.format("%.1f", course.elapsedSeconds)} ث${if (newBest) " — رقم قياسي جديد!" else ""} (+$reward CR)",
+                    "Finished ${course.nameEn} in ${String.format("%.1f", course.elapsedSeconds)} s${if (newBest) " — new best!" else ""} (+$reward CR)"
+                )
+                showBanner(msg, 3.4f)
+                return msg
+            }
+            return Localization.text(
+                language,
+                "بوابة ${course.gatesPassed}/${course.gateCount} في ${String.format("%.1f", course.elapsedSeconds)} ث",
+                "Gate ${course.gatesPassed}/${course.gateCount} at ${String.format("%.1f", course.elapsedSeconds)} s"
+            )
+        }
+    }
+
+    /** (#600) Paid recovery tug hauls your stranded ship back to station. */
+    fun callRecoveryTug(): String {
+        synchronized(stateLock) {
+            val st = nearestStation()
+                ?: return Localization.text(language, "لا محطة لاستدعاء القطر", "No station to call a tug from")
+            val cost = 850 + (player.hullType.dryMassTons * 4).toInt()
+            if (player.credits < cost) {
+                return Localization.text(language, "خدمة القطر تكلف $cost CR", "The recovery tug costs $cost CR")
+            }
+            player.credits -= cost
+            player.rescueCreditsPaid += cost
+            player.tugDispatches += 1
+            player.pos = st.pos + Vec3d(0.0, 0.0, st.radiusMeters * 2.0)
+            player.vel = Vec3d.ZERO
+            player.hull = (player.hull + 40f).coerceAtMost(player.maxHull())
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "طائرة الاسترداد سحبت سفينتك إلى ${st.nameAr} مقابل $cost CR (+40 هيكل)",
+                "The recovery tug hauled you to ${st.nameEn} for $cost CR (+40 hull)"
+            )
+            showBanner(msg, 3.2f)
+            return msg
+        }
+    }
+
+    /** (#599) Live population & lit-window statistics for the nearest station. */
+    fun stationPopulationReport(): String {
+        val st = nearestStation() ?: return Localization.text(language, "لا محطة قريبة", "No station nearby")
+        val pop = currentSystem().stationPopulations.firstOrNull { it.stationId == st.id }
+            ?: return Localization.text(language, "لا بيانات سكان", "No population data")
+        val trend = when {
+            pop.boomFactorPct > 0 -> Localization.text(language, "ازدهار", "boom")
+            pop.boomFactorPct < 0 -> Localization.text(language, "ركود", "recession")
+            else -> Localization.text(language, "مستقر", "stable")
+        }
+        return Localization.text(
+            language,
+            "${st.nameAr}: ${pop.populationThousands} ألف نسمة · نوافذ مضاءة ${pop.litWindowsPct}% · الاقتصاد: $trend",
+            "${st.nameEn}: ${pop.populationThousands}k residents · ${pop.litWindowsPct}% windows lit · economy: $trend"
+        )
+    }
+
     fun createHudSnapshot(): HudSnapshot = synchronized(stateLock) {
         val sys = currentSystem()
         val blips = ArrayList<RadarBlip>(64)
@@ -9675,7 +10866,78 @@ class GameEngine(
             labSamplesHeld = player.labSamples.count { !it.analysed },
             scienceCredits = player.scienceCreditsEarned,
             anomalyDetectorPulse = spaceTimeAnomalyDetected(),
-            triangulationProgress = player.scienceSignals.firstOrNull { !it.sourceResolved }?.triangulationCount ?: 0
+            triangulationProgress = player.scienceSignals.firstOrNull { !it.sourceResolved }?.triangulationCount ?: 0,
+            // Section 12 HUD: Space Stations & Living Megastructures
+            nearStationArchitecture = nearestStation()?.architecture,
+            stationSpinRpm = nearestStation()?.spinRpm ?: 0f,
+            dockingSequenceActive = player.dockingSequence != null,
+            assignedPad = player.assignedPadIndex,
+            radioGranted = player.dockingSequence?.radioGranted ?: false,
+            harborAlignmentPct = player.dockingSequence?.alignedPct ?: 0f,
+            dockingCountdownSec = player.dockingSequence?.secondsRemaining ?: 0f,
+            mailSlotInRange = !isOnSurface && sys.stations.any {
+                it.hasMailSlot && it.pos.distanceTo(player.pos) < it.radiusMeters * 2.4
+            },
+            gravityMatchPct = player.dockingSequence?.rotationMatchPct ?: 0f,
+            concourseAvailable = !isOnSurface && sys.stations.any { it.hasConcourse && it.pos.distanceTo(player.pos) < it.dockRangeMeters * 2f },
+            observationDeckAvailable = !isOnSurface && sys.stations.any { it.hasObservationDeck && it.pos.distanceTo(player.pos) < it.dockRangeMeters * 2f },
+            stationPopulationThousands = sys.stationPopulations.minByOrNull { p ->
+                (sys.stations.firstOrNull { it.id == p.stationId }?.pos?.distanceSqTo(player.pos)) ?: Double.MAX_VALUE
+            }?.populationThousands ?: 0,
+            litWindowsPct = sys.stationPopulations.firstOrNull()?.litWindowsPct ?: 0,
+            stationEmergencyActive = sys.emergencies.any { !it.resolved },
+            emergencyCrewTrapped = sys.emergencies.filter { !it.resolved }.sumOf { it.crewTrapped - it.rescued },
+            nearMegastructureName = if (isOnSurface) null else sys.megastructures
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?.takeIf { it.pos.distanceTo(player.pos) < 2_500_000.0 }
+                ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+            megastructureKind = sys.megastructures
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?.takeIf { it.pos.distanceTo(player.pos) < 2_500_000.0 }
+                ?.kind,
+            spaceElevatorInRange = !isOnSurface && sys.megastructures.any {
+                it.kind == MegastructureKind.SPACE_ELEVATOR && it.pos.distanceTo(player.pos) < 400_000.0
+            },
+            orbitalRingNear = !isOnSurface && sys.megastructures.any {
+                it.kind == MegastructureKind.ORBITAL_RING && it.pos.distanceTo(player.pos) < 3_500_000.0
+            },
+            ringworldNear = !isOnSurface && sys.megastructures.any {
+                it.kind == MegastructureKind.RINGWORLD && it.pos.distanceTo(player.pos) < 40_000_000.0
+            },
+            hyperlaneRingNear = !isOnSurface && sys.hyperlaneRings.any { it.pos.distanceTo(player.pos) < 24_000.0 },
+            graveyardNear = if (isOnSurface) null else sys.graveyards
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?.takeIf { it.pos.distanceTo(player.pos) < it.radiusMeters * 6.0 }
+                ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+            penalColonyNear = if (isOnSurface) null else sys.penalColonies
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?.takeIf { it.pos.distanceTo(player.pos) < it.minefieldRadiusMeters * 3.0 }
+                ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+            fuelDepotNear = !isOnSurface && sys.fuelDepots.any { it.pos.distanceTo(player.pos) < 30_000.0 },
+            shipyardNear = if (isOnSurface) null else sys.orbitalShipyards
+                .firstOrNull { it.pos.distanceTo(player.pos) < 90_000.0 }
+                ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+            radioArrayNear = !isOnSurface && sys.radioArrays.any { it.pos.distanceTo(player.pos) < 900_000.0 },
+            biohazardLabNear = !isOnSurface && sys.bioHazardLabs.any { it.pos.distanceTo(player.pos) < 400_000.0 },
+            vonNeumannNear = !isOnSurface && sys.vonNeumannFoundries.any { it.pos.distanceTo(player.pos) < 120_000.0 },
+            derelictGeneratorNear = !isOnSurface && sys.derelictGenerators.any { it.pos.distanceTo(player.pos) < 25_000.0 },
+            gasTankFarmNear = !isOnSurface && sys.gasTankFarms.any { it.pos.distanceTo(player.pos) < it.blastRadiusMeters * 3.0 },
+            cargoArmCount = sys.cargoArms.size,
+            defenceTowerCount = sys.defenceTowers.size,
+            constructionProjectActive = sys.constructionProjects.any { !it.completed },
+            constructionProgressPct = sys.constructionProjects.firstOrNull { !it.completed }?.progressPct?.toInt() ?: 0,
+            playerStationModules = player.stationModulePlans.count { it.built },
+            raceCourseActive = sys.raceCourses.any { it.active },
+            raceGatesPassed = sys.raceCourses.firstOrNull()?.gatesPassed ?: 0,
+            tugAvailable = nearestStation() != null,
+            trafficViolation = dockingTrafficViolation,
+            stationTrafficWarning = when {
+                player.dockingSequence != null && (player.dockingSequence?.secondsRemaining ?: 99f) < 25f ->
+                    Localization.text(language, "مهلة الإرساء تنفد!", "DOCKING WINDOW CLOSING!")
+                dockingTrafficViolation -> Localization.text(language, "غرامة مرورية", "Traffic fine issued")
+                sys.emergencies.any { !it.resolved } -> Localization.text(language, "طوارئ في محطة!", "STATION EMERGENCY!")
+                else -> null
+            }
         )
     }
 

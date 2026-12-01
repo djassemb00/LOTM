@@ -1667,6 +1667,176 @@ class SpaceRenderer(
                 drawLitObject(s, wreckModels[dIdx % 9] ?: asteroidModels[dIdx % 9], unitBoxMesh, 0.42f)
             }
 
+            // Section 12 (#551, #559, #560, #561, #563, #565, #567, #569, #580, #595):
+            // living megastructures — rings, elevators, dish arrays, mirror wings, hulks.
+            for (mega in sys.megastructures) {
+                if (mega.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val scale = when (mega.kind) {
+                    MegastructureKind.ORBITAL_RING, MegastructureKind.RINGWORLD -> (mega.radiusMeters * 0.05).toFloat().coerceIn(600f, 60_000f)
+                    MegastructureKind.SPACE_ELEVATOR -> 900f
+                    else -> 700f
+                }
+                Mat4.composeTRS(
+                    (mega.pos - smoothCamPos).toVec3(),
+                    Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 0.02f),
+                    Vec3(scale, scale * if (mega.kind == MegastructureKind.RINGWORLD) 0.06f else 0.35f, scale),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                when (mega.kind) {
+                    MegastructureKind.RINGWORLD -> {
+                        s.setVec3("uTintColor", 0.72f, 0.86f, 1.18f)
+                        s.setFloat("uEmissive", 0.30f)
+                    }
+                    MegastructureKind.ORBITAL_RING -> {
+                        s.setVec3("uTintColor", 0.92f, 0.94f, 0.72f)
+                        s.setFloat("uEmissive", 0.18f)
+                    }
+                    MegastructureKind.CATHEDRAL_HULK -> {
+                        s.setVec3("uTintColor", 0.42f, 0.38f, 0.52f)
+                        s.setFloat("uEmissive", 0.05f)
+                    }
+                    else -> {
+                        s.setVec3("uTintColor", 0.88f, 0.92f, 1.0f)
+                        s.setFloat("uEmissive", 0.22f)
+                    }
+                }
+                val megaIdx = abs(mega.id.hashCode() + sys.seed.toInt()) % 7
+                drawLitObject(s, stationModels[megaIdx], stationMesh, 0.4f)
+            }
+
+            // (#595) Split derelicts & capital-ship graveyards with flickering emergency lights.
+            for (grave in sys.graveyards) {
+                if (grave.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val flicker = if (grave.emergencyLightsOn) 0.08f + 0.10f * abs(sin(engine.totalTime * 1.7f)) else 0.02f
+                val gR = (grave.radiusMeters * 0.35).toFloat().coerceIn(300f, 8_000f)
+                for (half in 0..1) {
+                    if (grave.isSplitStation && half == 1 && grave.salvageProgressPct > 60f) continue
+                    val offset = if (grave.isSplitStation) Vec3d(half * grave.radiusMeters * 0.9, half * 60.0, 0.0) else Vec3d(half * gR * 1.6, 0.0, 0.0)
+                    Mat4.composeTRS(
+                        (grave.pos + offset - smoothCamPos).toVec3(),
+                        Quat.fromAxisAngle(Vec3(0.3f, 0.9f, 0.2f), engine.totalTime * 0.03f + half),
+                        Vec3(gR, gR * 0.8f, gR),
+                        modelMat
+                    )
+                    s.setMat4("uModel", modelMat)
+                    s.setVec3("uTintColor", 0.56f, 0.52f, 0.58f)
+                    s.setFloat("uEmissive", flicker)
+                    val wreckIdx = abs(grave.id.hashCode() + half * 3) % 9
+                    drawLitObject(s, wreckModels[wreckIdx], wreckMesh, 0.5f)
+                }
+            }
+
+            // (#572) Cargo arms shuttling between station wings.
+            for (arm in sys.cargoArms) {
+                if (arm.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val armLen = (arm.spanMeters * 0.5).toFloat()
+                Mat4.composeTRS(
+                    (arm.pos - smoothCamPos).toVec3(),
+                    Quat.fromAxisAngle(Vec3.UP, arm.travelFraction * 6.28f),
+                    Vec3(armLen, 40f, 40f),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", 0.86f, 0.88f, 0.94f)
+                s.setFloat("uEmissive", 0.12f)
+                drawLitObject(s, null, unitBoxMesh, 0.3f)
+            }
+
+            // (#570) Approach corridor beacons blinking toward the mail slot.
+            for (b in sys.approachBeacons) {
+                if (b.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val pulse = 0.5f + 0.5f * sin(engine.totalTime * 3f + b.pulsePhase)
+                Mat4.composeTRS(
+                    (b.pos - smoothCamPos).toVec3(),
+                    Quat.IDENTITY,
+                    Vec3(260f, 260f, 260f),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", 0.35f, 1.05f, 0.55f)
+                s.setFloat("uEmissive", 0.35f + pulse * 0.5f)
+                drawLitObject(s, null, octaMesh, 0.9f)
+            }
+
+            // (#580) Solar mirror wings glinting with welding arcs.
+            for (wing in sys.solarMirrorWings) {
+                if (wing.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val span = (wing.spanMeters * 0.5).toFloat()
+                Mat4.composeTRS(
+                    (wing.pos - smoothCamPos).toVec3(),
+                    Quat.fromAxisAngle(Vec3(0.2f, 0.6f, 0.8f), engine.totalTime * 0.05f),
+                    Vec3(span, 60f, span * 0.35f),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                val glint = 0.25f + (wing.weldingGlintPct / 100f) * 0.55f
+                s.setVec3("uTintColor", 1.05f, 1.0f, 0.72f)
+                s.setFloat("uEmissive", if (wing.lampsLit) glint else 0.06f)
+                drawLitObject(s, null, unitBoxMesh, 0.25f)
+            }
+
+            // (#567) Giant radio dish arrays on long truss arms.
+            for (arr in sys.radioArrays) {
+                if (arr.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val armLen = (arr.armLengthMeters * 0.5).toFloat()
+                Mat4.composeTRS(
+                    (arr.pos - smoothCamPos).toVec3(),
+                    Quat.fromAxisAngle(Vec3(0.1f, 1f, 0.2f), engine.totalTime * 0.01f),
+                    Vec3(armLen, 90f, 90f),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", 0.82f, 0.9f, 1.1f)
+                s.setFloat("uEmissive", if (arr.listening) 0.30f else 0.08f)
+                drawLitObject(s, stationModels[3] ?: wreckModels[4], stationMesh, 0.45f)
+            }
+
+            // (#569) Floating fuel depots & (#563/#590) containment facilities glowing.
+            for (depot in sys.fuelDepots) {
+                if (depot.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                Mat4.composeTRS(
+                    (depot.pos - smoothCamPos).toVec3(),
+                    Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 0.1f),
+                    Vec3(520f, 520f, 520f),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", 0.98f, 0.78f, 0.42f)
+                s.setFloat("uEmissive", 0.20f)
+                drawLitObject(s, stationModels[2] ?: wreckModels[5], stationMesh, 0.5f)
+            }
+            for (fac in sys.containmentFacilities) {
+                if (fac.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val r = 1_400f
+                Mat4.composeTRS(
+                    (fac.pos - smoothCamPos).toVec3(),
+                    Quat.fromAxisAngle(Vec3(0.4f, 0.7f, 0.1f), engine.totalTime * 0.15f),
+                    Vec3(r, r, r),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                if (fac.isAntimatter) s.setVec3("uTintColor", 1.15f, 0.55f, 0.95f) else s.setVec3("uTintColor", 0.55f, 0.95f, 1.2f)
+                s.setFloat("uEmissive", if (fac.breached) 0.15f else 0.52f + 0.12f * sin(engine.totalTime * 4f))
+                drawLitObject(s, stationModels[5] ?: wreckModels[6], stationMesh, 0.6f)
+            }
+
+            // (#583) Accelerator rings: glowing torus gates.
+            for (ring in sys.hyperlaneRings) {
+                if (ring.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                Mat4.composeTRS(
+                    (ring.pos - smoothCamPos).toVec3(),
+                    Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 0.3f),
+                    Vec3(1_800f, 1_800f, 320f),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", 0.45f, 0.95f, 1.25f)
+                s.setFloat("uEmissive", if (ring.cooldown > 0f) 0.12f else 0.58f)
+                drawLitObject(s, warpGateRingModel ?: warpGateModel, warpGateMesh, 0.7f)
+            }
+            s.setFloat("uEmissive", 0.04f)
+
             // Section 11 (#502, #533): Science survey probes & derelict observatory hulks.
             for (sp in player.surveyProbes) {
                 val body = sys.planets.firstOrNull { it.id == sp.targetId }

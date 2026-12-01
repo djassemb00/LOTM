@@ -27,6 +27,8 @@ import com.lotm.spaceodyssey.game.CraftingRecipe
 import com.lotm.spaceodyssey.game.HaulContract
 import com.lotm.spaceodyssey.game.OreGrade
 import com.lotm.spaceodyssey.game.MiningLaserType
+import com.lotm.spaceodyssey.game.PlayerModuleKind
+import com.lotm.spaceodyssey.game.StationConcourse
 import com.lotm.spaceodyssey.game.PassengerContract
 import com.lotm.spaceodyssey.game.RareGood
 import com.lotm.spaceodyssey.game.ResourceType
@@ -3341,6 +3343,330 @@ object OverlayDialogs {
         rebuildTabs()
         buildTab()
 
+        dialog = AlertDialog.Builder(ctx)
+            .setView(root)
+            .setPositiveButton(Localization.text(engine.language, "إغلاق", "CLOSE"), null)
+            .create()
+        dialog.setOnDismissListener {
+            engine.paused = false
+            onSaved()
+        }
+        dialog.show()
+    }
+
+
+    // =========================================================================
+    // Section 12: Space Stations & Living Megastructures dialog (551-600)
+    // =========================================================================
+    fun showStationMegaDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
+        engine.clearHeldInputs()
+        engine.paused = true
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF050B18.toInt())
+            setPadding(24, 18, 24, 14)
+        }
+        lateinit var dialog: AlertDialog
+        root.addView(makeText(ctx, Localization.stationDialogTitle(engine.language), 16f, 0xFFF59E0B.toInt(), true))
+        val statusTv = makeText(ctx, "", 11.5f, 0xFF94A3B8.toInt())
+        root.addView(statusTv)
+        val tabRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        root.addView(tabRow)
+        val bodyScroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (ctx.resources.displayMetrics.heightPixels * 0.54f).toInt().coerceAtLeast(280)
+            ).apply { topMargin = 10 }
+        }
+        val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        bodyScroll.addView(body)
+        root.addView(bodyScroll)
+
+        val shortLabels = listOf("DOCK", "INSIDE", "MEGA", "INDUSTRY", "SPECIAL", "BUILD")
+        val shortLabelsAr = listOf("إرساء", "داخل", "هياكل", "صناعة", "خاص", "بناء")
+        var activeTab = 0
+
+        fun refreshStatus() {
+            val lang = engine.language
+            val p = engine.player
+            val st = engine.nearestStationPublic()
+            statusTv.text = Localization.text(
+                lang,
+                "محطة: ${st?.let { Localization.text(lang, it.nameAr, it.nameEn) } ?: "—"} • رصيف ${p.assignedPadIndex} • غرامات ${p.trafficFinesPaid} CR • هياكل مزارة ${p.megastructuresVisited.size}",
+                "Station: ${st?.nameEn ?: "—"} • pad ${p.assignedPadIndex} • fines ${p.trafficFinesPaid} CR • ${p.megastructuresVisited.size} megastructures visited"
+            )
+        }
+
+        fun sectionTitle(txt: String, color: Int = 0xFFF59E0B.toInt()) {
+            body.addView(makeText(ctx, txt, 13f, color, true).apply { setPadding(0, 6, 0, 4) })
+        }
+
+        fun actionButton(label: String, color: Int = 0xFF0E7490.toInt(), onAction: () -> String) {
+            val b = makeButton(ctx, label, bgColor = color) {
+                statusTv.text = onAction()
+                onSaved()
+            }
+            b.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 6 }
+            body.addView(b)
+        }
+
+        fun detail(txt: String) {
+            body.addView(makeText(ctx, txt, 11.5f, 0xFFCBD5E1.toInt()).apply { setPadding(0, 2, 0, 6) })
+        }
+
+        fun infoCard(txt: String, stroke: Int = 0xFF1E293B.toInt()) {
+            val tv = makeText(ctx, txt, 11.5f, 0xFFF1F5F9.toInt())
+            tv.background = sciFiCardBg(0xFF0B1224.toInt(), stroke)
+            tv.setPadding(14, 10, 14, 10)
+            tv.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 8 }
+            body.addView(tv)
+        }
+
+        fun buildTab() {
+            val lang = engine.language
+            root.layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            body.removeAllViews()
+            val p = engine.player
+            val sys = engine.currentSystem()
+            val st = engine.nearestStationPublic()
+            when (activeTab) {
+                0 -> {
+                    sectionTitle(Localization.stnTabDocking(lang))
+                    if (st == null) {
+                        infoCard(Localization.text(lang, "لا محطة في هذا النظام", "No station in this system"), 0xFFF59E0B.toInt())
+                    } else {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${st.nameAr}\n${st.architecture.nameAr}\n${Localization.stationSpinLabel(lang, st.spinRpm)}\n" +
+                                    "فتحة إرساء: ${if (st.hasMailSlot) "متاحة" else "غير متاحة (جناح مغناطيسي)"}",
+                                "${st.nameEn}\n${st.architecture.nameEn}\nStation spin: ${String.format("%.2f", st.spinRpm)} rpm\n" +
+                                    "Mail slot: ${if (st.hasMailSlot) "available" else "none (magnetic wing)"}"
+                            ), 0xFF38BDF8.toInt()
+                        )
+                        actionButton(Localization.btnBillboard(lang)) { engine.stationBillboard() }
+                        actionButton(Localization.btnRequestDocking(lang)) { engine.requestDockingPermission() }
+                        actionButton(Localization.btnMailSlotEntry(lang), 0xFF166534.toInt()) { engine.attemptMailSlotDocking() }
+                        actionButton(Localization.btnHangarGuide(lang)) { engine.hangarAlignmentReport() }
+                        val seq = p.dockingSequence
+                        if (seq != null) {
+                            infoCard(
+                                Localization.text(
+                                    lang,
+                                    "${Localization.stationDockingTitle(lang)}\nالرصيف: #${seq.padIndex.toString().padStart(2, '0')}\n" +
+                                        "المحاذاة: ${seq.alignedPct.toInt()}% · مطابقة الدوران: ${seq.rotationMatchPct.toInt()}%\n" +
+                                        "المهلة المتبقية: ${seq.secondsRemaining.toInt()} ثانية / 90",
+                                    "${Localization.text(lang, "Live Docking Telemetry", "Live Docking Telemetry")}\nPad: #${seq.padIndex.toString().padStart(2, '0')}\n" +
+                                        "Alignment: ${seq.alignedPct.toInt()}% · rotation match: ${seq.rotationMatchPct.toInt()}%\n" +
+                                        "Time left: ${seq.secondsRemaining.toInt()} s / 90"
+                                ), 0xFF34D399.toInt()
+                            )
+                        }
+                        sectionTitle(Localization.stationPadsTitle(lang), 0xFF22D3EE.toInt())
+                        val pads = sys.stationPads[st.id] ?: emptyList()
+                        for (pad in pads.take(10)) {
+                            detail(
+                                Localization.text(
+                                    lang,
+                                    "• ${pad.nameAr} — ${pad.lightColorAr()}${if (pad.assignedToPlayer) " ← مخصص لك" else if (pad.occupied) " (مشغول)" else " (متاح)"}",
+                                    "• ${pad.nameEn} — ${pad.lightColorEn()}${if (pad.assignedToPlayer) " ← yours" else if (pad.occupied) " (occupied)" else " (free)"}"
+                                )
+                            )
+                        }
+                        detail(Localization.text(lang, "غرامات مرورية مدفوعة: ${p.trafficFinesPaid} CR • مرات دخول الفتحة: ${p.mailslotEntries}", "Traffic fines paid: ${p.trafficFinesPaid} CR • mail-slot entries: ${p.mailslotEntries}"))
+                    }
+                }
+                1 -> {
+                    sectionTitle(Localization.stnTabInterior(lang))
+                    if (st == null) {
+                        detail(Localization.text(lang, "لا محطة قريبة", "No station nearby"))
+                    } else {
+                        actionButton(Localization.btnWalkStation(lang, Localization.venueWorkshop(lang))) { engine.walkStationConcourse("workshop") }
+                        actionButton(Localization.btnWalkStation(lang, Localization.venueCafe(lang))) { engine.walkStationConcourse("cafe") }
+                        actionButton(Localization.btnWalkStation(lang, Localization.venueMarket(lang))) { engine.walkStationConcourse("market") }
+                        actionButton(Localization.btnWalkStation(lang, Localization.venueObservation(lang))) { engine.walkStationConcourse("observation") }
+                        if (st.casinoAvailable) actionButton(Localization.btnCasino(lang), 0xFF7C3AED.toInt()) { engine.playStationCasino(500) }
+                        val concourse = p.concourseVisits[st.id]
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "المدينة المصغرة داخل الأسطوانة:\n" +
+                                    "ورشة ${if (concourse?.workshopVisited == true) "✓" else "—"} · مقهى ${if (concourse?.cafeVisited == true) "✓" else "—"} · " +
+                                    "سوق ${if (concourse?.marketVisited == true) "✓" else "—"} · نافذة مراقبة ${if (concourse?.observationDeckVisited == true) "✓" else "—"}\n" +
+                                    "أفضلية سعرية: ${String.format("%.1f", concourse?.tradeBonusPct ?: 0f)}%",
+                                "Micro-city inside the cylinder:\n" +
+                                    "workshop ${if (concourse?.workshopVisited == true) "✓" else "—"} · café ${if (concourse?.cafeVisited == true) "✓" else "—"} · " +
+                                    "market ${if (concourse?.marketVisited == true) "✓" else "—"} · observation ${if (concourse?.observationDeckVisited == true) "✓" else "—"}\n" +
+                                    "Price bonus: ${String.format("%.1f", concourse?.tradeBonusPct ?: 0f)}%"
+                            ), 0xFF34D399.toInt()
+                        )
+                        detail(engine.stationPopulationReport())
+                        actionButton(Localization.btnEmergency(lang), 0xFFF87171.toInt()) { engine.respondToStationEmergency() }
+                        for (em in sys.emergencies.take(4)) {
+                            infoCard(
+                                Localization.text(
+                                    lang,
+                                    "طوارئ: ${em.kindAr} في ${em.nameAr}\nطاقم محاصر ${em.crewTrapped - em.rescued} · حرارة ${em.heatLevelPct.toInt()}% · ${if (em.resolved) "مُعالجة ✓" else "نشطة"}",
+                                    "Emergency: ${em.kindEn} at ${em.nameEn}\ntrapped crew ${em.crewTrapped - em.rescued} · heat ${em.heatLevelPct.toInt()}% · ${if (em.resolved) "resolved ✓" else "active"}"
+                                ), if (em.resolved) 0xFF334155.toInt() else 0xFFF87171.toInt()
+                            )
+                        }
+                    }
+                }
+                2 -> {
+                    sectionTitle(Localization.stnTabMega(lang))
+                    if (sys.megastructures.isEmpty()) detail(Localization.text(lang, "لا هياكل عملاقة في هذا النظام", "No megastructures in this system"))
+                    for (m in sys.megastructures.take(8)) {
+                        val distKm = (m.pos.distanceTo(p.pos) / 1000.0).toInt()
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${m.nameAr}\n${m.kind.nameAr} · نصف قطر ${(m.radiusMeters / 1000).toInt()} كم · ${distKm} كم منك\n" +
+                                    "السكان: ${m.populationMillions} مليون${if (m.built) "" else " · بناء ميت"}",
+                                "${m.nameEn}\n${m.kind.nameEn} · radius ${(m.radiusMeters / 1000).toInt()} km · ${distKm} km away\n" +
+                                    "Population: ${m.populationMillions}M${if (m.built) "" else " · dead ruin"}"
+                            ),
+                            if (m.kind == MegastructureKind.RINGWORLD) 0xFF7C3AED.toInt() else 0xFF38BDF8.toInt()
+                        )
+                    }
+                    actionButton(Localization.btnRideElevator(lang)) { engine.rideSpaceElevator() }
+                    actionButton(Localization.btnTransitRing(lang)) { engine.transitOrbitalRing() }
+                    actionButton(Localization.btnMegalith(lang), 0xFF7C3AED.toInt()) { engine.scanMegalith() }
+                    actionButton(Localization.btnHyperlane(lang), 0xFF166534.toInt()) { engine.useHyperlaneRing() }
+                    actionButton(Localization.btnSalvageGraveyard(lang)) { engine.salvageGraveyard() }
+                    if (sys.graveyards.isNotEmpty()) {
+                        for (g in sys.graveyards.take(3)) {
+                            infoCard(
+                                Localization.text(
+                                    lang,
+                                    "${g.nameAr}: ${g.wreckCount} حطام · سُلب ${g.salvageProgressPct.toInt()}%${if (g.isSplitStation) " · أضواء طوارئ" else ""}",
+                                    "${g.nameEn}: ${g.wreckCount} wrecks · ${g.salvageProgressPct.toInt()}% salvaged${if (g.isSplitStation) " · emergency lights" else ""}"
+                                )
+                            )
+                        }
+                    }
+                }
+                3 -> {
+                    sectionTitle(Localization.stnTabIndustry(lang))
+                    actionButton(Localization.btnShipyard(lang)) { engine.useOrbitalShipyard() }
+                    actionButton(Localization.btnQuickRefuel(lang), 0xFF166534.toInt()) { engine.quickRefuelAtDepot() }
+                    actionButton(Localization.btnSupplyProject(lang)) { engine.supplyConstructionProject() }
+                    actionButton(Localization.btnMaintenanceWing(lang)) { engine.requestMaintenanceWing() }
+                    actionButton(Localization.btnSolarMirrors(lang)) { engine.alignSolarMirrors() }
+                    actionButton(Localization.btnSubspaceRelay(lang)) { engine.boostSubspaceRelay() }
+                    actionButton(Localization.btnAsteroidSettlement(lang)) { engine.dockAtAsteroidSettlement() }
+                    actionButton(Localization.btnCloudCity(lang)) { engine.harvestCloudCity() }
+                    actionButton(Localization.btnDishArray(lang)) { engine.tuneRadioDishArray() }
+                    for (pr in sys.constructionProjects.take(3)) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${pr.nameAr}\nالمرحلة ${pr.stage + 1}/${pr.totalStages}: ${pr.stageNameAr()} — ${pr.progressPct.toInt()}%\nقوافل القطع: ${pr.convoyShips}",
+                                "${pr.nameEn}\nStage ${pr.stage + 1}/${pr.totalStages}: ${pr.stageNameEn()} — ${pr.progressPct.toInt()}%\npart convoys: ${pr.convoyShips}"
+                            ), if (pr.completed) 0xFF34D399.toInt() else 0xFF1E293B.toInt()
+                        )
+                    }
+                    if (sys.orbitalShipyards.isNotEmpty()) {
+                        val y = sys.orbitalShipyards.first()
+                        detail(Localization.text(lang, "حوض البناء: ${y.slipways} مسلبة · ${y.buildProgressPct.toInt()}% على ${y.hullUnderConstruction?.nameAr ?: "—"}", "Shipyard: ${y.slipways} slipways · ${y.buildProgressPct.toInt()}% on ${y.hullUnderConstruction?.nameEn ?: "—"}"))
+                    }
+                    if (sys.radioArrays.isNotEmpty()) {
+                        val a = sys.radioArrays.first()
+                        detail(Localization.text(lang, "مصفوفة راديوية: ${a.dishCount} طبقاً بأذرع ${(a.armLengthMeters / 1000).toInt()} كم — ${a.lastSignalAr.ifBlank { "هادئة" }}", "Radio array: ${a.dishCount} dishes on ${(a.armLengthMeters / 1000).toInt()} km arms — ${a.lastSignalEn.ifBlank { "quiet" }}"))
+                    }
+                }
+                4 -> {
+                    sectionTitle(Localization.stnTabSpecial(lang))
+                    actionButton(Localization.btnPenalColony(lang), 0xFFF87171.toInt()) { engine.liberatePenalColony() }
+                    actionButton(Localization.btnBioLab(lang), 0xFF7C3AED.toInt()) { engine.secureBiohazardSamples() }
+                    actionButton(Localization.btnPolarStation(lang)) { engine.visitPolarResearchStation() }
+                    actionButton(Localization.btnPirateBase(lang), 0xFFF87171.toInt()) { engine.raidPirateBase() }
+                    actionButton(Localization.btnVonNeumann(lang)) { engine.harvestVonNeumannParts() }
+                    actionButton(Localization.btnDerelictGenerator(lang)) { engine.restartDerelictGenerator() }
+                    actionButton(Localization.btnAntimatter(lang), 0xFFF59E0B.toInt()) { engine.serviceAntimatterPlant() }
+                    actionButton(Localization.btnGasTanks(lang), 0xFFF87171.toInt()) { engine.sabotageGasTanks() }
+                    for (col in sys.penalColonies) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${col.nameAr}\nألغام على نصف قطر ${(col.minefieldRadiusMeters / 1000).toInt()} كم · ${col.patrolCount} دورية\nأسرى ${col.liberatedPrisoners}/${col.prisonersHeld} محررون",
+                                "${col.nameEn}\nminefield radius ${(col.minefieldRadiusMeters / 1000).toInt()} km · ${col.patrolCount} patrols\nprisoners freed ${col.liberatedPrisoners}/${col.prisonersHeld}"
+                            ), 0xFFF87171.toInt()
+                        )
+                    }
+                    for (lab in sys.bioHazardLabs) {
+                        detail(Localization.text(lang, "حجر بيولوجي: احتواء ${lab.containmentPct.toInt()}% · خطر ${lab.hazardLevel}/5 · ${lab.samplesSecured} عينة مؤمّنة", "Biohazard lab: containment ${lab.containmentPct.toInt()}% · hazard ${lab.hazardLevel}/5 · ${lab.samplesSecured} samples secured"))
+                    }
+                    for (g in sys.gasTankFarms) {
+                        detail(Localization.text(lang, "خزانات غاز: ${g.destroyedTanks}/${g.tankCount} مدمرة", "Gas tanks: ${g.destroyedTanks}/${g.tankCount} destroyed"))
+                    }
+                }
+                else -> {
+                    sectionTitle(Localization.stnTabBuild(lang))
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "${Localization.stationModulesTitle(lang)}: ${p.playerStationName}\n" +
+                                "قطع صناعية: ${p.playerStationParts} · وحدات مكتملة: ${p.stationModulePlans.count { it.built }}/${p.stationModulePlans.size}\n" +
+                                "إنجازات: ${p.raceRunsCompleted} سباق · ${p.tugDispatches} قطر · ${p.stationEmergenciesResolved} طوارئ",
+                            "Your station: ${p.playerStationName}\n" +
+                                "industrial parts: ${p.playerStationParts} · modules built ${p.stationModulePlans.count { it.built }}/${p.stationModulePlans.size}\n" +
+                                "records: ${p.raceRunsCompleted} races · ${p.tugDispatches} tugs · ${p.stationEmergenciesResolved} emergencies"
+                        ), 0xFF34D399.toInt()
+                    )
+                    for (kind in PlayerModuleKind.entries) {
+                        val mod = p.stationModulePlans.firstOrNull { it.kind == kind }
+                        val built = mod?.built == true
+                        actionButton(
+                            Localization.btnBuildModule(lang, Localization.text(lang, kind.labelAr, kind.labelEn)) +
+                                " — ${mod?.costCredits ?: 0} CR / ${mod?.costParts ?: 0} قطعة" + (if (built) " ✓" else ""),
+                            if (built) 0xFF166534.toInt() else 0xFF0E7490.toInt()
+                        ) { engine.buildPlayerStationModule(kind) }
+                    }
+                    actionButton(Localization.btnRunRace(lang), 0xFF7C3AED.toInt()) { engine.runStationRace() }
+                    actionButton(Localization.btnRecoveryTug(lang), 0xFFF59E0B.toInt()) { engine.callRecoveryTug() }
+                    for (r in sys.raceCourses) {
+                        val best = p.raceBestTimes[r.id]
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${r.nameAr}: ${r.gateCount} بوابة · ${if (r.active) "جارٍ (${r.gatesPassed}/${r.gateCount})" else "جاهز"}" +
+                                    (if (best != null) " · أفضل ${String.format("%.1f", best)} ث" else ""),
+                                "${r.nameEn}: ${r.gateCount} gates · ${if (r.active) "running (${r.gatesPassed}/${r.gateCount})" else "ready"}" +
+                                    (if (best != null) " · best ${String.format("%.1f", best)} s" else "")
+                            )
+                        )
+                    }
+                    detail(Localization.text(lang, "هياكل مزارة: ${p.megastructuresVisited.size} · مصاعد: ${p.elevatorRides} · عبور حلقات: ${p.ringTransits}", "megastructures visited: ${p.megastructuresVisited.size} · elevator rides: ${p.elevatorRides} · ring transits: ${p.ringTransits}"))
+                }
+            }
+            refreshStatus()
+        }
+
+        fun rebuildTabs() {
+            tabRow.removeAllViews()
+            for (i in shortLabels.indices) {
+                val lang = engine.language
+                val b = makeButton(
+                    ctx,
+                    Localization.text(lang, shortLabelsAr[i], shortLabels[i]),
+                    bgColor = if (i == activeTab) 0xFF0E7490.toInt() else 0xFF1E293B.toInt()
+                ) {
+                    activeTab = i
+                    rebuildTabs()
+                    buildTab()
+                }
+                b.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 4 }
+                tabRow.addView(b)
+            }
+        }
+
+        rebuildTabs()
+        buildTab()
         dialog = AlertDialog.Builder(ctx)
             .setView(root)
             .setPositiveButton(Localization.text(engine.language, "إغلاق", "CLOSE"), null)

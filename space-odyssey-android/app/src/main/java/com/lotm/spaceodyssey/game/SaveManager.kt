@@ -15,6 +15,9 @@ import com.lotm.spaceodyssey.game.ScienceEventKind
 import com.lotm.spaceodyssey.game.ScienceSignal
 import com.lotm.spaceodyssey.game.ScienceSignalKind
 import com.lotm.spaceodyssey.game.SurveyProbe
+import com.lotm.spaceodyssey.game.PlayerModuleKind
+import com.lotm.spaceodyssey.game.PlayerStationModule
+import com.lotm.spaceodyssey.game.StationConcourse
 import com.lotm.spaceodyssey.game.AsteroidMapListing
 import com.lotm.spaceodyssey.game.CometHarvestState
 import com.lotm.spaceodyssey.game.MiningContest
@@ -721,6 +724,79 @@ object SaveManager {
             sciArchiveArr.put(o)
         }
         root.put("sciObservatoryArchives", sciArchiveArr)
+
+        // ------------------------------------------------------------------
+        // Section 12: Space Stations & Living Megastructures (551-600)
+        // ------------------------------------------------------------------
+        root.put("stnDockCalls", player.dockingRadioCalls)
+        root.put("stnPad", player.assignedPadIndex)
+        root.put("stnHarborAlign", player.harborAlignmentPct.toDouble())
+        root.put("stnClamp", player.clampAttached)
+        root.put("stnStationName", player.playerStationName)
+        root.put("stnStationBuilt", player.playerStationBuilt)
+        root.put("stnParts", player.playerStationParts)
+        root.put("stnWalk", player.stationWalkthroughActive)
+        root.put("stnRescueCredits", player.rescueCreditsPaid)
+        root.put("stnPrisoners", player.prisonersLiberated)
+        root.put("stnEmergencies", player.stationEmergenciesResolved)
+        root.put("stnVaults", player.derelictVaultsOpened)
+        root.put("stnTanks", player.gasTanksDestroyed)
+        root.put("stnHyperBoosts", player.hyperlaneBoostCount)
+        root.put("stnRaceRuns", player.raceRunsCompleted)
+        root.put("stnTugs", player.tugDispatches)
+        root.put("stnDepotRefuels", player.depotRefuels)
+        root.put("stnElevator", player.elevatorRides)
+        root.put("stnRingTransits", player.ringTransits)
+        root.put("stnMegaScans", player.megastructureScanCount)
+        root.put("stnRingAtmo", player.ringworldAtmosphereChecks)
+        root.put("stnGraveTons", player.graveyardSalvageTons)
+        root.put("stnDishSignals", player.obsDishSignalsDecoded)
+        root.put("stnSolarAlign", player.solarWingAlignments)
+        root.put("stnBioSamples", player.bioLabSamplesSecured)
+        root.put("stnPirateRaids", player.pirateBasesRaided)
+        root.put("stnFoundryParts", player.foundryPartsCollected)
+        root.put("stnLights", player.stationLightsServiced)
+        root.put("stnFines", player.trafficFinesPaid)
+        root.put("stnMailslots", player.mailslotEntries)
+        root.put("stnGravityBest", player.gravityMatchBest.toDouble())
+        root.put("stnMeshHits", player.meshCollisions)
+        root.put("stnLastDock", player.lastDockingAt.toDouble())
+
+        val stnMegaVisited = JSONArray()
+        for (id in player.megastructuresVisited) stnMegaVisited.put(id)
+        root.put("stnMegavisited", stnMegaVisited)
+
+        val stnRaceArr = JSONArray()
+        for ((id, t) in player.raceBestTimes) {
+            val o = JSONObject()
+            o.put("id", id)
+            o.put("time", t.toDouble())
+            stnRaceArr.put(o)
+        }
+        root.put("stnRaceBest", stnRaceArr)
+
+        val stnConcourseArr = JSONArray()
+        for (c in player.concourseVisits.values) {
+            val o = JSONObject()
+            o.put("stationId", c.stationId)
+            o.put("workshop", c.workshopVisited)
+            o.put("cafe", c.cafeVisited)
+            o.put("market", c.marketVisited)
+            o.put("observation", c.observationDeckVisited)
+            o.put("spent", c.creditsSpent)
+            o.put("bonus", c.tradeBonusPct.toDouble())
+            stnConcourseArr.put(o)
+        }
+        root.put("stnConcourses", stnConcourseArr)
+
+        val stnModuleArr = JSONArray()
+        for (m in player.stationModulePlans) {
+            val o = JSONObject()
+            o.put("kind", m.kind.name)
+            o.put("built", m.built)
+            stnModuleArr.put(o)
+        }
+        root.put("stnModules", stnModuleArr)
 
         val escortArr = JSONArray()
         for (e in player.escortContracts) {
@@ -1683,6 +1759,87 @@ object SaveManager {
                         rewardCredits = o.optInt("reward", 2400),
                         targetBodyAr = o.optString("targetAr"),
                         targetBodyEn = o.optString("targetEn")
+                    )
+                )
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Section 12: Space Stations & Living Megastructures (551-600)
+        // ------------------------------------------------------------------
+        player.dockingRadioCalls = root.optInt("stnDockCalls", 0).coerceAtLeast(0)
+        player.assignedPadIndex = root.optInt("stnPad", 0).coerceAtLeast(0)
+        player.harborAlignmentPct = root.optDouble("stnHarborAlign", 0.0).toFloat()
+        player.clampAttached = root.optBoolean("stnClamp", false)
+        player.playerStationName = root.optString("stnStationName", player.playerStationName)
+        player.playerStationBuilt = root.optBoolean("stnStationBuilt", false)
+        player.playerStationParts = root.optInt("stnParts", player.playerStationParts).coerceAtLeast(0)
+        player.stationWalkthroughActive = root.optBoolean("stnWalk", false)
+        player.rescueCreditsPaid = root.optInt("stnRescueCredits", 0).coerceAtLeast(0)
+        player.prisonersLiberated = root.optInt("stnPrisoners", 0).coerceAtLeast(0)
+        player.stationEmergenciesResolved = root.optInt("stnEmergencies", 0).coerceAtLeast(0)
+        player.derelictVaultsOpened = root.optInt("stnVaults", 0).coerceAtLeast(0)
+        player.gasTanksDestroyed = root.optInt("stnTanks", 0).coerceAtLeast(0)
+        player.hyperlaneBoostCount = root.optInt("stnHyperBoosts", 0).coerceAtLeast(0)
+        player.raceRunsCompleted = root.optInt("stnRaceRuns", 0).coerceAtLeast(0)
+        player.tugDispatches = root.optInt("stnTugs", 0).coerceAtLeast(0)
+        player.depotRefuels = root.optInt("stnDepotRefuels", 0).coerceAtLeast(0)
+        player.elevatorRides = root.optInt("stnElevator", 0).coerceAtLeast(0)
+        player.ringTransits = root.optInt("stnRingTransits", 0).coerceAtLeast(0)
+        player.megastructureScanCount = root.optInt("stnMegaScans", 0).coerceAtLeast(0)
+        player.ringworldAtmosphereChecks = root.optInt("stnRingAtmo", 0).coerceAtLeast(0)
+        player.graveyardSalvageTons = root.optInt("stnGraveTons", 0).coerceAtLeast(0)
+        player.obsDishSignalsDecoded = root.optInt("stnDishSignals", 0).coerceAtLeast(0)
+        player.solarWingAlignments = root.optInt("stnSolarAlign", 0).coerceAtLeast(0)
+        player.bioLabSamplesSecured = root.optInt("stnBioSamples", 0).coerceAtLeast(0)
+        player.pirateBasesRaided = root.optInt("stnPirateRaids", 0).coerceAtLeast(0)
+        player.foundryPartsCollected = root.optInt("stnFoundryParts", 0).coerceAtLeast(0)
+        player.stationLightsServiced = root.optInt("stnLights", 0).coerceAtLeast(0)
+        player.trafficFinesPaid = root.optInt("stnFines", 0).coerceAtLeast(0)
+        player.mailslotEntries = root.optInt("stnMailslots", 0).coerceAtLeast(0)
+        player.gravityMatchBest = root.optDouble("stnGravityBest", 0.0).toFloat()
+        player.meshCollisions = root.optInt("stnMeshHits", 0).coerceAtLeast(0)
+        player.lastDockingAt = root.optDouble("stnLastDock", -999.0).toFloat()
+
+        player.megastructuresVisited.clear()
+        root.optJSONArray("stnMegavisited")?.let { arr ->
+            for (i in 0 until arr.length()) player.megastructuresVisited.add(arr.optString(i))
+        }
+        player.raceBestTimes.clear()
+        root.optJSONArray("stnRaceBest")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.raceBestTimes[o.optString("id")] = o.optDouble("time", 0.0).toFloat()
+            }
+        }
+        player.concourseVisits.clear()
+        root.optJSONArray("stnConcourses")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("stationId")
+                player.concourseVisits[id] = StationConcourse(
+                    stationId = id,
+                    workshopVisited = o.optBoolean("workshop", false),
+                    cafeVisited = o.optBoolean("cafe", false),
+                    marketVisited = o.optBoolean("market", false),
+                    observationDeckVisited = o.optBoolean("observation", false),
+                    creditsSpent = o.optInt("spent", 0),
+                    tradeBonusPct = o.optDouble("bonus", 0.0).toFloat()
+                )
+            }
+        }
+        player.stationModulePlans.clear()
+        root.optJSONArray("stnModules")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val kind = PlayerModuleKind.entries.firstOrNull { it.name == o.optString("kind") } ?: continue
+                player.stationModulePlans.add(
+                    PlayerStationModule(
+                        id = "module_${kind.name}",
+                        kind = kind,
+                        nameAr = kind.labelAr,
+                        nameEn = kind.labelEn,
+                        built = o.optBoolean("built", false)
                     )
                 )
             }
