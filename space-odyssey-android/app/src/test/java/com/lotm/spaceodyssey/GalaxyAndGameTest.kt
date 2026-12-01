@@ -398,6 +398,12 @@ class GalaxyAndGameTest {
         engine.mineScanHeld = true
         engine.update(0.05f)
         engine.mineScanHeld = false
+        // Section 10 (#462): crystalline rock is harder, so the beam may need a second burst to finish it.
+        if (engine.currentSystem().asteroids.size <= countBefore) {
+            engine.mineScanHeld = true
+            repeat(4) { engine.update(0.05f) }
+            engine.mineScanHeld = false
+        }
         assertTrue("Large asteroid destruction should spawn fragments", engine.currentSystem().asteroids.size > countBefore)
 
         // 7. Relativistic Time Dilation near Sagittarius A* (#71)
