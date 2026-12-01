@@ -51,6 +51,9 @@ object RenderStats {
     var trianglesSmoothed: Float = 0f
         private set
 
+    /** True until the first frame has been smoothed, so the first sample is not 90/10. */
+    private var hasSmoothedSample = false
+
     fun beginFrame() {
         drawCallsThisFrame = 0
         trianglesThisFrame = 0
@@ -100,15 +103,15 @@ object RenderStats {
 
     /** Called once per presented frame, after the HUD has read the raw counters. */
     fun endFrame() {
-        drawCallsSmoothed = if (drawCallsSmoothed == 0f) {
-            drawCallsThisFrame.toFloat()
+        // The very first frame seeds the average with its own value; after that it is a
+        // genuine rolling mean rather than being anchored to whatever the initialiser was.
+        if (!hasSmoothedSample) {
+            hasSmoothedSample = true
+            drawCallsSmoothed = drawCallsThisFrame.toFloat()
+            trianglesSmoothed = trianglesThisFrame.toFloat()
         } else {
-            drawCallsSmoothed * 0.9f + drawCallsThisFrame * 0.1f
-        }
-        trianglesSmoothed = if (trianglesSmoothed == 0f) {
-            trianglesThisFrame.toFloat()
-        } else {
-            trianglesSmoothed * 0.9f + trianglesThisFrame * 0.1f
+            drawCallsSmoothed = drawCallsSmoothed * 0.9f + drawCallsThisFrame * 0.1f
+            trianglesSmoothed = trianglesSmoothed * 0.9f + trianglesThisFrame * 0.1f
         }
     }
 
@@ -117,6 +120,7 @@ object RenderStats {
         lastGlError = 0
         drawCallsSmoothed = 0f
         trianglesSmoothed = 0f
+        hasSmoothedSample = false
         beginFrame()
     }
 }
