@@ -2,6 +2,13 @@ package com.lotm.spaceodyssey.game
 
 import android.content.Context
 import com.lotm.spaceodyssey.engine.Vec3d
+import com.lotm.spaceodyssey.game.AsteroidInterior
+import com.lotm.spaceodyssey.game.AsteroidMapListing
+import com.lotm.spaceodyssey.game.CometHarvestState
+import com.lotm.spaceodyssey.game.MiningContest
+import com.lotm.spaceodyssey.game.MiningLaserType
+import com.lotm.spaceodyssey.game.MiningPlatform
+import com.lotm.spaceodyssey.game.RingHotspot
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -364,6 +371,144 @@ object SaveManager {
             rightsArr.put(ro)
         }
         root.put("miningRights", rightsArr)
+
+        // ------------------------------------------------------------------
+        // Section 10: Advanced Mining & Resource Extraction (451-500)
+        // ------------------------------------------------------------------
+        root.put("mineLaser", player.equippedMiningLaser.id)
+        root.put("mineHeat", player.miningHeatPct.toDouble())
+        root.put("mineSkillXp", player.miningSkillXp)
+        root.put("mineSkillLevel", player.miningSkillLevel)
+        root.put("mineTons", player.totalTonsMined)
+        root.put("mineSessionTons", player.miningSessionTons)
+        root.put("mineSessionCredits", player.miningSessionCredits)
+        root.put("mineExtractedValue", player.extractedOreValue)
+        root.put("mineLimpets", player.limpetsOwned)
+        root.put("mineLimpetsLost", player.limpetsDestroyed)
+        root.put("mineGasScoops", player.gasScoopCount)
+        root.put("mineDarkMatter", player.darkMatterScooped)
+        root.put("mineTritium", player.tritiumScooped)
+        root.put("mineNeutronium", player.neutroniumHarvested)
+        root.put("mineDiamonds", player.lowTempDiamondsFound)
+        root.put("minePainite", player.painiteFound)
+        root.put("mineScavTons", player.scavengerSalvageTons)
+        root.put("mineWarSalvage", player.warSalvageTons)
+        root.put("mineHazDeaths", player.hazResDeaths)
+        root.put("mineHotspots", player.hotspotScanCount)
+        root.put("mineSurfaceMined", player.surfaceDepositMined)
+        root.put("mineTutorialStep", player.miningTutorialStep)
+        root.put("mineParasites", player.parasiteAttacks)
+        root.put("mineRefineryRunning", player.refineryRunning)
+        root.put("mineRefineryHeat", player.refineryHeatPct.toDouble())
+        root.put("mineRefineryEff", player.refineryEfficiencyPct.toDouble())
+        root.put("mineAnonymousCredits", player.anonymousMiningCredits)
+
+        val sec10PoolArr = JSONArray()
+        for ((res, amt) in player.extractedOrePool) {
+            val o = JSONObject()
+            o.put("resource", res.id)
+            o.put("amount", amt)
+            sec10PoolArr.put(o)
+        }
+        root.put("mineOrePool", sec10PoolArr)
+
+        val sec10BinArr = JSONArray()
+        for ((res, amt) in player.refineryBins) {
+            val o = JSONObject()
+            o.put("resource", res.id)
+            o.put("amount", amt)
+            sec10BinArr.put(o)
+        }
+        root.put("mineRefineryBins", sec10BinArr)
+
+        val sec10PlatformArr = JSONArray()
+        for (pl in player.miningPlatforms) {
+            val o = JSONObject()
+            o.put("id", pl.id)
+            o.put("asteroidId", pl.asteroidId)
+            o.put("systemSeed", pl.systemSeed)
+            o.put("resource", pl.resource.id)
+            o.put("storedOre", pl.storedOre)
+            o.put("ratePerMin", pl.ratePerMin.toDouble())
+            o.put("active", pl.active)
+            o.put("hoursAlive", pl.hoursAlive.toDouble())
+            sec10PlatformArr.put(o)
+        }
+        root.put("minePlatforms", sec10PlatformArr)
+
+        val sec10HotspotArr = JSONArray()
+        for (hs in player.ringHotspots) {
+            val o = JSONObject()
+            o.put("id", hs.id)
+            o.put("planetId", hs.planetId)
+            o.put("planetNameAr", hs.planetNameAr)
+            o.put("planetNameEn", hs.planetNameEn)
+            o.put("resource", hs.resource.id)
+            o.put("richness", hs.richness.toDouble())
+            o.put("discovered", hs.discovered)
+            sec10HotspotArr.put(o)
+        }
+        root.put("mineHotspotList", sec10HotspotArr)
+
+        val sec10ContestArr = JSONArray()
+        for (c in player.miningContests) {
+            val o = JSONObject()
+            o.put("id", c.id)
+            o.put("nameAr", c.nameAr)
+            o.put("nameEn", c.nameEn)
+            o.put("targetTons", c.targetTons)
+            o.put("progressTons", c.progressTons)
+            o.put("rewardCredits", c.rewardCredits)
+            o.put("rivalGuildProgress", c.rivalGuildProgress)
+            o.put("completed", c.completed)
+            sec10ContestArr.put(o)
+        }
+        root.put("mineContests", sec10ContestArr)
+
+        val sec10MapArr = JSONArray()
+        for (m in player.asteroidMapListings) {
+            val o = JSONObject()
+            o.put("id", m.id)
+            o.put("systemNameAr", m.systemNameAr)
+            o.put("systemNameEn", m.systemNameEn)
+            o.put("resource", m.resource.id)
+            o.put("richness", m.richness.toDouble())
+            o.put("valueCredits", m.valueCredits)
+            o.put("sold", m.sold)
+            sec10MapArr.put(o)
+        }
+        root.put("mineAsteroidMaps", sec10MapArr)
+
+        val sec10QualityArr = JSONArray()
+        for (q in player.oreQualityHistory) sec10QualityArr.put(q)
+        root.put("mineOreQuality", sec10QualityArr)
+
+        val sec10InteriorArr = JSONArray()
+        for (it0 in player.interiorScans.values) {
+            val o = JSONObject()
+            o.put("asteroidId", it0.asteroidId)
+            o.put("coreResource", it0.coreResource.id)
+            o.put("corePurityPct", it0.corePurityPct)
+            o.put("diamond", it0.hasDiamondCore)
+            o.put("gasPocket", it0.hasGasPocket)
+            o.put("organism", it0.hasLatentOrganism)
+            o.put("ironCore", it0.hasIronCore)
+            o.put("surfaceDeposits", it0.surfaceDeposits)
+            o.put("fractured", it0.fractured)
+            o.put("crackStage", it0.crackStage)
+            sec10InteriorArr.put(o)
+        }
+        root.put("mineInteriors", sec10InteriorArr)
+
+        val sec10CometArr = JSONArray()
+        for (cs in player.cometHarvests.values) {
+            val o = JSONObject()
+            o.put("cometId", cs.cometId)
+            o.put("ice", cs.tailIceCollected)
+            o.put("energy", cs.residualHeatEnergy.toDouble())
+            sec10CometArr.put(o)
+        }
+        root.put("mineComets", sec10CometArr)
 
         val escortArr = JSONArray()
         for (e in player.escortContracts) {
@@ -912,6 +1057,178 @@ object SaveManager {
                         heatSensitive = vo.optBoolean("heatSensitive", true),
                         explosive = vo.optBoolean("explosive", false)
                     )
+                )
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Section 10: Advanced Mining & Resource Extraction (451-500)
+        // ------------------------------------------------------------------
+        player.equippedMiningLaser = MiningLaserType.entries
+            .firstOrNull { it.id == root.optString("mineLaser", "basic") } ?: MiningLaserType.BASIC
+        player.miningHeatPct = root.optDouble("mineHeat", 0.0).toFloat().coerceIn(0f, 115f)
+        player.miningSkillXp = root.optInt("mineSkillXp", 0).coerceAtLeast(0)
+        player.miningSkillLevel = root.optInt("mineSkillLevel", 1).coerceIn(1, 12)
+        player.totalTonsMined = root.optInt("mineTons", 0).coerceAtLeast(0)
+        player.miningSessionTons = root.optInt("mineSessionTons", 0).coerceAtLeast(0)
+        player.miningSessionCredits = root.optInt("mineSessionCredits", 0).coerceAtLeast(0)
+        player.extractedOreValue = root.optInt("mineExtractedValue", 0).coerceAtLeast(0)
+        player.limpetsOwned = root.optInt("mineLimpets", player.limpetsOwned).coerceAtLeast(0)
+        player.limpetsDestroyed = root.optInt("mineLimpetsLost", 0).coerceAtLeast(0)
+        player.gasScoopCount = root.optInt("mineGasScoops", 0).coerceAtLeast(0)
+        player.darkMatterScooped = root.optInt("mineDarkMatter", 0).coerceAtLeast(0)
+        player.tritiumScooped = root.optInt("mineTritium", 0).coerceAtLeast(0)
+        player.neutroniumHarvested = root.optInt("mineNeutronium", 0).coerceAtLeast(0)
+        player.lowTempDiamondsFound = root.optInt("mineDiamonds", 0).coerceAtLeast(0)
+        player.painiteFound = root.optInt("minePainite", 0).coerceAtLeast(0)
+        player.scavengerSalvageTons = root.optInt("mineScavTons", 0).coerceAtLeast(0)
+        player.warSalvageTons = root.optInt("mineWarSalvage", 0).coerceAtLeast(0)
+        player.hazResDeaths = root.optInt("mineHazDeaths", 0).coerceAtLeast(0)
+        player.hotspotScanCount = root.optInt("mineHotspots", 0).coerceAtLeast(0)
+        player.surfaceDepositMined = root.optInt("mineSurfaceMined", 0).coerceAtLeast(0)
+        player.miningTutorialStep = root.optInt("mineTutorialStep", 0).coerceIn(0, 5)
+        player.parasiteAttacks = root.optInt("mineParasites", 0).coerceAtLeast(0)
+        player.refineryRunning = root.optBoolean("mineRefineryRunning", false)
+        player.refineryHeatPct = root.optDouble("mineRefineryHeat", 0.0).toFloat().coerceIn(0f, 120f)
+        player.refineryEfficiencyPct = root.optDouble("mineRefineryEff", 100.0).toFloat().coerceIn(45f, 100f)
+        player.anonymousMiningCredits = root.optInt("mineAnonymousCredits", 0).coerceAtLeast(0)
+
+        player.extractedOrePool.clear()
+        root.optJSONArray("mineOrePool")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val res = ResourceType.entries.firstOrNull { it.id == o.optString("resource") } ?: continue
+                val amt = o.optInt("amount", 0)
+                if (amt > 0) player.extractedOrePool[res] = amt
+            }
+        }
+
+        player.refineryBins.clear()
+        root.optJSONArray("mineRefineryBins")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val res = ResourceType.entries.firstOrNull { it.id == o.optString("resource") } ?: continue
+                val amt = o.optInt("amount", 0)
+                if (amt > 0) player.refineryBins[res] = amt
+            }
+        }
+
+        player.miningPlatforms.clear()
+        root.optJSONArray("minePlatforms")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val res = ResourceType.entries.firstOrNull { it.id == o.optString("resource") } ?: ResourceType.IRON
+                player.miningPlatforms.add(
+                    MiningPlatform(
+                        id = o.optString("id"),
+                        asteroidId = o.optString("asteroidId"),
+                        systemSeed = o.optLong("systemSeed", 0L),
+                        pos = Vec3d.ZERO,
+                        resource = res,
+                        storedOre = o.optInt("storedOre", 0),
+                        ratePerMin = o.optDouble("ratePerMin", 1.2).toFloat(),
+                        active = o.optBoolean("active", true),
+                        hoursAlive = o.optDouble("hoursAlive", 0.0).toFloat()
+                    )
+                )
+            }
+        }
+
+        player.ringHotspots.clear()
+        root.optJSONArray("mineHotspotList")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val res = ResourceType.entries.firstOrNull { it.id == o.optString("resource") } ?: ResourceType.IRON
+                player.ringHotspots.add(
+                    RingHotspot(
+                        id = o.optString("id"),
+                        planetId = o.optString("planetId"),
+                        planetNameAr = o.optString("planetNameAr"),
+                        planetNameEn = o.optString("planetNameEn"),
+                        pos = Vec3d.ZERO,
+                        resource = res,
+                        richness = o.optDouble("richness", 1.0).toFloat(),
+                        discovered = o.optBoolean("discovered", true)
+                    )
+                )
+            }
+        }
+
+        player.miningContests.clear()
+        root.optJSONArray("mineContests")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.miningContests.add(
+                    MiningContest(
+                        id = o.optString("id"),
+                        nameAr = o.optString("nameAr"),
+                        nameEn = o.optString("nameEn"),
+                        targetTons = o.optInt("targetTons", 50),
+                        progressTons = o.optInt("progressTons", 0),
+                        rewardCredits = o.optInt("rewardCredits", 5000),
+                        rivalGuildProgress = o.optInt("rivalGuildProgress", 0),
+                        completed = o.optBoolean("completed", false)
+                    )
+                )
+            }
+        }
+
+        player.asteroidMapListings.clear()
+        root.optJSONArray("mineAsteroidMaps")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val res = ResourceType.entries.firstOrNull { it.id == o.optString("resource") } ?: ResourceType.IRON
+                player.asteroidMapListings.add(
+                    AsteroidMapListing(
+                        id = o.optString("id"),
+                        systemNameAr = o.optString("systemNameAr"),
+                        systemNameEn = o.optString("systemNameEn"),
+                        resource = res,
+                        richness = o.optDouble("richness", 1.0).toFloat(),
+                        valueCredits = o.optInt("valueCredits", 1000),
+                        sold = o.optBoolean("sold", false)
+                    )
+                )
+            }
+        }
+
+        player.oreQualityHistory.clear()
+        root.optJSONArray("mineOreQuality")?.let { arr ->
+            for (i in 0 until arr.length()) player.oreQualityHistory.add(arr.optInt(i, 50))
+        }
+
+        player.interiorScans.clear()
+        root.optJSONArray("mineInteriors")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val res = ResourceType.entries.firstOrNull { it.id == o.optString("coreResource") } ?: ResourceType.IRON
+                val interior = AsteroidInterior(
+                    asteroidId = o.optString("asteroidId"),
+                    coreResource = res,
+                    corePurityPct = o.optInt("corePurityPct", 50),
+                    hasDiamondCore = o.optBoolean("diamond", false),
+                    hasGasPocket = o.optBoolean("gasPocket", false),
+                    hasLatentOrganism = o.optBoolean("organism", false),
+                    hasIronCore = o.optBoolean("ironCore", false),
+                    scanRevealed = true,
+                    fractured = o.optBoolean("fractured", false),
+                    surfaceDeposits = o.optInt("surfaceDeposits", 3),
+                    crackStage = o.optInt("crackStage", 0)
+                )
+                player.interiorScans[interior.asteroidId] = interior
+            }
+        }
+
+        player.cometHarvests.clear()
+        root.optJSONArray("mineComets")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val cid = o.optString("cometId")
+                if (cid.isEmpty()) continue
+                player.cometHarvests[cid] = CometHarvestState(
+                    cometId = cid,
+                    tailIceCollected = o.optInt("ice", 0),
+                    residualHeatEnergy = o.optDouble("energy", 0.0).toFloat()
                 )
             }
         }

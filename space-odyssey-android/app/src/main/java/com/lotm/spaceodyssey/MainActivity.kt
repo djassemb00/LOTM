@@ -159,6 +159,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         }
     }
 
+    override fun onMiningClicked() {
+        runOnUiThread {
+            OverlayDialogs.showMiningDialog(this, engine) { saveProgress() }
+        }
+    }
+
     override fun onMenuClicked() {
         runOnUiThread {
             OverlayDialogs.showPauseMenu(

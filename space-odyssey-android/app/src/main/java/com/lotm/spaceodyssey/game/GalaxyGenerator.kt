@@ -2057,6 +2057,253 @@ object GalaxyGenerator {
         )
         sys.forbiddenResources = forbidden
         populateSection9Economy(sys, rng)
+        populateSection10Mining(sys, rng)
+    }
+
+    // =========================================================================
+    // Section 10 (#451-#500): Advanced Mining & Resource Extraction
+    // =========================================================================
+    val MINING_ONLY_RESOURCES: List<ResourceType> = listOf(
+        ResourceType.PLATINUM, ResourceType.PAINITE, ResourceType.OPAL, ResourceType.LOW_TEMP_DIAMOND,
+        ResourceType.OSMIUM, ResourceType.PALLADIUM, ResourceType.BERTRANDITE, ResourceType.MONAZITE,
+        ResourceType.HELIUM3, ResourceType.DEUTERIUM, ResourceType.TRITIUM, ResourceType.METHANE_CLATHRATE,
+        ResourceType.NEUTRONIUM, ResourceType.WAR_SALVAGE
+    )
+
+    fun populateSection10Mining(sys: StarSystem, rng: Random) {
+        // (#464, #465) Belt density tier — richer sites also attract far deadlier pirates.
+        sys.extractionSiteTier = when {
+            sys.index == 0 -> ExtractionSiteTier.LOW
+            sys.dangerLevel >= 5 -> ExtractionSiteTier.HAZARDOUS
+            sys.dangerLevel >= 3 -> ExtractionSiteTier.HIGH
+            else -> ExtractionSiteTier.LOW
+        }
+        sys.asteroids.clear()
+        val tier = sys.extractionSiteTier
+        val fieldCount = (22 * tier.yieldMult).toInt() + rng.nextInt(10)
+        // (#481) Mining-only commodities are distributed through the belt.
+        val beltResource = MINING_ONLY_RESOURCES.random(rng)
+        val secondary = MINING_ONLY_RESOURCES.random(rng)
+        val beltCenter = Vec3d(
+            (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 2.4,
+            (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 0.35,
+            (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 2.4
+        )
+        for (i in 0 until fieldCount) {
+            val cls = when (rng.nextInt(10)) {
+                0, 1 -> AsteroidClass.ICY
+                2, 3, 4 -> AsteroidClass.ROCKY
+                5, 6, 7 -> AsteroidClass.METALLIC
+                else -> AsteroidClass.CRYSTALLINE
+            }
+            val radius = 45.0 + rng.nextDouble() * 210.0 * tier.yieldMult
+            val ore = when {
+                rng.nextFloat() < 0.16f -> secondary
+                rng.nextFloat() < 0.50f -> beltResource
+                else -> listOf(
+                    ResourceType.IRON, ResourceType.TITANIUM, ResourceType.SILVER, ResourceType.GOLD,
+                    ResourceType.GEMSTONES, ResourceType.RARE_METALS, ResourceType.PLATINUM
+                ).random(rng)
+            }
+            val id = "ast10_${sys.id}_$i"
+            val hp = (radius * cls.hardnessMult * 2.4).toFloat().coerceAtLeast(40f)
+            sys.asteroids.add(
+                Asteroid(
+                    id = id,
+                    pos = beltCenter + Vec3d(
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 1.15,
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 0.10,
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 1.15
+                    ),
+                    radiusMeters = radius,
+                    variant = rng.nextInt(9),
+                    oreType = ore,
+                    hp = hp,
+                    maxHp = hp,
+                    // (#467) High-detail asteroids spin irregularly and fast.
+                    rotAxis = Vec3(
+                        (rng.nextFloat() - 0.5f).coerceAtLeast(0.05f),
+                        (rng.nextFloat() - 0.5f),
+                        (rng.nextFloat() - 0.5f)
+                    ).normalized(),
+                    rotSpeed = 0.04f + rng.nextFloat() * 0.30f,
+                    rotAngle = rng.nextFloat() * 6.28f
+                )
+            )
+            sys.extractionClassByAsteroid[id] = cls
+            // (#451, #463, #471, #477, #480, #493) Interior composition model.
+            sys.asteroidInteriors[id] = AsteroidInterior(
+                asteroidId = id,
+                coreResource = ore,
+                corePurityPct = 35 + rng.nextInt(65),
+                hasDiamondCore = radius > 180.0 && rng.nextFloat() < 0.22f,
+                hasGasPocket = rng.nextFloat() < 0.18f,
+                hasIronCore = rng.nextFloat() < 0.14f,
+                hasLatentOrganism = rng.nextFloat() < 0.08f,
+                surfaceDeposits = 2 + rng.nextInt(4)
+            )
+            // (#452, #482) Buried pockets ready for displacement missiles.
+            repeat(1 + rng.nextInt(2)) { pi ->
+                sys.subsurfacePockets.add(
+                    SubsurfacePocket(
+                        id = "pocket_${id}_$pi",
+                        asteroidId = id,
+                        resource = MINING_ONLY_RESOURCES.random(rng),
+                        amount = 2 + rng.nextInt(6),
+                        offsetDir = Vec3d(
+                            rng.nextDouble() - 0.5,
+                            rng.nextDouble() - 0.5,
+                            rng.nextDouble() - 0.5
+                        ).normalized(),
+                        depthMeters = 60.0 + rng.nextDouble() * 140.0,
+                        requireMs = 0.9f + rng.nextFloat() * 0.9f
+                    )
+                )
+            }
+        }
+
+        // (#458) Gas giant harvesting pockets.
+        for (p in sys.planets) {
+            if (p.type == PlanetType.GAS_GIANT || p.type == PlanetType.ICE) {
+                val gas = if (p.type == PlanetType.ICE) ResourceType.METHANE_CLATHRATE else {
+                    listOf(ResourceType.HELIUM3, ResourceType.DEUTERIUM, ResourceType.TRITIUM).random(rng)
+                }
+                sys.gasGiantPockets.add(
+                    GasGiantPocket(
+                        id = "gas_${p.id}",
+                        planetId = p.id,
+                        planetNameAr = p.nameAr,
+                        planetNameEn = p.nameEn,
+                        pos = p.pos + Vec3d(0.0, p.radiusMeters * 1.16, 0.0),
+                        gas = gas,
+                        density = 0.5f + rng.nextFloat() * 0.5f,
+                        maxHarvest = 25 + rng.nextInt(50)
+                    )
+                )
+            }
+        }
+
+        // (#470, #477) Neutron-star & black-hole debris disks with ultra-rare matter.
+        if (sys.starKind == StarKind.PULSAR || sys.starKind == StarKind.MAGNETAR ||
+            sys.starKind == StarKind.BLACK_HOLE || sys.starKind == StarKind.QUASAR
+        ) {
+            sys.neutronDebrisDisks.add(
+                NeutronDebrisDisk(
+                    id = "disk_${sys.id}",
+                    starKindLabelAr = if (sys.starKind == StarKind.BLACK_HOLE) "قرص تراكمي حول ثقب أسود" else "قرص حطام نجم نيوتروني",
+                    starKindLabelEn = if (sys.starKind == StarKind.BLACK_HOLE) "Black Hole Accretion Debris Disk" else "Neutron Star Debris Disk",
+                    centerPos = Vec3d.ZERO,
+                    innerRadiusMeters = sys.sunRadiusMeters * 6.5,
+                    outerRadiusMeters = sys.sunRadiusMeters * 17.0,
+                    resource = if (sys.starKind == StarKind.BLACK_HOLE) ResourceType.DARK_MATTER else ResourceType.NEUTRONIUM,
+                    richness = 1.1f + rng.nextFloat() * 0.9f
+                )
+            )
+        }
+
+        // (#464) Named extraction-site beacons around the belt.
+        val tierNameAr = tier.nameAr
+        for (bi in 0 until 3) {
+            sys.miningBeacons.add(
+                MiningBeacon(
+                    id = "res_${sys.id}_$bi",
+                    nameAr = "$tierNameAr #${bi + 1}",
+                    nameEn = "${tier.nameEn} #${bi + 1}",
+                    pos = beltCenter + Vec3d(
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 1.4,
+                        0.0,
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 1.4
+                    ),
+                    tier = tier,
+                    resource = if (bi == 0) beltResource else secondary,
+                    richness = tier.yieldMult * (0.8f + rng.nextFloat() * 0.5f)
+                )
+            )
+        }
+
+        // (#485) Giant mining trucks with twin frontal arms.
+        repeat(1 + rng.nextInt(2)) { ti ->
+            sys.miningTrucks.add(
+                MiningTruck(
+                    id = "truck_${sys.id}_$ti",
+                    nameAr = "شاحنة تعدين عملاقة ${if (ti == 0) "بيفر" else "كولوسوس"}",
+                    nameEn = "Giant Mining Truck ${if (ti == 0) "Beaver" else "Colossus"}",
+                    pos = beltCenter + Vec3d(
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS,
+                        0.0,
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS
+                    ),
+                    vel = Vec3d((rng.nextDouble() - 0.5) * 90.0, 0.0, (rng.nextDouble() - 0.5) * 90.0),
+                    oreType = beltResource,
+                    storedTons = rng.nextInt(400),
+                    spinAngle = rng.nextFloat() * 6.28f
+                )
+            )
+        }
+
+        // (#473) Rival NPC miners working the same belt.
+        val rivalNames = listOf(
+            ("المستكشف روك", "Rock Prospector"),
+            ("كابتن شظية", "Captain Shard"),
+            ("صائد العروق", "Vein Hunter"),
+            ("غبار الحديد", "Iron Dust")
+        )
+        repeat(1 + rng.nextInt(3)) { ri ->
+            val rn = rivalNames[ri % rivalNames.size]
+            sys.rivalMiners.add(
+                RivalMiner(
+                    id = "rival_${sys.id}_$ri",
+                    callsignAr = rn.first,
+                    callsignEn = rn.second,
+                    pos = beltCenter + Vec3d(
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 0.8,
+                        0.0,
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 0.8
+                    ),
+                    skill = 0.6f + rng.nextFloat() * 1.4f,
+                    hostile = tier == ExtractionSiteTier.HAZARDOUS && rng.nextFloat() < 0.45f
+                )
+            )
+        }
+
+        // (#460) War salvage wrecks of destroyed capital ships.
+        if (sys.dangerLevel >= 2 && rng.nextFloat() < 0.65f) {
+            repeat(1 + rng.nextInt(2)) { wi ->
+                sys.salvageWrecks.add(
+                    SalvageWreck(
+                        id = "wreck_${sys.id}_$wi",
+                        nameAr = if (wi == 0) "حطام مدمرة فضائية" else "حطام حاملة طائرات",
+                        nameEn = if (wi == 0) "Destroyed Destroyer Wreck" else "Carrier Hulk",
+                        pos = Vec3d(
+                            (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 3.0,
+                            (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 0.3,
+                            (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 3.0
+                        ),
+                        radiusMeters = 320.0 + rng.nextDouble() * 700.0,
+                        scrapAmount = 30 + rng.nextInt(70),
+                        rareComponent = listOf(
+                            ResourceType.ROBOTICS, ResourceType.QUANTUM_CHIPS, ResourceType.WAR_SALVAGE
+                        ).random(rng)
+                    )
+                )
+            }
+        }
+
+        // (#498) Ring hotspots for the surface ring scanner.
+        for (p in sys.planets) {
+            if (!p.hasRings) continue
+            sys.miningBeacons.add(
+                MiningBeacon(
+                    id = "ring_${p.id}",
+                    nameAr = "بقعة حلقية غنية حول ${p.nameAr}",
+                    nameEn = "Rich Ring Hotspot at ${p.nameEn}",
+                    pos = p.pos + Vec3d(p.radiusMeters * 1.9, 0.0, 0.0),
+                    tier = tier,
+                    resource = MINING_ONLY_RESOURCES.random(rng),
+                    richness = 1.2f + rng.nextFloat() * 1.4f
+                )
+            )
+        }
     }
 
     // =========================================================================

@@ -1,7 +1,10 @@
 package com.lotm.spaceodyssey
 
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
+import com.lotm.spaceodyssey.engine.Quat
 import com.lotm.spaceodyssey.engine.Vec3d
+import com.lotm.spaceodyssey.game.AsteroidClass
+import com.lotm.spaceodyssey.game.MiningLaserType
 import com.lotm.spaceodyssey.game.AlienHybridModule
 import com.lotm.spaceodyssey.game.ArmorComposite
 import com.lotm.spaceodyssey.game.AuctionLot
@@ -1256,5 +1259,238 @@ class GalaxyAndGameTest {
         assertEquals(engine.player.pnlLedger.size, restored.player.pnlLedger.size)
         assertEquals(engine.player.rareGoodsHeld.size, restored.player.rareGoodsHeld.size)
         assertTrue(restored.player.geoDataListings.size == engine.player.geoDataListings.size)
+    }
+
+    // =========================================================================
+    // Section 10: Advanced Mining & Resource Extraction (451-500)
+    // =========================================================================
+    @Test
+    fun testSection10AdvancedMiningAndResourceExtraction() {
+        val engine = GameEngine(soundEngine = null)
+        engine.player.credits = 400_000
+        engine.player.hullType = ShipHullType.TITAN
+        engine.player.hull = engine.player.maxHull()
+        engine.setActiveSystemDirect(engine.storySystems[1])
+        val sys = engine.currentSystem()
+        engine.player.pos = engine.initialSpawnPos(sys)
+
+        // 1. Belt generation: classes, interiors, subsurface pockets, sites (#451-#465, #471, #481)
+        assertTrue(sys.asteroids.size >= 20)
+        assertTrue(sys.asteroidInteriors.isNotEmpty())
+        assertTrue(sys.extractionClassByAsteroid.size == sys.asteroids.size)
+        assertTrue(sys.subsurfacePockets.isNotEmpty())
+        assertTrue(sys.miningBeacons.isNotEmpty())
+        assertTrue(sys.miningTrucks.isNotEmpty())
+        assertTrue(sys.rivalMiners.isNotEmpty())
+        assertTrue(sys.rivalMiners.first().callsignEn.isNotEmpty())
+        assertTrue(ResourceType.entries.size > 30) // (#481) 30+ mineral & gas catalogue
+        assertTrue(ResourceType.entries.count { it.isGas } >= 4)
+        assertTrue(ResourceType.entries.count { it.isExotic } >= 4)
+
+        // 2. Asteroid hardness classes change durability (#462)
+        val icy = AsteroidClass.ICY
+        val crystal = AsteroidClass.CRYSTALLINE
+        assertTrue(crystal.hardnessMult > icy.hardnessMult)
+        assertTrue(crystal.yieldMult > icy.yieldMult)
+
+        // 3. Seismic charge -> fracture -> exposed core (#451, #468, #480)
+        val target = sys.asteroids.first()
+        engine.player.pos = target.pos + Vec3d(0.0, 0.0, 300.0)
+        engine.player.specialOrdnanceAmmo = 12
+        val charge1 = engine.fireSeismicCharge()
+        assertTrue(charge1.isNotEmpty())
+        var fractured = false
+        repeat(4) {
+            val msg = engine.fireSeismicCharge()
+            if (msg.contains("تفتّت") || msg.contains("fractured") || msg.contains("انفجر")) fractured = true
+        }
+        assertTrue(fractured)
+        val interior = sys.asteroidInteriors[target.id]
+        assertTrue(interior == null || interior.fractured || interior.crackStage > 0)
+
+        // 4. Subsurface displacement missile (#452)
+        val nextAst = sys.asteroids.first { it.alive }
+        engine.player.pos = nextAst.pos + Vec3d(0.0, 0.0, 400.0)
+        val disp = engine.detonateSubsurfacePocket()
+        assertTrue(disp.isNotEmpty())
+        assertTrue(sys.subsurfacePockets.any { it.cracked })
+
+        // 5. Abrasion blaster & hammer strike (#453, #479)
+        val abrasion = engine.pulseAbrasionBlaster()
+        assertTrue(abrasion.isNotEmpty())
+        val hammer = engine.hammerStrike()
+        assertTrue(hammer.isNotEmpty())
+
+        // 6. Prospector drone reveals purity (#454)
+        engine.player.pos = sys.asteroids.first { it.alive }.pos + Vec3d(0.0, 0.0, 500.0)
+        val prospector = engine.launchProspectorDrone()
+        assertTrue(prospector.contains("نقاء") || prospector.contains("purity"))
+        assertTrue(engine.player.prospectorReadings.isNotEmpty())
+        assertTrue(engine.player.prospectorReadings.last().purityPct in 1..100)
+
+        // 7. Collector drones sweep fragments (#455, #488)
+        val collector = engine.deployCollectorDrone()
+        assertTrue(collector.isNotEmpty())
+        assertTrue(engine.player.collectorDrones.isNotEmpty())
+        assertTrue(engine.player.limpetsOwned < 6)
+
+        // 8. X-ray interior scan (#480) & pulse wave analyser (#456)
+        val xray = engine.xrayScanAsteroid()
+        assertTrue(xray.isNotEmpty())
+        assertTrue(engine.player.interiorScans.isNotEmpty())
+        val pulse = engine.pulseWaveAnalyze()
+        assertTrue(pulse.isNotEmpty())
+
+        // 9. Mining laser tiers & heat management (#474, #475)
+        assertTrue(engine.buyMiningLaser(MiningLaserType.DUAL_BEAM).isNotEmpty())
+        assertEquals(MiningLaserType.DUAL_BEAM, engine.player.equippedMiningLaser)
+        assertTrue(engine.effectiveMiningPower() > 0f)
+        engine.player.powerFocus = PowerFocus.WEP
+        val wepPower = engine.effectiveMiningPower()
+        engine.player.powerFocus = PowerFocus.SYS
+        assertTrue(wepPower > engine.effectiveMiningPower())
+        engine.player.miningHeatPct = 80f
+        assertTrue(engine.effectiveMiningPower() < wepPower)
+        val cycle = engine.cycleMiningLaser()
+        assertTrue(cycle.isNotEmpty())
+
+        // 10. Actually mine with the beam (heat + hopper fill) (#469, #475)
+        val mineTarget = sys.asteroids.first { it.alive }
+        engine.player.pos = mineTarget.pos + Vec3d(0.0, 0.0, 200.0)
+        engine.player.orientation = Quat.IDENTITY
+        engine.mineScanHeld = true
+        repeat(60) { engine.update(0.05f) }
+        engine.mineScanHeld = false
+        assertTrue(engine.player.totalTonsMined > 0 || engine.player.extractedOrePool.isNotEmpty() || mineTarget.hp < mineTarget.maxHp)
+
+        // 11. Refinery separation (#457, #483, #484, #496)
+        engine.player.extractedOrePool[ResourceType.IRON] = (engine.player.extractedOrePool[ResourceType.IRON] ?: 0) + 6
+        val dump = engine.dumpOreIntoRefinery()
+        assertTrue(dump.isNotEmpty())
+        assertTrue(engine.player.refineryBins.isNotEmpty())
+        val netValue = engine.refineryNetValue()
+        assertTrue(netValue > 0)
+        val run = engine.runRefinery()
+        assertTrue(run.isNotEmpty())
+        assertTrue(engine.player.refineryRunning)
+        repeat(200) { engine.update(0.05f) }
+        assertTrue(!engine.player.refineryRunning)
+        assertTrue(engine.player.refineryEfficiencyPct in 45f..100f)
+
+        // 12. Gas harvesting at a gas giant (#458)
+        val gasSys = engine.storySystems.firstOrNull { s -> s.gasGiantPockets.isNotEmpty() } ?: sys
+        engine.setActiveSystemDirect(gasSys)
+        val pocket = gasSys.gasGiantPockets.first()
+        engine.player.pos = pocket.pos + Vec3d(0.0, 0.0, 1_000.0)
+        val gasMsg = engine.harvestGasPocket()
+        assertTrue(gasMsg.isNotEmpty())
+        assertTrue(pocket.harvested > 0 || gasMsg.contains("كم") || gasMsg.contains("km"))
+
+        // 13. Comet tail harvest (#459)
+        val cometSys = engine.storySystems.firstOrNull { it.comets.isNotEmpty() } ?: gasSys
+        engine.setActiveSystemDirect(cometSys)
+        if (cometSys.comets.isNotEmpty()) {
+            val comet = cometSys.comets.first()
+            engine.player.pos = comet.pos + Vec3d(0.0, 0.0, 2_000.0)
+            val cometMsg = engine.harvestCometTail()
+            assertTrue(cometMsg.isNotEmpty())
+        }
+
+        // 14. War salvage cutting (#460)
+        val salvageSys = engine.storySystems.firstOrNull { it.salvageWrecks.isNotEmpty() }
+        if (salvageSys != null) {
+            engine.setActiveSystemDirect(salvageSys)
+            val wreck = salvageSys.salvageWrecks.first()
+            engine.player.pos = wreck.pos + Vec3d(0.0, 0.0, 500.0)
+            repeat(4) { engine.cutSalvageWreck() }
+            assertTrue(wreck.salvaged || wreck.cutProgress >= 1f)
+            assertTrue(engine.player.warSalvageTons >= 0)
+        }
+
+        // 15. Tractor beam & field fabrication (#461, #492)
+        val tractor = engine.toggleTractorBeam()
+        assertTrue(tractor.isNotEmpty())
+        engine.player.cargo[ResourceType.IRON] = 8
+        engine.player.cargo[ResourceType.TITANIUM] = 4
+        val fab = engine.fabricateFieldProbe(2)
+        assertTrue(fab.isNotEmpty())
+        engine.setActiveSystemDirect(sys)
+        val tractor2 = engine.toggleTractorBeam()
+        assertTrue(tractor2.isNotEmpty())
+
+        // 16. Mining platform deployment & collection (#472, #485)
+        val bigAst = sys.asteroids.firstOrNull { it.radiusMeters >= 120.0 }
+        if (bigAst != null) {
+            engine.player.pos = bigAst.pos + Vec3d(0.0, 0.0, 300.0)
+            val plat = engine.deployMiningPlatform()
+            assertTrue(plat.isNotEmpty())
+            assertTrue(engine.player.miningPlatforms.isNotEmpty())
+            for (p in engine.player.miningPlatforms) p.storedOre = 12
+            val collected = engine.collectPlatformYield()
+            assertTrue(collected.isNotEmpty())
+        }
+        val truck = engine.hailMiningTruck()
+        assertTrue(truck.isNotEmpty())
+
+        // 17. Dark matter / neutronium debris disk (#470, #477)
+        val diskSys = engine.storySystems.firstOrNull { it.neutronDebrisDisks.isNotEmpty() }
+        if (diskSys != null) {
+            engine.setActiveSystemDirect(diskSys)
+            val disk = diskSys.neutronDebrisDisks.first()
+            engine.player.pos = Vec3d(disk.outerRadiusMeters * 1.1, 0.0, 0.0)
+            val scoop = engine.scoopDarkMatter()
+            assertTrue(scoop.isNotEmpty())
+        }
+
+        // 18. Ring hotspots & asteroid map sales (#486, #498)
+        engine.setActiveSystemDirect(sys)
+        val hotspot = engine.scanRingHotspots()
+        assertTrue(hotspot.isNotEmpty())
+        assertTrue(engine.player.hotspotScanCount >= 1)
+        val mapSale = engine.sellAsteroidMap()
+        assertTrue(mapSale.isNotEmpty())
+        assertTrue(engine.player.asteroidMapListings.any { it.sold })
+
+        // 19. Weekly production contest & mining ranks (#487, #499)
+        val contest = engine.joinMiningContest()
+        assertTrue(contest.isNotEmpty())
+        assertTrue(engine.player.miningContests.isNotEmpty())
+        engine.player.miningSkillXp = 5_000
+        repeat(30) { engine.update(0.05f) }
+        assertTrue(engine.player.miningSkillLevel >= 2)
+        val rank = engine.miningRankTitle()
+        assertTrue(rank.isNotEmpty())
+
+        // 20. Tutorial, codex & hazard warnings (#488, #500, #465, #490)
+        val tutorial = engine.advanceMiningTutorial()
+        assertTrue(tutorial.isNotEmpty())
+        assertTrue(engine.player.miningTutorialStep >= 0)
+        assertTrue(engine.mineralCodexEntries().size >= 8)
+        val snap = engine.createHudSnapshot()
+        assertEquals(engine.player.equippedMiningLaser, snap.miningLaserType)
+        assertEquals(engine.player.miningPlatforms.size, snap.miningPlatformCount)
+
+        // 21. Save / load round trip (#451-#500)
+        engine.player.oreQualityHistory.add(88)
+        val json = SaveManager.serializeState(
+            engine.player,
+            engine.missions,
+            engine.storySystems,
+            engine.currentSystem(),
+            engine.wingman,
+            LoadedSettings()
+        )
+        val restored = GameEngine(soundEngine = null)
+        SaveManager.deserializeState(json, restored)
+        assertEquals(engine.player.equippedMiningLaser, restored.player.equippedMiningLaser)
+        assertEquals(engine.player.miningSkillLevel, restored.player.miningSkillLevel)
+        assertEquals(engine.player.totalTonsMined, restored.player.totalTonsMined)
+        assertEquals(engine.player.refineryBins.size, restored.player.refineryBins.size)
+        assertEquals(engine.player.miningPlatforms.size, restored.player.miningPlatforms.size)
+        assertEquals(engine.player.miningContests.size, restored.player.miningContests.size)
+        assertEquals(engine.player.asteroidMapListings.size, restored.player.asteroidMapListings.size)
+        assertEquals(engine.player.interiorScans.size, restored.player.interiorScans.size)
+        assertEquals(engine.player.oreQualityHistory.size, restored.player.oreQualityHistory.size)
+        assertEquals(engine.player.limpetsOwned, restored.player.limpetsOwned)
     }
 }

@@ -26,6 +26,7 @@ import com.lotm.spaceodyssey.game.ConsumableType
 import com.lotm.spaceodyssey.game.CraftingRecipe
 import com.lotm.spaceodyssey.game.HaulContract
 import com.lotm.spaceodyssey.game.OreGrade
+import com.lotm.spaceodyssey.game.MiningLaserType
 import com.lotm.spaceodyssey.game.PassengerContract
 import com.lotm.spaceodyssey.game.RareGood
 import com.lotm.spaceodyssey.game.ResourceType
@@ -2644,4 +2645,390 @@ object OverlayDialogs {
         val dlgW = (ctx.resources.displayMetrics.widthPixels * 0.78f).toInt()
         dialog.window?.setLayout(dlgW, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
+
+    // =========================================================================
+    // Section 10: Advanced Mining & Resource Extraction dialog (451-500)
+    // =========================================================================
+    fun showMiningDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
+        engine.clearHeldInputs()
+        engine.paused = true
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF050B18.toInt())
+            setPadding(24, 18, 24, 14)
+        }
+        lateinit var dialog: AlertDialog
+
+        val titleTv = makeText(ctx, Localization.miningDialogTitle(engine.language), 16f, 0xFF34D399.toInt(), true)
+        root.addView(titleTv)
+        val statusTv = makeText(ctx, "", 11.5f, 0xFF94A3B8.toInt())
+        root.addView(statusTv)
+
+        val tabRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        root.addView(tabRow)
+        val bodyScroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (ctx.resources.displayMetrics.heightPixels * 0.52f).toInt().coerceAtLeast(280)
+            ).apply { topMargin = 10 }
+        }
+        val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        bodyScroll.addView(body)
+        root.addView(bodyScroll)
+
+        val tabsAr = listOf(
+            Localization.mineTabCore(engine.language),
+            Localization.mineTabDrones(engine.language),
+            Localization.mineTabRefinery(engine.language),
+            Localization.mineTabField(engine.language),
+            Localization.mineTabSalvage(engine.language),
+            Localization.mineTabCareer(engine.language)
+        )
+        var activeTab = 0
+
+        fun refreshStatus() {
+            val lang = engine.language
+            val p = engine.player
+            statusTv.text = Localization.text(
+                lang,
+                "خام ${p.extractedOreTons} طن • حرارة الليزر ${p.miningHeatPct.toInt()}% • الرتبة ${p.miningSkillLevel} • مسابر ${p.limpetsOwned} • منصات ${p.miningPlatforms.size}",
+                "Ore ${p.extractedOreTons} t • Laser heat ${p.miningHeatPct.toInt()}% • Rank ${p.miningSkillLevel} • Limpets ${p.limpetsOwned} • Platforms ${p.miningPlatforms.size}"
+            )
+        }
+
+        fun sectionTitle(txt: String, color: Int = 0xFF22D3EE.toInt()) {
+            body.addView(makeText(ctx, txt, 13f, color, true))
+        }
+
+        fun actionButton(label: String, color: Int = 0xFF0E7490.toInt(), onAction: () -> String) {
+            val b = makeButton(ctx, label, bgColor = color) {
+                val msg = onAction()
+                statusTv.text = msg
+                onSaved()
+            }
+            b.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 6 }
+            body.addView(b)
+        }
+
+        fun detail(txt: String) {
+            body.addView(makeText(ctx, txt, 11.5f, 0xFFCBD5E1.toInt()).apply { setPadding(0, 2, 0, 6) })
+        }
+
+        fun infoCard(txt: String, stroke: Int = 0xFF1E293B.toInt()) {
+            val tv = makeText(ctx, txt, 11.5f, 0xFFF1F5F9.toInt())
+            tv.background = sciFiCardBg(0xFF0B1224.toInt(), stroke)
+            tv.setPadding(14, 10, 14, 10)
+            tv.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 8 }
+            body.addView(tv)
+        }
+
+        fun buildTab() {
+            val lang = engine.language
+            root.layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            body.removeAllViews()
+            val p = engine.player
+            val sys = engine.currentSystem()
+            when (activeTab) {
+                0 -> {
+                    // ---------- Core & fragments: seismic, displacement, abrasion, x-ray, hammer
+                    sectionTitle(Localization.mineTabCore(lang))
+                    val ast = engine.nearestMineableAsteroid()
+                    if (ast == null) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "لا يوجد كويكب في مدى التعدين — اقترب من حزام الكويكبات",
+                                "No asteroid within mining range — approach the belt"
+                            ), 0xFFF59E0B.toInt()
+                        )
+                    } else {
+                        val cls = engine.asteroidClassOf(ast)
+                        val interior = sys.asteroidInteriors[ast.id]
+                        val resName = Localization.text(lang, ast.oreType.nameAr, ast.oreType.nameEn)
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "هدف: $resName\n${Localization.asteroidClassLabel(lang, cls.nameAr, cls.nameEn)}\n" +
+                                    (interior?.veinSummary(lang) ?: Localization.text(lang, "لم يُمسح باطنياً بعد", "Interior not scanned yet")) +
+                                    "\nالصلابة ×${String.format("%.2f", cls.hardnessMult)} • الإنتاجية ×${String.format("%.2f", cls.yieldMult)}",
+                                "Target: $resName\n${Localization.asteroidClassLabel(lang, cls.nameAr, cls.nameEn)}\n" +
+                                    (interior?.veinSummary(lang) ?: "Interior not scanned yet") +
+                                    "\nHardness ×${String.format("%.2f", cls.hardnessMult)} • Yield ×${String.format("%.2f", cls.yieldMult)}"
+                            ), 0xFF22D3EE.toInt()
+                        )
+                    }
+                    actionButton(Localization.btnSeismicCharge(lang)) { engine.fireSeismicCharge() }
+                    actionButton(Localization.btnDisplacementMissile(lang)) { engine.detonateSubsurfacePocket() }
+                    actionButton(Localization.btnAbrasionBlaster(lang)) { engine.pulseAbrasionBlaster() }
+                    actionButton(Localization.btnXrayScan(lang)) { engine.xrayScanAsteroid() }
+                    actionButton(Localization.btnHammerStrike(lang)) { engine.hammerStrike() }
+                    actionButton(Localization.btnPulseAnalyzer(lang)) { engine.pulseWaveAnalyze() }
+                    detail(
+                        Localization.text(
+                            lang,
+                            "نصيحة: اشحن الشحنة الزلزالية مرتين لتفتيت الكويكب وكشف لبه الماسي. احترس من جيوب الغاز المتفجرة!",
+                            "Tip: charge twice to fracture the asteroid and expose a diamond core. Beware volatile gas pockets!"
+                        )
+                    )
+                }
+                1 -> {
+                    // ---------- Drones & lasers
+                    sectionTitle(Localization.mineTabDrones(lang))
+                    actionButton(Localization.btnProspectorDrone(lang)) { engine.launchProspectorDrone() }
+                    actionButton(Localization.btnCollectorDrone(lang)) { engine.deployCollectorDrone() }
+                    actionButton(Localization.btnTractorBeam(lang)) { engine.toggleTractorBeam() }
+                    actionButton(Localization.btnFabricateField(lang)) { engine.fabricateFieldProbe() }
+                    sectionTitle(Localization.lasersTitle(lang), 0xFFF59E0B.toInt())
+                    for (laser in MiningLaserType.entries) {
+                        val fitted = p.equippedMiningLaser == laser
+                        val label = (if (fitted) "✓ " else "") + Localization.text(lang, laser.nameAr, laser.nameEn) +
+                            " — ${laser.price} CR"
+                        actionButton(label, if (fitted) 0xFF166534.toInt() else 0xFF1E293B.toInt()) {
+                            engine.buyMiningLaser(laser)
+                        }
+                        detail(Localization.text(lang, laser.descAr, laser.descEn))
+                    }
+                    sectionTitle("${Localization.miningCareerTitle(lang)}: ${engine.miningRankTitle()}", 0xFF34D399.toInt())
+                    val readings = p.prospectorReadings.takeLast(4)
+                    if (readings.isEmpty()) {
+                        detail(Localization.text(lang, "لا توجد قراءات مسابر بعد", "No prospector readings yet"))
+                    } else {
+                        for (r in readings) {
+                            infoCard(
+                                Localization.text(
+                                    lang,
+                                    "قراءة مسبار: ${r.resource.nameAr} نقاء ${r.purityPct}% (${r.grade.nameAr}) غزارة ${String.format("%.2f", r.richness)}",
+                                    "Prospector: ${r.resource.nameEn} purity ${r.purityPct}% (${r.grade.nameEn}) richness ${String.format("%.2f", r.richness)}"
+                                )
+                            )
+                        }
+                    }
+                    detail(
+                        Localization.text(
+                            lang,
+                            "المسابر النشطة: ${p.collectorDrones.size}/4 — كل مسبار يجمع الشظايا تلقائياً لمدة دقيقة",
+                            "Active collectors: ${p.collectorDrones.size}/4 — each sweeps fragments for a minute"
+                        )
+                    )
+                }
+                2 -> {
+                    // ---------- Refinery
+                    sectionTitle(Localization.refineryTitle(lang))
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            Localization.refineryNetValueLabel(lang, engine.refineryNetValue()),
+                            Localization.refineryNetValueLabel(lang, engine.refineryNetValue())
+                        ), 0xFF34D399.toInt()
+                    )
+                    val hopperTxt = if (p.extractedOrePool.isEmpty()) {
+                        Localization.text(lang, "الحظيرة فارغة — استخرج شظايا أولاً", "Hopper empty — extract fragments first")
+                    } else {
+                        p.extractedOrePool.entries.joinToString("\n") { (r, a) ->
+                            Localization.text(lang, "${r.nameAr}: $a", "${r.nameEn}: $a")
+                        }
+                    }
+                    infoCard(hopperTxt)
+                    val binsTxt = if (p.refineryBins.isEmpty()) {
+                        Localization.text(lang, "خانات الفصل فارغة", "Separation bins empty")
+                    } else {
+                        p.refineryBins.entries.joinToString("\n") { (r, a) ->
+                            Localization.text(lang, "${r.nameAr}: $a وحدة", "${r.nameEn}: $a units")
+                        }
+                    }
+                    infoCard(binsTxt)
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "حرارة المصفاة ${p.refineryHeatPct.toInt()}% • الكفاءة ${p.refineryEfficiencyPct.toInt()}% • ${if (p.refineryRunning) "تعمل" else "متوقفة"}",
+                            "Refinery heat ${p.refineryHeatPct.toInt()}% • Efficiency ${p.refineryEfficiencyPct.toInt()}% • ${if (p.refineryRunning) "RUNNING" else "IDLE"}"
+                        )
+                    )
+                    actionButton(Localization.btnDumpRefinery(lang)) { engine.dumpOreIntoRefinery() }
+                    actionButton(Localization.btnRunRefinery(lang), 0xFF166534.toInt()) { engine.runRefinery() }
+                    val hist = p.oreQualityHistory.takeLast(10)
+                    if (hist.isNotEmpty()) {
+                        detail(
+                            Localization.text(
+                                lang,
+                                "سجل النقاء: ${hist.joinToString(" ")}",
+                                "Purity log: ${hist.joinToString(" ")}"
+                            )
+                        )
+                    }
+                }
+                3 -> {
+                    // ---------- Field & sites
+                    sectionTitle(Localization.mineTabField(lang))
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "فئة الموقع: ${sys.extractionSiteTier.nameAr} ${sys.extractionSiteTier.badge}\n" +
+                                "مكافأة إنتاج ×${String.format("%.2f", sys.extractionSiteTier.yieldMult)} • خطر قراصنة ×${String.format("%.2f", sys.extractionSiteTier.pirateMult)}",
+                            "Site tier: ${sys.extractionSiteTier.nameEn} ${sys.extractionSiteTier.badge}\n" +
+                                "Yield ×${String.format("%.2f", sys.extractionSiteTier.yieldMult)} • Pirate threat ×${String.format("%.2f", sys.extractionSiteTier.pirateMult)}"
+                        ), 0xFFF59E0B.toInt()
+                    )
+                    actionButton(Localization.btnDeployPlatform(lang)) { engine.deployMiningPlatform() }
+                    actionButton(Localization.btnCollectPlatform(lang), 0xFF166534.toInt()) { engine.collectPlatformYield() }
+                    actionButton(Localization.btnRingHotspotScan(lang)) { engine.scanRingHotspots() }
+                    actionButton(Localization.btnHailMiningTruck(lang)) { engine.hailMiningTruck() }
+                    actionButton(Localization.btnSellAsteroidMap(lang)) { engine.sellAsteroidMap() }
+                    for (pl in p.miningPlatforms) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "منصة ${pl.resource.nameAr}: ${pl.storedOre} طن • ${String.format("%.1f", pl.ratePerMin)} طن/دقيقة",
+                                "Platform ${pl.resource.nameEn}: ${pl.storedOre} t • ${String.format("%.1f", pl.ratePerMin)} t/min"
+                            )
+                        )
+                    }
+                    for (hs in p.ringHotspots.takeLast(4)) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "بقعة: ${hs.planetNameAr} — ${hs.resource.nameAr} ×${String.format("%.2f", hs.richness)}",
+                                "Hotspot: ${hs.planetNameEn} — ${hs.resource.nameEn} ×${String.format("%.2f", hs.richness)}"
+                            ), 0xFF38BDF8.toInt()
+                        )
+                    }
+                    val rival = sys.rivalMiners.firstOrNull { it.alive }
+                    if (rival != null) {
+                        detail(
+                            Localization.text(
+                                lang,
+                                "عامل تعدين قريب: ${rival.callsignAr} (استخرج ${rival.tonsMined} طن)${if (rival.hostile) " — معادٍ!" else ""}",
+                                "Rival miner nearby: ${rival.callsignEn} (${rival.tonsMined} t mined)${if (rival.hostile) " — HOSTILE!" else ""}"
+                            )
+                        )
+                    }
+                }
+                4 -> {
+                    // ---------- Salvage & gas
+                    sectionTitle(Localization.mineTabSalvage(lang))
+                    actionButton(Localization.btnGasHarvest(lang)) { engine.harvestGasPocket() }
+                    actionButton(Localization.btnCometHarvest(lang)) { engine.harvestCometTail() }
+                    actionButton(Localization.btnSalvageCut(lang)) { engine.cutSalvageWreck() }
+                    actionButton(Localization.btnDarkMatterScoop(lang), 0xFF7C3AED.toInt()) { engine.scoopDarkMatter() }
+                    val gasList = sys.gasGiantPockets.take(3)
+                    if (gasList.isEmpty()) {
+                        detail(Localization.text(lang, "لا توجد عمالقة غازية هنا", "No gas giants in this system"))
+                    }
+                    for (g in gasList) {
+                        val distKm = (g.pos.distanceTo(engine.player.pos) / 1000.0).toInt()
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${g.planetNameAr}: ${g.gas.nameAr} • كثافة ${(g.density * 100).toInt()}% • ${distKm} كم" +
+                                    " • محصود ${g.harvested}/${g.maxHarvest}",
+                                "${g.planetNameEn}: ${g.gas.nameEn} • density ${(g.density * 100).toInt()}% • ${distKm} km" +
+                                    " • harvested ${g.harvested}/${g.maxHarvest}"
+                            )
+                        )
+                    }
+                    for (d in sys.neutronDebrisDisks) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${d.starKindLabelAr}: ${d.resource.nameAr} غزارة ×${String.format("%.2f", d.richness)} — محصود ${d.chunksScooped}",
+                                "${d.starKindLabelEn}: ${d.resource.nameEn} richness ×${String.format("%.2f", d.richness)} — scooped ${d.chunksScooped}"
+                            ), 0xFF7C3AED.toInt()
+                        )
+                    }
+                    for (w in sys.salvageWrecks.take(3)) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${w.nameAr}: ${w.scrapAmount} خردة + ${w.rareComponent.nameAr} • قُطع ${(w.cutProgress * 100).toInt()}%",
+                                "${w.nameEn}: ${w.scrapAmount} scrap + ${w.rareComponent.nameEn} • cut ${(w.cutProgress * 100).toInt()}%"
+                            ), if (w.salvaged) 0xFF334155.toInt() else 0xFFF87171.toInt()
+                        )
+                    }
+                    detail(
+                        Localization.text(
+                            lang,
+                            "الحصاد الغازي يتطلب الغوص تحت 320 كم من سطح العملاق. حصاد المادة المظلمة يستهلك الهيكل!",
+                            "Gas harvesting needs a dive under 320 km above the cloud deck. Dark-matter scooping damages the hull!"
+                        )
+                    )
+                }
+                else -> {
+                    // ---------- Career, contests & codex
+                    sectionTitle("${Localization.miningCareerTitle(lang)}: ${engine.miningRankTitle()}", 0xFF34D399.toInt())
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "خبرة التعدين ${p.miningSkillXp} • المستوى ${p.miningSkillLevel}/12 • إجمالي ${p.totalTonsMined} طن • قيمة الجلسة ${p.miningSessionCredits} CR",
+                            "Mining XP ${p.miningSkillXp} • Level ${p.miningSkillLevel}/12 • Total ${p.totalTonsMined} t • Session value ${p.miningSessionCredits} CR"
+                        )
+                    )
+                    actionButton(Localization.btnJoinContest(lang)) { engine.joinMiningContest() }
+                    for (c in p.miningContests) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${c.nameAr}\n${c.progressTons}/${c.targetTons} طن • نقابة منافسة ${c.rivalGuildProgress} طن • جائزة ${c.rewardCredits} CR",
+                                "${c.nameEn}\n${c.progressTons}/${c.targetTons} t • rival guild ${c.rivalGuildProgress} t • reward ${c.rewardCredits} CR"
+                            ), if (c.completed) 0xFF34D399.toInt() else 0xFF1E293B.toInt()
+                        )
+                    }
+                    actionButton(Localization.btnMiningTutorial(lang)) { engine.advanceMiningTutorial() }
+                    sectionTitle(Localization.codexMiningTitle(lang), 0xFFF59E0B.toInt())
+                    for (entry in engine.mineralCodexEntries()) {
+                        detail("• $entry")
+                    }
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "خرائط الكويكبات المباعة: ${p.asteroidMapListings.count { it.sold }} • بقع ممسوحة: ${p.hotspotScanCount} • تلوث حمضي: ${engine.acidCorrosionPct.toInt()}%",
+                            "Asteroid maps sold: ${p.asteroidMapListings.count { it.sold }} • hotspots scanned: ${p.hotspotScanCount} • acid corrosion: ${engine.acidCorrosionPct.toInt()}%"
+                        )
+                    )
+                }
+            }
+            refreshStatus()
+        }
+
+        fun rebuildTabs() {
+            tabRow.removeAllViews()
+            for (i in tabsAr.indices) {
+                val label = Localization.text(
+                    engine.language,
+                    listOf("لب", "مسابر", "مصفاة", "حقل", "حطام", "مهنة")[i],
+                    listOf("CORE", "DRONES", "REFINERY", "FIELD", "SALVAGE", "CAREER")[i]
+                )
+                val b = makeButton(
+                    ctx, label,
+                    bgColor = if (i == activeTab) 0xFF0E7490.toInt() else 0xFF1E293B.toInt()
+                ) {
+                    activeTab = i
+                    rebuildTabs()
+                    buildTab()
+                }
+                b.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = 4
+                }
+                tabRow.addView(b)
+            }
+        }
+
+        rebuildTabs()
+        buildTab()
+
+        dialog = AlertDialog.Builder(ctx)
+            .setView(root)
+            .setPositiveButton(Localization.text(engine.language, "إغلاق", "CLOSE"), null)
+            .create()
+
+        dialog.setOnDismissListener {
+            engine.paused = false
+            onSaved()
+        }
+        dialog.show()
+    }
+
 }

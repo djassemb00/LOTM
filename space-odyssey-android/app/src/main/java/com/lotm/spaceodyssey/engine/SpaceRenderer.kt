@@ -1272,6 +1272,71 @@ class SpaceRenderer(
             }
             s.setFloat("uFlash", 0f)
 
+
+            // Section 10 (#466, #469, #485, #489): Mining scene dressing — dust clouds,
+            // giant mining trucks and rival prospectors working the belt.
+            for (cloud in sys.dustClouds) {
+                if (cloud.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val cloudR = (260.0 + cloud.density * 900.0).toFloat()
+                Mat4.composeTRS(
+                    (cloud.pos - smoothCamPos).toVec3(),
+                    Quat.fromAxisAngle(Vec3(0.1f, 1f, 0.2f), engine.totalTime * 0.08f),
+                    Vec3(cloudR, cloudR * 0.6f, cloudR),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", cloud.colorR, cloud.colorG, cloud.colorB)
+                s.setFloat("uEmissive", 0.10f + cloud.density * 0.22f)
+                drawLitObject(s, dwarfMoltenModel ?: asteroidModels[2], asteroidMeshes[1], 0.18f)
+            }
+
+            for (truck in sys.miningTrucks) {
+                if (truck.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                Mat4.composeTRS(
+                    (truck.pos - smoothCamPos).toVec3(),
+                    Quat.fromAxisAngle(Vec3(0.2f, 1f, 0.1f), truck.spinAngle),
+                    Vec3(260f, 260f, 260f),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", 1.02f, 0.86f, 0.52f)
+                s.setFloat("uEmissive", 0.16f + 0.08f * sin(engine.totalTime * 3f))
+                drawLitObject(s, cargoTugModel ?: vanguardModel ?: asteroidModels[1], asteroidMeshes[1], 0.4f)
+            }
+
+            for (rival in sys.rivalMiners) {
+                if (!rival.alive) continue
+                if (rival.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                Mat4.composeTRS(
+                    (rival.pos - smoothCamPos).toVec3(),
+                    rival.orientation,
+                    Vec3(72f, 72f, 72f),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                if (rival.hostile) s.setVec3("uTintColor", 1.15f, 0.42f, 0.36f) else s.setVec3("uTintColor", 0.72f, 1.05f, 0.66f)
+                s.setFloat("uEmissive", 0.08f)
+                drawLitObject(s, pirateMinerModel ?: pirateScoutModel, asteroidMeshes[0], 0.3f)
+            }
+
+            for (wreck10 in sys.salvageWrecks) {
+                if (wreck10.salvaged) continue
+                if (wreck10.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val wr = wreck10.radiusMeters.toFloat()
+                Mat4.composeTRS(
+                    (wreck10.pos - smoothCamPos).toVec3(),
+                    Quat.fromAxisAngle(Vec3(0.4f, 0.8f, 0.3f), engine.totalTime * 0.05f),
+                    Vec3(wr, wr, wr),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", 0.68f, 0.62f, 0.58f)
+                s.setFloat("uEmissive", 0.06f + wreck10.cutProgress * 0.35f)
+                val wreckIdx = abs(wreck10.id.hashCode() + sys.seed.toInt()) % 9
+                drawLitObject(s, wreckModels[wreckIdx], wreckMesh, 0.55f)
+            }
+            s.setFloat("uEmissive", 0.04f)
+
             // Active Comets (Close-Range 3D Icy Spiky Comet Nucleus!)
             for (c in sys.comets) {
                 if (c.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue

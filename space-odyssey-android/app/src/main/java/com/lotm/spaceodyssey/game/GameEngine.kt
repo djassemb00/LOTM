@@ -71,6 +71,16 @@ class GameEngine(
     @Volatile var boostHeld: Boolean = false
     @Volatile var fireLaserHeld: Boolean = false
     @Volatile var mineScanHeld: Boolean = false
+    // Section 10 mining runtime flags (#451-#500)
+    @Volatile var miningLaserHeld: Boolean = false
+    @Volatile var tractorOverdrive: Boolean = false
+    var pulseWaveTimer: Float = 0f
+    var miningFogDensity: Float = 0f
+    var acidCorrosionPct: Float = 0f
+    var asteroidCollisionAlarm: Boolean = false
+    var truckHailAvailable: Boolean = false
+    var binaryCollisionTimer: Float = 30f
+    var bioEnergyCharged: Float = 0f
 
     @Volatile private var pendingYawDelta: Float = 0f
     @Volatile private var pendingPitchDelta: Float = 0f
@@ -638,6 +648,7 @@ class GameEngine(
             updateSection7Systems(dt, sys)
             updateSection8Systems(dt, sys)
             updateSection9Economy(dt, sys)
+            updateSection10Mining(dt, sys)
             updateWingman(dt, sys)
             updateProbesAndDebris(dt, sys)
             updateWeaponsAndMining(dt, sys)
@@ -1711,6 +1722,8 @@ class GameEngine(
 
         miningBeamTarget = null
         miningBeamProgress = 0f
+        // Section 10 (#475): the mining laser only heats up while actually cutting rock.
+        player.miningLaserHeld = false
         if (mineScanHeld) {
             // Section 2 (#84): Tractor Beam pulls LootPods and nearby debris smoothly toward ship!
             for (pod in lootPods) {
@@ -1730,13 +1743,58 @@ class GameEngine(
                 val toAst = (ast.pos - player.pos).normalized()
                 if (toAst.dot(fwdD) > 0.30 || ast.pos.distanceTo(player.pos) < 1_500.0) {
                     miningBeamTarget = ast.pos
-                    ast.hp -= player.miningPower() * dt
+                    // Section 10 (#462, #474, #475): hardness class & laser tier scale the cut rate.
+                    val astCls = asteroidClassOf(ast)
+                    val beamDmg = effectiveMiningPower() / astCls.hardnessMult
+                    ast.hp -= beamDmg * dt
                     ast.hitFlash = 0.6f
+                    player.miningLaserHeld = true
                     miningBeamProgress = (1f - (ast.hp / ast.maxHp)).coerceIn(0f, 1f)
                     soundEngine?.playMiningPulse()
                     if (Random.nextFloat() < 0.35f) {
                         val relAst = (ast.pos - player.pos).toVec3()
                         particles.emitSparks(relAst, ast.oreType.colorR, ast.oreType.colorG, ast.oreType.colorB, 2)
+                    }
+                    // (#469) The beam kicks up a lingering asteroid dust cloud.
+                    if (Random.nextFloat() < dt * 0.8f && sys.dustClouds.size < 24) {
+                        sys.dustClouds.add(
+                            AsteroidDustCloud(
+                                id = "dust_${ast.id}_${sys.dustClouds.size}",
+                                pos = ast.pos,
+                                life = 70f,
+                                density = 0.45f,
+                                colorR = ast.oreType.colorR,
+                                colorG = ast.oreType.colorG,
+                                colorB = ast.oreType.colorB
+                            )
+                        )
+                    }
+                    // (#463) Overheating the beam on a volatile asteroid detonates the gas pocket.
+                    val interior = interiorFor(ast)
+                    if (interior.hasGasPocket && player.miningHeatPct > 92f && Random.nextFloat() < dt * 0.9f) {
+                        executeOreBurst(ast, 4)
+                        ast.hp = 0f
+                        interior.fractured = true
+                        onAsteroidDestroyed(ast)
+                        showBanner(
+                            Localization.text(
+                                language,
+                                "أفرطت في تسخين الكويكب فانفجر جيب الغاز بداخله!",
+                                "You overheated the asteroid and its gas pocket blew apart!"
+                            ),
+                            2.8f
+                        )
+                        return
+                    }
+                    // (#452, #453) Ore trickles into the hopper as the rock erodes.
+                    if (Random.nextFloat() < dt * 1.2f) {
+                        player.extractedOrePool[ast.oreType] =
+                            (player.extractedOrePool[ast.oreType] ?: 0) + 1
+                        player.miningSessionTons += 1
+                        player.totalTonsMined += 1
+                        player.miningSkillXp += 4
+                        recorderAddTons(1)
+                        player.extractedOreValue = refineryNetValue()
                     }
                     if (!ast.alive) {
                         onAsteroidDestroyed(ast)
@@ -6558,6 +6616,1234 @@ class GameEngine(
         }
     }
 
+
+    // =========================================================================
+    // Section 10: Advanced Mining & Resource Extraction (451-500)
+    // =========================================================================
+
+    /** Market price helper shared by refinery & mining economy. */
+    private fun miningUnitPrice(res: ResourceType): Int =
+        (res.baseValue * 1.05f).toInt().coerceAtLeast(10)
+
+    fun asteroidClassOf(ast: Asteroid): AsteroidClass =
+        currentSystem().extractionClassByAsteroid[ast.id] ?: AsteroidClass.ROCKY
+
+    fun interiorFor(ast: Asteroid): AsteroidInterior {
+        val sys = currentSystem()
+        return sys.asteroidInteriors.getOrPut(ast.id) {
+            AsteroidInterior(
+                asteroidId = ast.id,
+                coreResource = ast.oreType,
+                corePurityPct = 40 + Random.nextInt(60),
+                hasDiamondCore = ast.radiusMeters > 170.0 && Random.nextFloat() < 0.25f,
+                hasGasPocket = Random.nextFloat() < 0.2f,
+                hasIronCore = Random.nextFloat() < 0.15f
+            )
+        }
+    }
+
+    /** (#474) Mining laser tier selection. */
+    fun cycleMiningLaser(): String {
+        synchronized(stateLock) {
+            val all = MiningLaserType.entries
+            val next = all[(player.equippedMiningLaser.ordinal + 1) % all.size]
+            player.equippedMiningLaser = next
+            soundEngine?.playClick()
+            val msg = Localization.text(
+                language,
+                "ليزر التعدين: ${next.nameAr} — ${next.descAr}",
+                "Mining Laser: ${next.nameEn} — ${next.descEn}"
+            )
+            showBanner(msg, 2.6f)
+            return msg
+        }
+    }
+
+    fun buyMiningLaser(type: MiningLaserType): String {
+        synchronized(stateLock) {
+            if (player.equippedMiningLaser == type) {
+                return Localization.text(language, "هذا الليزر مُركّب بالفعل", "That laser is already fitted")
+            }
+            if (player.credits < type.price) {
+                return Localization.text(
+                    language,
+                    "لا تملك ${type.price} CR لشراء ${type.nameAr}",
+                    "Need ${type.price} CR to buy ${type.nameEn}"
+                )
+            }
+            player.credits -= type.price
+            player.equippedMiningLaser = type
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "تم تركيب ${type.nameAr} مقابل ${type.price} CR",
+                "Fitted ${type.nameEn} for ${type.price} CR"
+            )
+        }
+    }
+
+    /** (#475) Effective laser power: tier, power-focus WEP bonus and heat throttling. */
+    fun effectiveMiningPower(): Float {
+        val laser = player.equippedMiningLaser
+        val wepBonus = if (player.powerFocus == PowerFocus.WEP) 1.32f else 1.0f
+        val heatPenalty = (1f - (player.miningHeatPct / 100f) * 0.55f).coerceIn(0.35f, 1f)
+        return player.miningPower() * laser.powerMult * wepBonus * heatPenalty
+    }
+
+    /** (#451, #452, #453) Fire a seismic charge / displacement missile at the locked asteroid. */
+    fun fireSeismicCharge(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val target = sys.asteroids
+                .filter { it.alive }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا يوجد كويكب في المدى", "No asteroid in range")
+            if (target.pos.distanceTo(player.pos) > player.scanRangeMeters() * 1.6) {
+                return Localization.text(language, "الكويكب بعيد جداً لزرع شحنة", "Asteroid too far to plant a charge")
+            }
+            val interior = interiorFor(target)
+            if (interior.fractured) {
+                return Localization.text(language, "هذا الكويكب مُفتّت بالفعل", "That asteroid is already fractured")
+            }
+            if (player.specialOrdnanceAmmo <= 0) {
+                return Localization.text(
+                    language,
+                    "لا تملك صواريخ إزاحة باطنية! اشترِها من المحطة",
+                    "No subsurface displacement missiles! Buy at a station"
+                )
+            }
+            player.specialOrdnanceAmmo -= 1
+            interior.crackStage += 1
+            target.hitFlash = 1f
+            // (#463) Volatile gas pockets can detonate right in your face.
+            if (interior.hasGasPocket && Random.nextFloat() < 0.38f) {
+                val blast = 22f + Random.nextFloat() * 26f
+                player.hull = (player.hull - blast).coerceAtLeast(1f)
+                executeOreBurst(target, 6)
+                interior.fractured = true
+                onAsteroidDestroyed(target)
+                soundEngine?.playExplosion()
+                val msg = Localization.text(
+                    language,
+                    "انفجر جيب غاز متفجر! ضرر ${blast.toInt()} للهيكل لكن الخام تناثر",
+                    "Volatile gas pocket detonated! ${blast.toInt()} hull damage, but ore scattered"
+                )
+                showBanner(msg, 3.2f)
+                return msg
+            }
+            // (#468) Progressive orange fracture glow, then a clean split.
+            if (interior.crackStage >= 2 || interior.corePurityPct < 55) {
+                interior.fractured = true
+                val coreRes = interior.coreResource
+                val coreYield = 3 + Random.nextInt(4)
+                // (#451) The diamond core is exposed once the shell is blasted apart.
+                if (interior.hasDiamondCore) {
+                    player.addCargo(ResourceType.LOW_TEMP_DIAMOND, 2)
+                    player.lowTempDiamondsFound += 2
+                    if (coreRes == ResourceType.PAINITE || Random.nextFloat() < 0.3f) {
+                        player.addCargo(ResourceType.PAINITE, 1)
+                        player.painiteFound += 1
+                    }
+                }
+                // (#471) Luminous crystals inside giant hollow cores.
+                if (target.radiusMeters > 170.0) {
+                    player.addCargo(ResourceType.OPAL, 1 + Random.nextInt(2))
+                }
+                // (#478) Ancient capsules & frozen organisms buried for millennia.
+                if (interior.hasLatentOrganism) {
+                    player.secondaryCurrency += 2
+                    player.exobiologySamplesCount += 1
+                    player.credits += 640
+                }
+                // (#493) Unbreakable iron cores cannot be excavated — smart orbit required.
+                if (!interior.hasIronCore) player.addCargo(coreRes, coreYield)
+                // (#489) Deep-core frost cloud chills the ship on entry.
+                sys.dustClouds.add(
+                    AsteroidDustCloud(
+                        id = "frost_${target.id}_${sys.dustClouds.size}",
+                        pos = target.pos,
+                        life = 120f,
+                        density = 0.9f,
+                        colorR = 0.62f,
+                        colorG = 0.86f,
+                        colorB = 1.0f
+                    )
+                )
+                onAsteroidDestroyed(target)
+                soundEngine?.playExplosion()
+                executeOreBurst(target, 4)
+                gainXp(70)
+                val coreName = Localization.text(language, coreRes.nameAr, coreRes.nameEn)
+                val msg = Localization.text(
+                    language,
+                    "تفتّت الكويكب! اللب مكشوف: $coreName (+$coreYield)${if (interior.hasDiamondCore) " ونواة ألماس!" else ""}",
+                    "Asteroid fractured! Exposed core: $coreName (+$coreYield)${if (interior.hasDiamondCore) " plus a diamond core!" else ""}"
+                )
+                showBanner(msg, 3.2f)
+                return msg
+            }
+            soundEngine?.playMissile()
+            val msg = Localization.text(
+                language,
+                "شحنة زلزالية مزروعة — الشروخ تتوهج برتقالياً (${interior.crackStage}/2)",
+                "Seismic charge planted — fractures glow orange (${interior.crackStage}/2)"
+            )
+            showBanner(msg, 2.6f)
+            return msg
+        }
+    }
+
+    /** (#452) Arm & detonate a subsurface displacement missile with timed precision. */
+    fun detonateSubsurfacePocket(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val pocket = sys.subsurfacePockets
+                .filter { !it.cracked }
+                .minByOrNull { p ->
+                    val ast = sys.asteroids.firstOrNull { it.id == p.asteroidId }
+                    ast?.pos?.distanceSqTo(player.pos) ?: Double.MAX_VALUE
+                }
+                ?: return Localization.text(language, "لا توجد جيوب باطنية قريبة", "No subsurface pockets nearby")
+            val ast = sys.asteroids.firstOrNull { it.id == pocket.asteroidId }
+            if (ast == null || ast.pos.distanceTo(player.pos) > player.scanRangeMeters() * 1.6) {
+                return Localization.text(language, "الجيب الباطني خارج المدى", "Subsurface pocket out of range")
+            }
+            // Timing window: hold the charge within ±35% of the ideal detonation time.
+            pocket.armedIn += 0.35f
+            val timingError = kotlin.math.abs(pocket.armedIn - pocket.requireMs) / pocket.requireMs
+            pocket.cracked = true
+            val recovered = (pocket.amount * (1f - timingError * 0.7f).coerceIn(0.25f, 1f)).toInt().coerceAtLeast(1)
+            player.addCargo(pocket.resource, recovered)
+            player.extractedOrePool[pocket.resource] = (player.extractedOrePool[pocket.resource] ?: 0) + recovered
+            ast.hitFlash = 1f
+            soundEngine?.playExplosion()
+            val resName = Localization.text(language, pocket.resource.nameAr, pocket.resource.nameEn)
+            val qualityPct = ((1f - timingError) * 100).toInt().coerceIn(0, 100)
+            val msg = Localization.text(
+                language,
+                "صواريخ إزاحة باطنية: استُخرج $recovered $resName (دقة التوقيت $qualityPct%)",
+                "Subsurface displacement: recovered $recovered $resName (timing accuracy $qualityPct%)"
+            )
+            showBanner(msg, 3.0f)
+            recordOreQuality(qualityPct)
+            return msg
+        }
+    }
+
+    /** (#454) Launch a prospector drone to survey an asteroid's exact composition. */
+    fun launchProspectorDrone(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val target = sys.asteroids
+                .filter { it.alive }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا يوجد كويكب لتحليله", "No asteroid to analyse")
+            if (target.pos.distanceTo(player.pos) > player.scanRangeMeters() * 2.2) {
+                return Localization.text(language, "الكويكب خارج مدى المسابر", "Asteroid beyond prospector range")
+            }
+            val interior = interiorFor(target)
+            val purity = (interior.corePurityPct + Random.nextInt(12) - 6).coerceIn(8, 100)
+            val richness = (0.7f + interior.corePurityPct / 120f) * asteroidClassOf(target).yieldMult
+            val reading = ProspectorReading(
+                asteroidId = target.id,
+                resource = interior.coreResource,
+                purityPct = purity,
+                richness = richness,
+                grade = OreGrade.fromPurity(purity)
+            )
+            player.prospectorReadings.add(reading)
+            if (player.prospectorReadings.size > 12) player.prospectorReadings.removeAt(0)
+            player.oreGrades[interior.coreResource] = reading.grade
+            soundEngine?.playScanComplete()
+            gainXp(45)
+            val resName = Localization.text(language, interior.coreResource.nameAr, interior.coreResource.nameEn)
+            val msg = Localization.text(
+                language,
+                "مسبار التحليل: $resName نقاء $purity% (${reading.grade.nameAr}) — الغزارة ${String.format("%.2f", richness)}",
+                "Prospector drone: $resName purity $purity% (${reading.grade.nameEn}) — richness ${String.format("%.2f", richness)}"
+            )
+            showBanner(msg, 3.2f)
+            return msg
+        }
+    }
+
+    /** (#455) Deploy a collector drone that hoovers up floating fragments. */
+    fun deployCollectorDrone(): String {
+        synchronized(stateLock) {
+            if (player.limpetsOwned <= 0) {
+                return Localization.text(language, "نفدت مسابر الجمع (Limpets)!", "Out of collector limpets!")
+            }
+            if (player.collectorDrones.size >= 4) {
+                return Localization.text(language, "الحد الأقصى 4 مسابر جمع نشطة", "Max 4 active collector drones")
+            }
+            player.limpetsOwned -= 1
+            player.collectorDrones.add(
+                CollectorDrone(
+                    id = "collector_${player.collectorDronesDeployed}_${Random.nextInt(9999)}",
+                    pos = player.pos + player.orientation.forwardDouble() * 40.0,
+                    life = 60f
+                )
+            )
+            player.collectorDronesDeployed += 1
+            soundEngine?.playClick()
+            val msg = Localization.text(
+                language,
+                "تم إطلاق مسبار جمع! المتبقي: ${player.limpetsOwned}",
+                "Collector drone launched! Remaining: ${player.limpetsOwned}"
+            )
+            showBanner(msg, 2.4f)
+            return msg
+        }
+    }
+
+    /** Spawns collectable ore chunks around an asteroid (used by every mining verb). */
+    private fun executeOreBurst(ast: Asteroid, count: Int) {
+        repeat(count) { i ->
+            val off = Vec3d(
+                (Random.nextDouble() - 0.5) * 220.0,
+                (Random.nextDouble() - 0.5) * 220.0,
+                (Random.nextDouble() - 0.5) * 220.0
+            )
+            lootPods.add(
+                LootPod(
+                    id = "ore10_${ast.id}_${i}_${Random.nextInt(9999)}",
+                    pos = ast.pos + off,
+                    vel = off * 0.42,
+                    resourceType = ast.oreType,
+                    resourceAmount = 1,
+                    credits = miningUnitPrice(ast.oreType) / 4,
+                    life = 65f
+                )
+            )
+        }
+    }
+
+    /** (#485) Logbook of recovered ore quality (last 30 samples). */
+    private fun recordOreQuality(pct: Int) {
+        player.oreQualityHistory.add(pct.coerceIn(0, 100))
+        if (player.oreQualityHistory.size > 30) player.oreQualityHistory.removeAt(0)
+        if (player.oreQualityHistory.isNotEmpty()) {
+            player.refineryNetValue = player.refineryBins.entries.sumOf { (res, amt) ->
+                amt * (miningUnitPrice(res) * 1.42f).toInt()
+            } + player.extractedOrePool.entries.sumOf { (r, a) -> a * miningUnitPrice(r) }
+        }
+    }
+
+    /** (#458) Dive into a gas giant's upper layers and scoop helium-3 / deuterium. */
+    fun harvestGasPocket(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val pocket = sys.gasGiantPockets
+                .filter { it.harvested < it.maxHarvest }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا يوجد عملاق غازي قابل للحصاد", "No harvestable gas giant")
+            val dist = pocket.pos.distanceTo(player.pos)
+            val pName = Localization.text(language, pocket.planetNameAr, pocket.planetNameEn)
+            // Deep-atmosphere dive requires flying tight to the cloud deck.
+            if (dist > 320_000.0) {
+                return Localization.text(
+                    language,
+                    "اقترب من طبقات $pName الغازية (أقل من 320 كم) لحصاد الغاز",
+                    "Dive within 320 km of $pName's cloud deck to scoop gas"
+                )
+            }
+            if (player.supercruiseActive) {
+                return Localization.text(language, "اخرج من السوبر-كروز للحصاد", "Exit supercruise to harvest gas")
+            }
+            val scoop = (6 + Random.nextInt(8)) * pocket.density
+            val amount = scoop.toInt().coerceAtLeast(1)
+            val added = player.addCargo(pocket.gas, amount)
+            pocket.harvested += added
+            player.gasScoopCount += added
+            if (pocket.gas == ResourceType.HELIUM3) player.deuteriumScooped += 0
+            if (pocket.gas == ResourceType.DEUTERIUM) player.deuteriumScooped += added
+            if (pocket.gas == ResourceType.TRITIUM) player.tritiumScooped += added
+            // Aerodynamic friction heats the hull during the dive.
+            player.heat = (player.heat + 9f).coerceAtMost(155f)
+            val gasName = Localization.text(language, pocket.gas.nameAr, pocket.gas.nameEn)
+            soundEngine?.playScanComplete()
+            gainXp(35)
+            val msg = Localization.text(
+                language,
+                "حصاد غازي من $pName: +$added $gasName",
+                "Gas harvesting at $pName: +$added $gasName"
+            )
+            showBanner(msg, 3.0f)
+            return msg
+        }
+    }
+
+    /** (#459) Fly through an active comet's ion tail to collect ice and residual energy. */
+    fun harvestCometTail(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val comet = sys.comets.minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا يوجد مذنب في هذا النظام", "No comet in this system")
+            if (comet.pos.distanceTo(player.pos) > comet.scanRangeMeters() * 0.55) {
+                return Localization.text(language, "اقترب من ذيل المذنب المتأين", "Approach the comet's ion tail")
+            }
+            val state = player.cometHarvests.getOrPut(comet.id) { CometHarvestState(comet.id) }
+            state.tailIceCollected += 2 + Random.nextInt(3)
+            state.residualHeatEnergy += 12f + Random.nextFloat() * 18f
+            player.addCargo(ResourceType.PURE_WATER, 2)
+            player.addCargo(ResourceType.METHANE_CLATHRATE, 1)
+            // Residual heat energy recharges shields (thermal mining).
+            player.shield = (player.shield + state.residualHeatEnergy * 0.6f).coerceAtMost(player.maxShield())
+            player.heat = (player.heat - 12f).coerceAtLeast(0f)
+            soundEngine?.playScanComplete()
+            gainXp(30)
+            val msg = Localization.text(
+                language,
+                "حصاد حراري من ذيل المذنب: +2 ماء نقي، +1 هيدرات ميثان، ودروع مشحونة +${(state.residualHeatEnergy * 0.6f).toInt()}",
+                "Thermal comet-tail harvest: +2 water, +1 methane clathrate, shields +${(state.residualHeatEnergy * 0.6f).toInt()}"
+            )
+            showBanner(msg, 3.2f)
+            return msg
+        }
+    }
+
+    /** (#460) Cut apart a capital-ship wreck with plasma salvage cutters. */
+    fun cutSalvageWreck(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val wreck = sys.salvageWrecks
+                .filter { !it.salvaged }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا يوجد حطام حربي قريب", "No war wreck nearby")
+            if (wreck.pos.distanceTo(player.pos) > player.scanRangeMeters() * 2.0) {
+                return Localization.text(language, "الحطام خارج مدى أشعة القطع", "Wreck outside cutter range")
+            }
+            wreck.cutProgress += 0.34f
+            soundEngine?.playMiningPulse()
+            val wName = Localization.text(language, wreck.nameAr, wreck.nameEn)
+            if (wreck.cutProgress < 1f) {
+                val msg = Localization.text(
+                    language,
+                    "أشعة القطع البلازمية تقصّ $wName ... ${(wreck.cutProgress * 100).toInt()}%",
+                    "Plasma cutters slicing $wName ... ${(wreck.cutProgress * 100).toInt()}%"
+                )
+                showBanner(msg, 2.2f)
+                return msg
+            }
+            wreck.salvaged = true
+            val scrap = wreck.scrapAmount
+            val addedScrap = player.addCargo(ResourceType.WAR_SALVAGE, scrap.coerceAtMost(28))
+            player.addCargo(wreck.rareComponent, 2)
+            player.warSalvageTons += addedScrap
+            player.scavengerSalvageTons += addedScrap
+            player.salvagedModuleCount += 1
+            player.credits += 260 + Random.nextInt(340)
+            gainXp(120)
+            soundEngine?.playScanComplete()
+            val compName = Localization.text(language, wreck.rareComponent.nameAr, wreck.rareComponent.nameEn)
+            val msg = Localization.text(
+                language,
+                "تم تفكيك $wName: +$addedScrap خردة حربية و +2 $compName",
+                "$wName dismantled: +$addedScrap war salvage & +2 $compName"
+            )
+            showBanner(msg, 3.4f)
+            return msg
+        }
+    }
+
+    /** (#461) Overcharge the tractor beam to haul a small asteroid or pod toward the ship. */
+    fun toggleTractorBeam(): String {
+        synchronized(stateLock) {
+            tractorOverdrive = !tractorOverdrive
+            soundEngine?.playClick()
+            val msg = Localization.text(
+                language,
+                if (tractorOverdrive) "حزمة الجر الفيزيائية: مكبّر القوة مُفعّل (سحب 3×)" else "حزمة الجر: الوضع العادي",
+                if (tractorOverdrive) "Physical tractor beam: overdrive engaged (3× pull)" else "Tractor beam: normal mode"
+            )
+            showBanner(msg, 2.2f)
+            return msg
+        }
+    }
+
+    /** (#456) Pulse Wave Analyzer — lights up rich asteroids in gold & orange. */
+    fun pulseWaveAnalyze(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            pulseWaveTimer = 8f
+            val rich = sys.asteroids.filter {
+                it.alive && it.pos.distanceTo(player.pos) < player.scanRangeMeters() * 8.0 &&
+                    (sys.asteroidInteriors[it.id]?.corePurityPct ?: 0) >= 65
+            }
+            player.extractedOreValue = rich.size
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "ماسح النبضات: ${rich.size} كويكب غني مضيء بالذهبي/البرتقالي في المدى",
+                "Pulse Wave Analyzer: ${rich.size} high-value asteroids glowing gold/orange"
+            )
+            showBanner(msg, 3.0f)
+            return msg
+        }
+    }
+
+    /** (#470, #477) Dark Matter Scoop — a dangerous dive at the black hole's event horizon. */
+    fun scoopDarkMatter(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val disk = sys.neutronDebrisDisks.firstOrNull()
+                ?: return Localization.text(language, "لا يوجد قرص حطام نجمي هنا", "No stellar debris disk here")
+            val dist = player.pos.distance()
+            val horizon = sys.sunRadiusMeters * 3.2
+            if (dist > disk.outerRadiusMeters * 1.25) {
+                return Localization.text(
+                    language,
+                    "اقترب من القرص التراكمي (${(disk.outerRadiusMeters / 1000.0).toInt()} كم) لحصاد المادة المظلمة",
+                    "Approach the accretion disk (${(disk.outerRadiusMeters / 1000.0).toInt()} km) to scoop dark matter"
+                )
+            }
+            val isDark = disk.resource == ResourceType.DARK_MATTER
+            // (#477) The manoeuvre is genuinely dangerous: hull & heat damage per scoop.
+            val stress = ((horizon + 1.0) / dist).toFloat().coerceIn(0.2f, 4f)
+            player.hull = (player.hull - 12f * stress).coerceAtLeast(1f)
+            player.heat = (player.heat + 20f * stress).coerceAtMost(155f)
+            val amount = (2 + Random.nextInt(3) * disk.richness).toInt().coerceAtLeast(1)
+            player.addCargo(disk.resource, amount)
+            disk.chunksScooped += amount
+            if (isDark) player.darkMatterScooped += amount else player.neutroniumHarvested += amount
+            player.credits += amount * 140
+            soundEngine?.playScanComplete()
+            gainXp(90)
+            val resName = Localization.text(language, disk.resource.nameAr, disk.resource.nameEn)
+            val msg = Localization.text(
+                language,
+                "حصاد خطير: +$amount $resName (إجهاد هيكلي ${(12f * stress).toInt()})",
+                "Dangerous scoop: +$amount $resName (structural strain ${(12f * stress).toInt()})"
+            )
+            showBanner(msg, 3.2f)
+            return msg
+        }
+    }
+
+    /** (#472) Deploy an automated mining platform on a large asteroid. */
+    fun deployMiningPlatform(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val target = sys.asteroids
+                .filter { it.alive && it.radiusMeters >= 120.0 }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "تحتاج كويكباً كبيراً (120م+) لمنصة", "Need a large asteroid (120 m+)")
+            if (target.pos.distanceTo(player.pos) > player.scanRangeMeters() * 1.5) {
+                return Localization.text(language, "الكويكب بعيد جداً للمنصة", "Asteroid too far for a platform")
+            }
+            if (player.miningPlatforms.any { it.asteroidId == target.id }) {
+                return Localization.text(language, "توجد منصة على هذا الكويكب بالفعل", "A platform already sits on this asteroid")
+            }
+            if (player.credits < 5_000) {
+                return Localization.text(language, "المنصة تكلف 5,000 CR", "A platform costs 5,000 CR")
+            }
+            player.credits -= 5_000
+            player.miningPlatforms.add(
+                MiningPlatform(
+                    id = "platform_${player.miningPlatforms.size}_${Random.nextInt(9999)}",
+                    asteroidId = target.id,
+                    systemSeed = sys.seed,
+                    pos = target.pos,
+                    resource = target.oreType,
+                    ratePerMin = 1.1f + asteroidClassOf(target).yieldMult * 0.6f
+                )
+            )
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "منصة تعدين آلية مثبتة! ستعمل تلقائياً — عد لاحقاً لجني الإنتاج",
+                "Automated mining platform deployed! It works while you're away — return to collect"
+            )
+            showBanner(msg, 3.2f)
+            return msg
+        }
+    }
+
+    /** (#472) Collect the ore a platform has stockpiled. */
+    fun collectPlatformYield(): String {
+        synchronized(stateLock) {
+            if (player.miningPlatforms.isEmpty()) {
+                return Localization.text(language, "لا تملك منصات تعدين", "You own no mining platforms")
+            }
+            var total = 0
+            for (p in player.miningPlatforms) {
+                if (p.storedOre <= 0) continue
+                val taken = player.addCargo(p.resource, p.storedOre)
+                p.storedOre -= taken
+                total += taken
+            }
+            if (total == 0) {
+                return Localization.text(language, "لا يوجد إنتاج جاهز بعد (تحقق لاحقاً)", "No production ready yet (check back later)")
+            }
+            player.totalTonsMined += total
+            soundEngine?.playScanComplete()
+            gainXp(total * 8)
+            val msg = Localization.text(
+                language,
+                "جمع إنتاج المنصات: +$total طن خام",
+                "Collected platform output: +$total tons of ore"
+            )
+            showBanner(msg, 3.0f)
+            return msg
+        }
+    }
+
+    /** (#498) Surface Ring Hotspot Scanner — finds the richest belt points from orbit. */
+    fun scanRingHotspots(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val beacon = sys.miningBeacons.firstOrNull { it.id.startsWith("ring_") && !it.scanned }
+                ?: sys.miningBeacons.firstOrNull { !it.scanned }
+                ?: return Localization.text(language, "لا توجد بقع حلقية جديدة", "No new ring hotspots found")
+            beacon.scanned = true
+            player.hotspotScanCount += 1
+            player.ringHotspots.add(
+                RingHotspot(
+                    id = "hs_${beacon.id}",
+                    planetId = beacon.id,
+                    planetNameAr = beacon.nameAr,
+                    planetNameEn = beacon.nameEn,
+                    pos = beacon.pos,
+                    resource = beacon.resource,
+                    richness = beacon.richness,
+                    discovered = true
+                )
+            )
+            soundEngine?.playScanComplete()
+            gainXp(60)
+            val resName = Localization.text(language, beacon.resource.nameAr, beacon.resource.nameEn)
+            val msg = Localization.text(
+                language,
+                "بقعة حلقية: ${Localization.text(language, beacon.nameAr, beacon.nameEn)} — $resName غزارة ${String.format("%.2f", beacon.richness)}×",
+                "Ring hotspot: ${beacon.nameEn} — $resName richness ${String.format("%.2f", beacon.richness)}×"
+            )
+            showBanner(msg, 3.2f)
+            return msg
+        }
+    }
+
+    /** (#486) Sell asteroid location maps to mining institutions. */
+    fun sellAsteroidMap(): String {
+        synchronized(stateLock) {
+            if (player.asteroidMapListings.none { !it.sold }) seedAsteroidMaps()
+            val listing = player.asteroidMapListings.firstOrNull { !it.sold }
+                ?: return Localization.text(language, "لا توجد خرائط كويكبات للبيع", "No asteroid maps to sell")
+            listing.sold = true
+            player.credits += listing.valueCredits
+            player.geoDataCredits += listing.valueCredits
+            soundEngine?.playScanComplete()
+            val resName = Localization.text(language, listing.resource.nameAr, listing.resource.nameEn)
+            val msg = Localization.text(
+                language,
+                "بِعت خريطة كويكبات ($resName) إلى مؤسسة تعدين مقابل ${listing.valueCredits} CR",
+                "Sold an asteroid map ($resName) to a mining institution for ${listing.valueCredits} CR"
+            )
+            showBanner(msg, 3.0f)
+            return msg
+        }
+    }
+
+    fun seedAsteroidMaps() {
+        val sys = currentSystem()
+        player.asteroidMapListings.clear()
+        repeat(3) { i ->
+            val res = listOf(
+                ResourceType.PLATINUM, ResourceType.PAINITE, ResourceType.LOW_TEMP_DIAMOND, ResourceType.OPAL
+            ).random()
+            player.asteroidMapListings.add(
+                AsteroidMapListing(
+                    id = "map10_$i",
+                    systemNameAr = sys.nameAr,
+                    systemNameEn = sys.nameEn,
+                    resource = res,
+                    richness = 1.1f + Random.nextFloat() * 1.3f,
+                    valueCredits = 1_800 + Random.nextInt(4_200)
+                )
+            )
+        }
+    }
+
+    /** (#487) Weekly production contest against rival guilds. */
+    fun joinMiningContest(): String {
+        synchronized(stateLock) {
+            if (player.miningContests.none { !it.completed }) seedMiningContests()
+            val contest = player.miningContests.firstOrNull { !it.completed && it.progressTons == 0 }
+                ?: return Localization.text(language, "أنت مسجّل في تحدي الإنتاج الحالي", "You're already enrolled in a live contest")
+            soundEngine?.playClick()
+            val msg = Localization.text(
+                language,
+                "تحدي الإنتاج الأسبوعي: ${contest.nameAr} — استخرج ${contest.targetTons} طن مقابل ${contest.rewardCredits} CR",
+                "Weekly production contest: ${contest.nameEn} — mine ${contest.targetTons} tons for ${contest.rewardCredits} CR"
+            )
+            showBanner(msg, 3.4f)
+            return msg
+        }
+    }
+
+    fun seedMiningContests() {
+        player.miningContests.clear()
+        player.miningContests.add(
+            MiningContest(
+                id = "contest10_0",
+                nameAr = "تحدي نقابة عمال المناجم الأسبوعي",
+                nameEn = "Miners' Guild Weekly Production Challenge",
+                targetTons = 60,
+                rewardCredits = 12_000,
+                rivalGuildProgress = 18
+            )
+        )
+        player.miningContests.add(
+            MiningContest(
+                id = "contest10_1",
+                nameAr = "سباق الباينايت العظيم",
+                nameEn = "Great Painite Rush",
+                targetTons = 25,
+                rewardCredits = 24_000,
+                rivalGuildProgress = 9
+            )
+        )
+    }
+
+    /** (#499) Professional mining ranks unlocked by experience. */
+    fun miningRankTitle(): String {
+        val rank = when {
+            player.miningSkillLevel >= 10 -> Pair("بارون التعدين", "Mining Baron")
+            player.miningSkillLevel >= 7 -> Pair("خبير خامات نادرة", "Rare-Ore Expert")
+            player.miningSkillLevel >= 4 -> Pair("مهندس استخراج", "Extraction Engineer")
+            player.miningSkillLevel >= 2 -> Pair("عامل مناجم متمرس", "Seasoned Miner")
+            else -> Pair("مبتدئ تعدين", "Prospecting Novice")
+        }
+        return Localization.text(language, rank.first, rank.second)
+    }
+
+    /** (#500) Codex: which asteroid class & star type hosts each rare mineral. */
+    fun mineralCodexEntries(): List<String> {
+        return listOf(
+            Localization.text(language, "باينايت — كويكبات بلورية في مواقع HazRES عالية الخطورة", "Painite — crystalline asteroids in Hazardous RES"),
+            Localization.text(language, "ألماس منخفض الحرارة — نوى الكويكبات العملاقة والمذنبات النشطة", "Low-Temp Diamond — giant asteroid cores & active comets"),
+            Localization.text(language, "بلاتين — حقول معدنية صخرية حول النجوم البيضاء", "Platinum — metallic belts around white stars"),
+            Localization.text(language, "أوبال فضائي — قلوب الكويكبات المجوفة الفارغة", "Void Opal — hollow interiors of shattered planetoids"),
+            Localization.text(language, "تريتيوم — الطبقات العليا للعمالقة الغازية الزرقاء", "Tritium — upper layers of blue gas giants"),
+            Localization.text(language, "نيوترونيوم — أقراص الحطام حول النجوم النابضة والمغناطيرات", "Neutronium — debris disks around pulsars and magnetars"),
+            Localization.text(language, "مادة مظلمة — حافة أفق الثقوب السوداء فقط", "Dark Matter — only at black hole event horizons"),
+            Localization.text(language, "مونازيت — رمال الكويكبات الصحراوية المشعّة", "Monazite — radioactive sands on desert asteroids")
+        )
+    }
+
+    /** (#488) Beginner mining tutorial — 5 guided steps. */
+    fun advanceMiningTutorial(): String {
+        synchronized(stateLock) {
+            player.miningTutorialStep = (player.miningTutorialStep + 1) % 6
+            val (ar, en) = when (player.miningTutorialStep) {
+                0 -> Pair("١) وجّه الماسح نحو كويكب واضغط زر التعدين", "1) Aim the scanner at an asteroid and hold Mine")
+                1 -> Pair("٢) أطلق مسبار تحليل لمعرفة النقاء", "2) Launch a Prospector drone to read purity")
+                2 -> Pair("٣) ازرع شحنة زلزالية في الشقوق", "3) Plant a seismic charge into the fractures")
+                3 -> Pair("٤) أطلق مسباري جمع لالتقاط الشظايا", "4) Deploy collector drones to gather fragments")
+                4 -> Pair("٥) أفرغ الشظايا في المصفاة لتكرير سبائك", "5) Dump fragments into the refinery to refine alloys")
+                else -> Pair("✓ أكملت دورة التعدين الأساسية!", "✓ Basic mining loop complete!")
+            }
+            val msg = Localization.text(language, ar, en)
+            showBanner(msg, 3.0f)
+            return msg
+        }
+    }
+
+    /** (#457, #483, #496) Refinery hopper: dump floating ore, select a bin and refine. */
+    fun dumpOreIntoRefinery(): String {
+        synchronized(stateLock) {
+            if (player.extractedOrePool.isEmpty()) {
+                return Localization.text(language, "لا توجد شظايا في الحظيرة", "No fragments in the hopper")
+            }
+            var moved = 0
+            for ((res, amt) in player.extractedOrePool.toMap()) {
+                player.refineryBins[res] = (player.refineryBins[res] ?: 0) + amt
+                moved += amt
+            }
+            player.extractedOrePool.clear()
+            player.extractedOreValue = 0
+            player.refineryNetValue = player.refineryBins.entries.sumOf { (r, a) -> a * (miningUnitPrice(r) * 1.42f).toInt() }
+            if (player.refineryQueue.isEmpty()) player.refineryQueue.addAll(player.refineryBins.keys)
+            soundEngine?.playClick()
+            val msg = Localization.text(
+                language,
+                "تم تفريغ $moved وحدة في مصفاة الفصل — القيمة التقديرية ${player.refineryNetValue} CR",
+                "Dumped $moved units into the separation refinery — estimated value ${player.refineryNetValue} CR"
+            )
+            showBanner(msg, 2.8f)
+            return msg
+        }
+    }
+
+    /** (#457) Star the refinery: each bin yields pure alloy bars. */
+    fun runRefinery(): String {
+        synchronized(stateLock) {
+            if (player.refineryBins.values.sum() <= 0) {
+                return Localization.text(language, "المصفاة فارغة", "Refinery is empty")
+            }
+            player.refineryRunning = true
+            player.refineryHeatPct = 0f
+            soundEngine?.playMiningPulse()
+            val msg = Localization.text(language, "بدأت المصفاة فصل المعادن...", "Refinery separation started...")
+            showBanner(msg, 2.4f)
+            return msg
+        }
+    }
+
+    /** (#496) Live net value counter of everything sitting in the refinery bins. */
+    fun refineryNetValue(): Int {
+        val bins = player.refineryBins.entries.sumOf { (r, a) -> a * (miningUnitPrice(r) * 1.42f).toInt() }
+        val pool = player.extractedOrePool.entries.sumOf { (r, a) -> a * miningUnitPrice(r) }
+        val platforms = player.miningPlatforms.sumOf { p -> p.storedOre * miningUnitPrice(p.resource) }
+        return bins + pool + platforms
+    }
+
+    /** (#483) Refined bars land in the cargo hold as pure alloys. */
+    private fun completeRefineryCycle() {
+        var bars = 0
+        for ((res, amt) in player.refineryBins.toMap()) {
+            if (amt <= 0) continue
+            val refined = (amt * (player.refineryEfficiencyPct / 100f)).toInt().coerceAtLeast(1)
+            val output = when {
+                res == ResourceType.IRON || res == ResourceType.TITANIUM -> ResourceType.TITANIUM
+                res == ResourceType.GOLD || res == ResourceType.PLATINUM || res == ResourceType.PALLADIUM -> ResourceType.GOLD
+                else -> res
+            }
+            val taken = player.addCargo(output, refined)
+            player.refineryBins[res] = (amt - taken).coerceAtLeast(0)
+            bars += taken
+        }
+        player.refineryBins.entries.removeAll { it.value <= 0 }
+        player.refineryRunning = false
+        player.refineryHeatPct = 0f
+        player.refineryNetValue = refineryNetValue()
+        if (bars > 0) {
+            gainXp(bars * 12)
+            showBanner(
+                Localization.text(
+                    language,
+                    "اكتمل التكرير: $bars سبيكة نقية أُضيفت للمخزن",
+                    "Refining complete: $bars pure alloy bars added to cargo"
+                ),
+                3.0f
+            )
+        }
+    }
+
+    /** (#462, #476) Surface glowing vein sites — heat the surface, hit the sweet spot. */
+    fun pulseAbrasionBlaster(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val target = sys.asteroids.filter { it.alive }.minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا يوجد كويكب أمام المدفع", "No asteroid in blaster range")
+            if (target.pos.distanceTo(player.pos) > player.scanRangeMeters()) {
+                return Localization.text(language, "ابقَ ضمن مدى الكشط السطحي", "Stay inside abrasion blaster range")
+            }
+            val interior = interiorFor(target)
+            if (interior.surfaceDeposits <= 0) {
+                return Localization.text(language, "نفدت العروق الظاهرة على هذا الكويكب", "No glowing surface veins left on this asteroid")
+            }
+            interior.surfaceDeposits -= 1
+            player.surfaceDepositMined += 1
+            target.hitFlash = 0.9f
+            val cls = asteroidClassOf(target)
+            val yieldAmt = (1 + Random.nextInt(2) * cls.yieldMult).toInt().coerceAtLeast(1)
+            player.addCargo(interior.coreResource, yieldAmt)
+            executeOreBurst(target, 1)
+            // (#482) The impact site glows molten — visibly hotter surface.
+            player.heat = (player.heat + 4f).coerceAtMost(155f)
+            soundEngine?.playMiningPulse()
+            val resName = Localization.text(language, interior.coreResource.nameAr, interior.coreResource.nameEn)
+            val msg = Localization.text(
+                language,
+                "مدفع الكشط فتح كتلة بلورية: +$yieldAmt $resName (عروق متبقية ${interior.surfaceDeposits})",
+                "Abrasion blaster cracked a crystal mass: +$yieldAmt $resName (${interior.surfaceDeposits} veins left)"
+            )
+            showBanner(msg, 2.6f)
+            return msg
+        }
+    }
+
+    /** (#479) Hammer strike — a kinetic slam that moves the rock and scatters chunks. */
+    fun hammerStrike(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val target = sys.asteroids.filter { it.alive }.minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا يوجد كويكب لصدمه", "No asteroid to strike")
+            val dist = target.pos.distanceTo(player.pos)
+            if (dist > 2_400.0) {
+                return Localization.text(language, "اقترب أكثر من 2.4 كم لضربة المطرقة", "Close within 2.4 km for a hammer strike")
+            }
+            val dir = (player.pos - target.pos).normalized()
+            val impulse = 420.0 * (48.0 / player.totalMassTons()).coerceIn(0.5, 2.0)
+            // Newton's third law: the ship is thrown backwards too.
+            player.vel = player.vel - dir * impulse * 0.35
+            target.vel = target.vel + dir * impulse
+            target.hp -= 40f
+            target.hitFlash = 1f
+            executeOreBurst(target, 2)
+            soundEngine?.playExplosion()
+            if (!target.alive) onAsteroidDestroyed(target)
+            val msg = Localization.text(
+                language,
+                "ضربة مطرقة فضائية! تحرك الكويكب وتناثرت قطع منه",
+                "Space hammer strike! The asteroid lurched and shed loose chunks"
+            )
+            showBanner(msg, 2.6f)
+            return msg
+        }
+    }
+
+    /** (#480) X-ray the asteroid to reveal its internal vein structure. */
+    fun xrayScanAsteroid(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val target = sys.asteroids.filter { it.alive }.minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا يوجد كويكب للمسح الباطني", "No asteroid to X-ray")
+            if (target.pos.distanceTo(player.pos) > player.scanRangeMeters() * 1.2) {
+                return Localization.text(language, "الكويكب خارج مدى مسح الصدع", "Asteroid outside fracture-scan range")
+            }
+            val interior = interiorFor(target)
+            val revealed = AsteroidInterior(
+                asteroidId = interior.asteroidId,
+                coreResource = interior.coreResource,
+                corePurityPct = interior.corePurityPct,
+                hasDiamondCore = interior.hasDiamondCore,
+                hasGasPocket = interior.hasGasPocket,
+                hasLatentOrganism = interior.hasLatentOrganism,
+                hasIronCore = interior.hasIronCore,
+                scanRevealed = true,
+                fractured = interior.fractured,
+                surfaceDeposits = interior.surfaceDeposits,
+                crackStage = interior.crackStage
+            )
+            sys.asteroidInteriors[target.id] = revealed
+            player.interiorScans[target.id] = revealed
+            soundEngine?.playScanComplete()
+            gainXp(55)
+            val msg = Localization.text(
+                language,
+                "مسح صدع ثلاثي الأبعاد: ${revealed.veinSummary(language)}",
+                "3D fracture scan: ${revealed.veinSummary(language)}"
+            )
+            showBanner(msg, 3.4f)
+            return msg
+        }
+    }
+
+    /** (#492) Field-fabricate probes & mines from ore you mined yourself. */
+    fun fabricateFieldProbe(limit: Int = 1): String {
+        synchronized(stateLock) {
+            val haveIron = player.cargo[ResourceType.IRON] ?: 0
+            val haveTitan = player.cargo[ResourceType.TITANIUM] ?: 0
+            if (haveIron < 2 || haveTitan < 1) {
+                return Localization.text(
+                    language,
+                    "تحتاج 2 حديد + 1 تيتانيوم لتصنيع مسبار ميداني",
+                    "Need 2 iron + 1 titanium to fabricate a field probe"
+                )
+            }
+            val batches = minOf(limit, haveIron / 2, haveTitan)
+            if (batches <= 0) return Localization.text(language, "لا تكفي الخامات", "Not enough ore")
+            player.removeCargo(ResourceType.IRON, batches * 2)
+            player.removeCargo(ResourceType.TITANIUM, batches)
+            player.limpetsOwned += batches
+            soundEngine?.playScanComplete()
+            gainXp(batches * 20)
+            val msg = Localization.text(
+                language,
+                "تصنيع ميداني: +$batches مسبار/لغم من خامك المستخرج مباشرة",
+                "Field fabrication: +$batches probes & limpets from your own ore"
+            )
+            showBanner(msg, 3.0f)
+            return msg
+        }
+    }
+
+    /** (#466, #469, #484, #489) Mining hazards & dust — icy fog, sulphur corrosion, frost clouds. */
+    private fun updateMiningHazards(dt: Float, sys: StarSystem) {
+        // (#469) Dust clouds emitted by mining decay slowly and stick around for minutes.
+        for (cloud in sys.dustClouds) {
+            cloud.life -= dt
+            cloud.density = (cloud.density - dt * 0.004f).coerceAtLeast(0f)
+            val d = cloud.pos.distanceTo(player.pos)
+            if (d < 900.0) {
+                // (#489) Deep-core frost cloud auto-cools the ship.
+                player.heat = (player.heat - dt * 14f).coerceAtLeast(0f)
+                miningFogDensity = (1f - (d / 900.0)).toFloat() * cloud.density
+            }
+        }
+        sys.dustClouds.removeAll { it.life <= 0f || it.density <= 0.01f }
+
+        // (#466) Volatile icy fog inside ice-planet rings reduces visibility while mining.
+        val nearIcyRing = sys.planets.any { p ->
+            p.hasRings && (p.type == PlanetType.ICE || p.type == PlanetType.GAS_GIANT) &&
+                player.pos.distanceTo(p.pos) in (p.radiusMeters * 1.4)..(p.radiusMeters * 3.2)
+        }
+        if (nearIcyRing) miningFogDensity = (miningFogDensity + dt * 0.25f).coerceAtMost(0.85f)
+        else miningFogDensity = (miningFogDensity - dt * 0.4f).coerceAtLeast(0f)
+
+        // (#484) Sulphur / acidic asteroid clouds corrode shields while working in them.
+        val acidicNebula = sys.nebulaClouds.any { nc ->
+            nc.kind != NebulaCloudKind.IONIZED &&
+                nc.pos.distanceTo(player.pos) < nc.radiusMeters * 1.6
+        }
+        if (acidicNebula && player.miningLaserHeld) {
+            player.shield = (player.shield - dt * 4.5f).coerceAtLeast(0f)
+            player.shieldRegenDelay = 2.5f
+            acidCorrosionPct = (acidCorrosionPct + dt * 3.0f).coerceAtMost(100f)
+        } else {
+            acidCorrosionPct = (acidCorrosionPct - dt * 6.0f).coerceAtLeast(0f)
+        }
+
+        // (#490) Collision alarm for asteroids on intersecting courses.
+        asteroidCollisionAlarm = sys.asteroids.any { a ->
+            if (!a.alive) return@any false
+            val rel = a.pos - player.pos
+            val dist = rel.length()
+            if (dist > 4_000.0 || dist < 1.0) return@any false
+            val closing = (rel * (1.0 / dist)).dot((a.vel - player.vel) * -1.0)
+            closing > 120.0 && (rel.normalized().dot(player.vel.normalized().let { if (it.length() < 0.01) (a.pos - player.pos).normalized() else it }) > 0.55)
+        }
+    }
+
+    /** (#473) Rival NPC miners excavate, chat, and sometimes fight over ore. */
+    private fun updateRivalMiners(dt: Float, sys: StarSystem) {
+        for (rival in sys.rivalMiners) {
+            if (!rival.alive) continue
+            val nearest = sys.asteroids.filter { it.alive }.minByOrNull { it.pos.distanceSqTo(rival.pos) }
+            if (nearest != null) {
+                val toAst = (nearest.pos - rival.pos).normalized()
+                rival.pos = rival.pos + toAst * (60.0 * dt * rival.skill)
+                if (nearest.pos.distanceTo(rival.pos) < nearest.radiusMeters + 60.0) {
+                    nearest.hp -= 2.4f * rival.skill * dt
+                    rival.tonsMined += (dt * rival.skill).toInt()
+                    if (!nearest.alive) onAsteroidDestroyed(nearest)
+                }
+            }
+            val d = rival.pos.distanceTo(player.pos)
+            if (d < 1_600.0 && rival.hostile) {
+                // Hostile rivals in HazRES will shoot at you over a rich claim.
+                player.shield = (player.shield - dt * 6f).coerceAtLeast(0f)
+                player.shieldRegenDelay = 3f
+                if (Random.nextFloat() < dt * 0.4f) {
+                    showBanner(
+                        Localization.text(
+                            language,
+                            "${rival.callsignAr} يفتح النار عليك للاستحواذ على الخام!",
+                            "${rival.callsignEn} opens fire to claim your ore!"
+                        ),
+                        2.2f
+                    )
+                }
+            } else if (d < 1_600.0 && !rival.hostile && !rival.friendly && Random.nextFloat() < dt * 0.06f) {
+                rival.friendly = true
+                adjustFactionRep(MajorFaction.MINING_SYNDICATE, 3, "تعاون مع عامل تعدين", "Cooperated with a fellow miner", silent = true)
+                showBanner(
+                    Localization.text(
+                        language,
+                        "${rival.callsignAr} يقترح تقاسم الحقل: +3 سمعة نقابة التعدين",
+                        "${rival.callsignEn} offers to share the field: +3 Mining Syndicate rep"
+                    ),
+                    2.6f
+                )
+            }
+        }
+    }
+
+    /** (#472, #485, #487, #488) Platform output, trucks, contests & the refinery loop. */
+    private fun updateMiningIndustry(dt: Float, sys: StarSystem) {
+        // Platforms tick production even while you fly elsewhere.
+        for (p in player.miningPlatforms) {
+            if (!p.active) continue
+            p.hoursAlive += dt / 3_600f
+            p.storedOre = (p.storedOre + (p.ratePerMin * dt / 60f)).toInt().coerceAtMost(900)
+        }
+
+        // (#485) Giant mining trucks cruise the belt scooping ore.
+        for (t in sys.miningTrucks) {
+            t.pos = t.pos + t.vel * dt.toDouble()
+            t.spinAngle += dt * 0.4f
+            if (t.storedTons < t.capacityTons) t.storedTons = (t.storedTons + (dt * 1.4f)).toInt()
+            if (player.pos.distanceTo(t.pos) < 1_200.0 && t.storedTons > 50) {
+                truckHailAvailable = true
+            }
+        }
+        if (sys.miningTrucks.none { player.pos.distanceTo(it.pos) < 1_200.0 }) truckHailAvailable = false
+
+        // (#488) Floating fragments decay over time — fast collection is rewarded.
+        for (pod in lootPods) {
+            if (pod.id.startsWith("ore10_")) pod.life -= dt * 1.6f
+        }
+
+        // (#457, #484) Refinery cycle: heat climbs, efficiency falls until vented.
+        if (player.refineryRunning) {
+            player.refineryHeatPct = (player.refineryHeatPct + dt * 22f).coerceAtMost(120f)
+            player.refineryEfficiencyPct = (100f - (player.refineryHeatPct * 0.35f)).coerceIn(45f, 100f)
+            if (player.refineryHeatPct >= 100f) {
+                completeRefineryCycle()
+            }
+        } else {
+            player.refineryHeatPct = (player.refineryHeatPct - dt * 30f).coerceAtLeast(0f)
+            player.refineryEfficiencyPct = 100f
+        }
+
+        // (#499) Mining XP unlocks ranks & specialisations.
+        val newLevel = 1 + (player.miningSkillXp / 900)
+        if (newLevel > player.miningSkillLevel) {
+            player.miningSkillLevel = newLevel.coerceAtMost(12)
+            showBanner(
+                Localization.text(
+                    language,
+                    "ترقية خبرة التعدين! الرتبة: ${miningRankTitle()}",
+                    "Mining XP level up! Rank: ${miningRankTitle()}"
+                ),
+                3.2f
+            )
+            soundEngine?.playScanComplete()
+        }
+
+        // (#487) Weekly production contest progress vs. rival guild.
+        for (c in player.miningContests) {
+            if (c.completed) continue
+            c.rivalGuildProgress += (dt * 0.02f).toInt()
+            if (c.progressTons >= c.targetTons) {
+                c.completed = true
+                player.credits += c.rewardCredits
+                if (c.progressTons > c.rivalGuildProgress) {
+                    adjustFactionRep(MajorFaction.MINING_SYNDICATE, 12, "فوز بتحدي الإنتاج", "Won a production contest")
+                }
+                showBanner(
+                    Localization.text(
+                        language,
+                        "أكملت ${c.nameAr}! +${c.rewardCredits} CR",
+                        "Completed ${c.nameEn}! +${c.rewardCredits} CR"
+                    ),
+                    3.4f
+                )
+            }
+        }
+
+        // Collector drones chase down floating fragments automatically.
+        val cIt = player.collectorDrones.iterator()
+        while (cIt.hasNext()) {
+            val drone = cIt.next()
+            drone.life -= dt
+            val pod = lootPods.filter { it.id.startsWith("ore10_") }
+                .minByOrNull { it.pos.distanceSqTo(drone.pos) }
+            if (pod != null) {
+                val dir = (pod.pos - drone.pos).normalized()
+                drone.pos = drone.pos + dir * (520.0 * dt)
+                if (drone.pos.distanceTo(pod.pos) < 45.0) {
+                    val res = pod.resourceType
+                    if (res != null) {
+                        player.extractedOrePool[res] = (player.extractedOrePool[res] ?: 0) + pod.resourceAmount
+                        player.extractedOreTons += pod.resourceAmount
+                        player.miningSessionTons += pod.resourceAmount
+                        player.totalTonsMined += pod.resourceAmount
+                        player.miningSkillXp += 6
+                        recorderAddTons(pod.resourceAmount)
+                    }
+                    player.credits += pod.credits
+                    player.extractedOreValue = refineryNetValue()
+                    drone.collected += 1
+                    lootPods.remove(pod)
+                }
+            }
+            if (drone.life <= 0f) {
+                player.limpetsDestroyed += 1
+                cIt.remove()
+            }
+        }
+    }
+
+    /** Feeds the weekly contest & session counters with newly collected tons. */
+    private fun recorderAddTons(tons: Int) {
+        for (c in player.miningContests) {
+            if (!c.completed) c.progressTons += tons
+        }
+        player.miningSessionCredits = player.extractedOrePool.entries.sumOf { (r, a) -> a * miningUnitPrice(r) }
+    }
+
+    /** Master Section 10 tick. */
+    private fun updateSection10Mining(dt: Float, sys: StarSystem) {
+        // (#475) Laser heat builds while the beam runs, then bleeds off.
+        if (player.miningLaserHeld) {
+            player.miningHeatPct = (player.miningHeatPct + dt * player.equippedMiningLaser.heatMult * 20f).coerceAtMost(115f)
+            if (player.miningHeatPct >= 100f && Random.nextFloat() < dt * 2f) {
+                showBanner(
+                    Localization.text(language, "حرارة ليزر التعدين حرجة! حرّر الزر لتبرد", "Mining laser overheating! Release to cool"),
+                    1.6f
+                )
+            }
+        } else {
+            player.miningHeatPct = (player.miningHeatPct - dt * 26f).coerceAtLeast(0f)
+        }
+        player.miningBeamSplits = if (player.miningLaserHeld && player.equippedMiningLaser == MiningLaserType.DUAL_BEAM) 2 else 0
+        if (pulseWaveTimer > 0f) pulseWaveTimer -= dt
+
+        updateMiningHazards(dt, sys)
+        updateRivalMiners(dt, sys)
+        updateMiningIndustry(dt, sys)
+
+        // (#494) Binary asteroids collide periodically and scatter free ore.
+        binaryCollisionTimer -= dt
+        if (binaryCollisionTimer <= 0f) {
+            binaryCollisionTimer = 26f + Random.nextFloat() * 24f
+            val pair = sys.asteroids.filter { it.alive && it.radiusMeters > 90.0 && !it.isFragment }
+            if (pair.size >= 2) {
+                val a = pair[0]
+                val b = pair[1]
+                if (a.pos.distanceTo(b.pos) < a.radiusMeters * 12) {
+                    executeOreBurst(a, 3)
+                    a.hitFlash = 1f
+                    b.hitFlash = 1f
+                    showBanner(
+                        Localization.text(
+                            language,
+                            "كويكبان ثنائيان تصادما وتناثر خام جاهز للجمع!",
+                            "Binary asteroids collided and scattered free ore!"
+                        ),
+                        2.4f
+                    )
+                }
+            }
+        }
+
+        // (#495) Dormant rock parasites nesting inside asteroids wake when you drill nearby.
+        if (player.miningLaserHeld && Random.nextFloat() < dt * 0.05f) {
+            val nest = sys.asteroids.filter { it.alive }.minByOrNull { it.pos.distanceSqTo(player.pos) }
+            if (nest != null && nest.pos.distanceTo(player.pos) < 900.0) {
+                val interior = interiorFor(nest)
+                if (interior.hasLatentOrganism) {
+                    player.hull = (player.hull - 18f).coerceAtLeast(1f)
+                    player.parasiteAttacks += 1
+                    soundEngine?.playAlert()
+                    showBanner(
+                        Localization.text(
+                            language,
+                            "طفيليات صخرية نائمة هاجمتك من عشها داخل الكويكب! -18 هيكل",
+                            "Dormant rock parasites burst from their nest and attacked! -18 hull"
+                        ),
+                        3.0f
+                    )
+                }
+            }
+        }
+
+        // (#491) Bio-energy from magnetic crystals recharges shields inside stellar storms.
+        val inStorm = sys.solarFlares.any { it.life > 0f }
+        if (inStorm) {
+            val crystalNear = sys.asteroids.any {
+                it.alive && it.oreType == ResourceType.PLASMA_CRYSTAL &&
+                    it.pos.distanceTo(player.pos) < 2_200.0
+            }
+            if (crystalNear) {
+                player.shield = (player.shield + dt * 26f).coerceAtMost(player.maxShield())
+                bioEnergyCharged += dt * 26f
+            }
+        }
+    }
+
     fun createHudSnapshot(): HudSnapshot = synchronized(stateLock) {
         val sys = currentSystem()
         val blips = ArrayList<RadarBlip>(64)
@@ -7003,7 +8289,110 @@ class GameEngine(
                 ?.let { Localization.text(language, it.nameAr, it.nameEn) },
             strandedShipNearby = !isOnSurface && strandedShipInRange() != null,
             contrabandAboard = sys.forbiddenResources.any { (player.cargo[it] ?: 0) > 0 } || player.stolenCargoLots.isNotEmpty(),
-            dockingFeeDue = if (nearStation != null) 18 + (sys.stations.firstOrNull()?.techTier ?: 1) * 9 else 0
+            dockingFeeDue = if (nearStation != null) 18 + (sys.stations.firstOrNull()?.techTier ?: 1) * 9 else 0,
+            // Section 10 HUD: Advanced Mining & Resource Extraction
+            miningLaserType = player.equippedMiningLaser,
+            miningHeatPct = player.miningHeatPct,
+            miningBeamSplits = player.miningBeamSplits,
+            asteroidClass = nearestMineableAsteroid()?.let { asteroidClassOf(it) } ?: AsteroidClass.ROCKY,
+            asteroidCorePct = nearestMineableAsteroid()?.let { currentSystem().asteroidInteriors[it.id]?.corePurityPct ?: 0 } ?: 0,
+            asteroidCoreResource = nearestMineableAsteroid()?.let {
+                currentSystem().asteroidInteriors[it.id]?.coreResource ?: it.oreType
+            } ?: ResourceType.IRON,
+            asteroidHeatPct = (player.miningHeatPct * 0.9f).coerceIn(0f, 100f),
+            asteroidFractured = nearestMineableAsteroid()?.let {
+                currentSystem().asteroidInteriors[it.id]?.fractured ?: false
+            } ?: false,
+            interiorScanTarget = nearestMineableAsteroid()?.let {
+                if (currentSystem().asteroidInteriors[it.id]?.scanRevealed == true) it.id else null
+            },
+            extractedOreTons = player.extractedOreTons,
+            extractedOreValue = refineryNetValue(),
+            refineryRunning = player.refineryRunning,
+            refineryHeatPct = player.refineryHeatPct,
+            refineryEfficiencyPct = player.refineryEfficiencyPct,
+            refineryQueueCount = player.refineryBins.size,
+            collectorDronesActive = player.collectorDrones.size,
+            miningPlatformCount = player.miningPlatforms.size,
+            rivalMinerNearby = if (isOnSurface) null else sys.rivalMiners
+                .filter { it.alive }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?.takeIf { it.pos.distanceTo(player.pos) < 4_000.0 }
+                ?.let { Localization.text(language, it.callsignAr, it.callsignEn) },
+            ringHotspotNearby = if (isOnSurface) null else sys.miningBeacons
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?.takeIf { it.pos.distanceTo(player.pos) < 60_000.0 }
+                ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+            extractionSiteTier = sys.extractionSiteTier,
+            cometTailNearby = !isOnSurface && sys.comets.any {
+                it.pos.distanceTo(player.pos) < it.scanRangeMeters() * 0.55
+            },
+            salvageWreckNearby = if (isOnSurface) null else sys.salvageWrecks
+                .filter { !it.salvaged }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?.takeIf { it.pos.distanceTo(player.pos) < player.scanRangeMeters() * 2.0 }
+                ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+            dustDensityPct = (miningFogDensity * 100f).toInt().coerceIn(0, 100),
+            gasScoopActive = !isOnSurface && sys.gasGiantPockets.any { it.pos.distanceTo(player.pos) < 320_000.0 },
+            gasScoopGas = sys.gasGiantPockets
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?.takeIf { it.pos.distanceTo(player.pos) < 320_000.0 }
+                ?.gas,
+            miningSkillLevel = player.miningSkillLevel,
+            miningSessionCredits = player.miningSessionCredits,
+            limpetsOwned = player.limpetsOwned,
+            darkMatterScoopActive = !isOnSurface && sys.neutronDebrisDisks.any {
+                player.pos.distanceTo(it.centerPos) < it.outerRadiusMeters * 1.25
+            },
+            miningWarning = when {
+                asteroidCollisionAlarm -> Localization.text(language, "إنذار تصادم كويكب متحرك!", "MOVING ASTEROID COLLISION ALARM!")
+                acidCorrosionPct > 25f -> Localization.text(language, "تآكل حمضي على الدرع!", "ACIDIC SHIELD CORROSION!")
+                player.miningHeatPct > 92f -> Localization.text(language, "ليزر التعدين محموم!", "MINING LASER OVERHEATING!")
+                else -> null
+            }
         )
+    }
+
+    /** Nearest asteroid within mining reach — drives the Section 10 HUD cards. */
+    fun nearestMineableAsteroid(): Asteroid? {
+        val sys = currentSystem()
+        return sys.asteroids
+            .filter { it.alive }
+            .minByOrNull { it.pos.distanceSqTo(player.pos) }
+            ?.takeIf { it.pos.distanceTo(player.pos) <= player.scanRangeMeters() * 1.2 }
+    }
+
+    /** (#485) Hail a mining truck to buy its ore load or sell yours. */
+    fun hailMiningTruck(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val truck = sys.miningTrucks.minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا توجد شاحنة تعدين في هذا النظام", "No mining truck in this system")
+            if (truck.pos.distanceTo(player.pos) > 1_200.0) {
+                return Localization.text(language, "اقترب من الشاحنة (1.2 كم)", "Approach the truck within 1.2 km")
+            }
+            if (truck.storedTons <= 0) {
+                return Localization.text(language, "خزان الشاحنة فارغ حالياً", "The truck's hopper is currently empty")
+            }
+            val offload = minOf(truck.storedTons, 40)
+            val taken = player.addCargo(truck.oreType, offload)
+            if (taken <= 0) {
+                return Localization.text(language, "المخزن ممتلئ!", "Cargo hold is full!")
+            }
+            truck.storedTons -= taken
+            val cost = taken * (miningUnitPrice(truck.oreType) * 0.72f).toInt()
+            player.credits = (player.credits - cost).coerceAtLeast(0)
+            player.totalTonsMined += taken
+            soundEngine?.playScanComplete()
+            val truckName = Localization.text(language, truck.nameAr, truck.nameEn)
+            val oreName = Localization.text(language, truck.oreType.nameAr, truck.oreType.nameEn)
+            val msg = Localization.text(
+                language,
+                "اشتريت $taken طن $oreName من $truckName مقابل $cost CR",
+                "Bought $taken t of $oreName from $truckName for $cost CR"
+            )
+            showBanner(msg, 3.0f)
+            return msg
+        }
     }
 }

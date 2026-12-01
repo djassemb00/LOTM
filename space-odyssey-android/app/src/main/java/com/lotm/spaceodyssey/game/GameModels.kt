@@ -221,7 +221,24 @@ enum class ResourceType(
     CONSUMER_TECH("consumer", "تقنية استهلاكية", "Consumer Electronics", 135, false, 0.35f, 0.85f, 0.85f),
     ANIMAL_MEAT("meat", "لحوم ماشية", "Livestock Protein", 52, false, 0.86f, 0.44f, 0.42f),
     GEMSTONES("gems", "أحجار كريمة", "Precious Gemstones", 495, false, 0.98f, 0.45f, 0.72f),
-    DATA_CORES("datacores", "نوى بيانات مشفرة", "Encrypted Data Cores", 280, false, 0.45f, 0.95f, 0.62f);
+    DATA_CORES("datacores", "نوى بيانات مشفرة", "Encrypted Data Cores", 280, false, 0.45f, 0.95f, 0.62f),
+
+    // Section 10 (#481): Expanded mineral & gas catalogue (platinum, opal, low-temp diamond,
+    // painite, tritium, helium-3, deuterium, osmium, palladium, bertrandite, monazite, methane clathrate)
+    PLATINUM("platinum", "بلاتين خام", "Platinum Ore", 610, true, 0.88f, 0.90f, 0.96f),
+    PAINITE("painite", "باينايت نادر", "Painite Crystal", 880, true, 0.90f, 0.30f, 0.42f),
+    OPAL("opal", "أوبال فضائي", "Void Opal", 395, false, 0.62f, 0.92f, 0.98f),
+    LOW_TEMP_DIAMOND("ltd", "ألماس منخفض الحرارة", "Low-Temperature Diamond", 720, true, 0.78f, 0.96f, 1.0f),
+    OSMIUM("osmium", "أوزميوم ثقيل", "Osmium", 545, true, 0.52f, 0.62f, 0.78f),
+    PALLADIUM("palladium", "بلاديوم", "Palladium", 470, true, 0.70f, 0.78f, 0.86f),
+    BERTRANDITE("bertrandite", "بيرترانديت", "Bertrandite", 88, true, 0.66f, 0.94f, 0.55f),
+    MONAZITE("monazite", "مونازيت", "Monazite Sands", 122, true, 0.94f, 0.72f, 0.36f),
+    HELIUM3("helium3", "هيليوم-3", "Helium-3", 640, false, 0.82f, 0.98f, 1.0f),
+    DEUTERIUM("deuterium", "ديوتيريوم", "Deuterium", 430, false, 0.55f, 0.80f, 1.0f),
+    TRITIUM("tritium", "تريتيوم", "Tritium", 510, false, 0.35f, 1.0f, 0.72f),
+    METHANE_CLATHRATE("methane", "هيدرات الميثان", "Methane Clathrate", 96, false, 0.72f, 0.95f, 0.80f),
+    NEUTRONIUM("neutronium", "نيوترونيوم نجمي", "Neutron Star Neutronium", 1_480, false, 0.96f, 0.88f, 0.62f),
+    WAR_SALVAGE("warsalvage", "خردة حربية", "War Salvage Scrap", 145, false, 0.62f, 0.60f, 0.58f);
 
     /** Section 9 (#402, #414, #432): Commodities the authorities will scan for. */
     val isContrabandDefault: Boolean
@@ -234,6 +251,14 @@ enum class ResourceType(
     /** Section 9 (#422): Ore quality grades apply to raw ores only. */
     val appliesPurityGrades: Boolean
         get() = isOre || this == GEMSTONES || this == RARE_METALS
+
+    /** Section 10 (#458, #481): Gaseous commodities harvested from gas giants & stars. */
+    val isGas: Boolean
+        get() = this == HELIUM3 || this == DEUTERIUM || this == TRITIUM || this == METHANE_CLATHRATE || this == HYDROGEN_FUEL
+
+    /** Section 10 (#470, #477, #481): Ultra-rare deep-space materials. */
+    val isExotic: Boolean
+        get() = this == NEUTRONIUM || this == DARK_MATTER || this == PAINITE || this == LOW_TEMP_DIAMOND
 }
 
 enum class PlanetType(val shaderId: Int) {
@@ -1319,7 +1344,20 @@ class StarSystem(
     var haulOffersSeeded: Boolean = false,
     var courierOffersSeeded: Boolean = false,
     var marketDay: Int = 1,
-    var stationFuelShortage: Boolean = false
+    var stationFuelShortage: Boolean = false,
+    // Section 10: Advanced Mining & Resource Extraction runtime state
+    val asteroidInteriors: MutableMap<String, AsteroidInterior> = HashMap(),
+    val extractionClassByAsteroid: MutableMap<String, AsteroidClass> = HashMap(),
+    val gasGiantPockets: MutableList<GasGiantPocket> = mutableListOf(),
+    val subsurfacePockets: MutableList<SubsurfacePocket> = mutableListOf(),
+    val neutronDebrisDisks: MutableList<NeutronDebrisDisk> = mutableListOf(),
+    val miningTrucks: MutableList<MiningTruck> = mutableListOf(),
+    val warpGateMiningBeacons: MutableList<MiningBeacon> = mutableListOf(),
+    var extractionSiteTier: ExtractionSiteTier = ExtractionSiteTier.LOW,
+    val miningBeacons: MutableList<MiningBeacon> = mutableListOf(),
+    val rivalMiners: MutableList<RivalMiner> = mutableListOf(),
+    val salvageWrecks: MutableList<SalvageWreck> = mutableListOf(),
+    val dustClouds: MutableList<AsteroidDustCloud> = mutableListOf()
 ) {
     val sunPos: Vec3d = Vec3d.ZERO
 
@@ -1594,6 +1632,58 @@ class PlayerState {
         WearComponent("cargo_hatch", "بوابة الشحن الهيدروليكية", "Cargo Hatch Actuator", 290)
     )
     val moduleScrap: MutableMap<ResourceType, Int> = HashMap() // (#440) salvaged components
+
+    // ---------------------------------------------------------------------
+    // Section 10: Advanced Mining & Resource Extraction (451-500)
+    // ---------------------------------------------------------------------
+    var equippedMiningLaser: MiningLaserType = MiningLaserType.BASIC // (#474, #475)
+    var miningLaserHeld: Boolean = false
+    var miningHeatPct: Float = 0f // (#476) laser heat buildup
+    var miningBeamSplits: Int = 0 // (#494) number of split beams active
+    var extractedOrePool: MutableMap<ResourceType, Int> = HashMap() // floating ore chunks (#452)
+    var extractedOreValue: Int = 0
+    var extractedOreTons: Int = 0
+    var interiorScans: MutableMap<String, AsteroidInterior> = HashMap() // (#480) by asteroid id
+    var prospectorReadings: MutableList<ProspectorReading> = mutableListOf() // (#454)
+    var collectorDrones: MutableList<CollectorDrone> = mutableListOf() // (#455)
+    var collectorDronesDeployed: Int = 0
+    var miningPlatforms: MutableList<MiningPlatform> = mutableListOf() // (#472)
+    var ringHotspots: MutableList<RingHotspot> = mutableListOf() // (#498)
+    var asteroidMapListings: MutableList<AsteroidMapListing> = mutableListOf() // (#486)
+    var miningContests: MutableList<MiningContest> = mutableListOf() // (#487)
+    var cometHarvests: MutableMap<String, CometHarvestState> = HashMap() // (#459)
+    var refineryBins: MutableMap<ResourceType, Int> = HashMap() // (#483) output bins
+    var refineryQueue: MutableList<ResourceType> = mutableListOf() // (#483)
+    var refineryRunning: Boolean = false // (#484)
+    var refineryHeatPct: Float = 0f // (#484)
+    var refineryEfficiencyPct: Float = 100f // (#484)
+    var oreQualityHistory: MutableList<Int> = mutableListOf() // (#485) logbook
+    var refineryNetValue: Int = 0
+    var miningSessionTons: Int = 0 // (#453) per-session yield
+    var miningSessionCredits: Int = 0
+    var totalTonsMined: Int = 0
+    var miningSkillXp: Int = 0 // (#479) prospecting mastery
+    var miningSkillLevel: Int = 1
+    var lowTempDiamondsFound: Int = 0 // (#477)
+    var painiteFound: Int = 0 // (#478)
+    var darkMatterScooped: Int = 0 // (#470)
+    var tritiumScooped: Int = 0 // (#492)
+    var neutroniumHarvested: Int = 0
+    var scavengerSalvageTons: Int = 0 // (#490)
+    var hazResDeaths: Int = 0 // (#465)
+    var miningRightsLicenses: MutableSet<String> = HashSet() // (#491) anonymous/clean licenses
+    var anonymousMiningCredits: Int = 0
+    var hotspotScanCount: Int = 0 // (#498)
+    var surfaceDepositMined: Int = 0 // (#482)
+    var gasScoopCount: Int = 0 // (#458)
+    var miningTutorialStep: Int = 0 // (#488)
+    var limpetsOwned: Int = 6 // (#499) limpet controller stock
+    var limpetsDestroyed: Int = 0
+    var extractionSiteTier: ExtractionSiteTier = ExtractionSiteTier.LOW // (#464, #465)
+    var warSalvageTons: Int = 0 // (#460)
+    var lastMiningWarning: String? = null
+    var parasiteAttacks: Int = 0 // (#495)
+    var bioEnergyCharged: Float = 0f // (#491)
 
     fun worstWear(): WearComponent? = wearComponents.maxByOrNull { it.wearPct }
 
@@ -1914,7 +2004,38 @@ data class HudSnapshot(
     val nearGiantHaulerName: String? = null,
     val strandedShipNearby: Boolean = false,
     val contrabandAboard: Boolean = false,
-    val dockingFeeDue: Int = 0
+    val dockingFeeDue: Int = 0,
+    // Section 10 HUD Snapshot Fields — Advanced Mining & Resource Extraction
+    val miningLaserType: MiningLaserType = MiningLaserType.BASIC,
+    val miningHeatPct: Float = 0f,
+    val miningBeamSplits: Int = 0,
+    val asteroidClass: AsteroidClass = AsteroidClass.ROCKY,
+    val asteroidCorePct: Int = 0,
+    val asteroidCoreResource: ResourceType = ResourceType.IRON,
+    val asteroidHeatPct: Float = 0f,
+    val asteroidFractured: Boolean = false,
+    val interiorScanTarget: String? = null,
+    val extractedOreTons: Int = 0,
+    val extractedOreValue: Int = 0,
+    val refineryRunning: Boolean = false,
+    val refineryHeatPct: Float = 0f,
+    val refineryEfficiencyPct: Float = 100f,
+    val refineryQueueCount: Int = 0,
+    val collectorDronesActive: Int = 0,
+    val miningPlatformCount: Int = 0,
+    val rivalMinerNearby: String? = null,
+    val ringHotspotNearby: String? = null,
+    val extractionSiteTier: ExtractionSiteTier = ExtractionSiteTier.LOW,
+    val cometTailNearby: Boolean = false,
+    val salvageWreckNearby: String? = null,
+    val dustDensityPct: Int = 0,
+    val gasScoopActive: Boolean = false,
+    val gasScoopGas: ResourceType? = null,
+    val miningSkillLevel: Int = 1,
+    val miningSessionCredits: Int = 0,
+    val limpetsOwned: Int = 6,
+    val darkMatterScoopActive: Boolean = false,
+    val miningWarning: String? = null
 )
 
 // =========================================================================
@@ -2293,4 +2414,260 @@ class MarketSiege(
     val resource: ResourceType,
     var hoursLeft: Float,
     val priceMultiplier: Float = 2.2f
+)
+
+// =========================================================================
+// Section 10: Advanced Mining & Resource Extraction (451-500)
+// =========================================================================
+
+/** (#462) Asteroid hardness classes — ice is brittle, crystalline is dangerous. */
+enum class AsteroidClass(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val hardnessMult: Float,
+    val yieldMult: Float,
+    val heatMult: Float,
+    val colorR: Float,
+    val colorG: Float,
+    val colorB: Float
+) {
+    ICY("icy", "جليدي هش", "Brittle Icy", 0.55f, 0.85f, 0.6f, 0.72f, 0.92f, 1.0f),
+    ROCKY("rocky", "صخري متوسط", "Rocky", 1.0f, 1.0f, 1.0f, 0.66f, 0.62f, 0.58f),
+    METALLIC("metallic", "معدني صلب", "Metallic Dense", 1.7f, 1.35f, 1.25f, 0.74f, 0.76f, 0.84f),
+    CRYSTALLINE("crystalline", "بلوري خطير", "Dangerous Crystalline", 2.1f, 1.9f, 1.9f, 0.88f, 0.42f, 0.96f);
+
+    companion object {
+        fun fromId(id: String?): AsteroidClass = entries.firstOrNull { it.id == id } ?: ROCKY
+    }
+}
+
+/** (#464, #465) Resource extraction site density tiers. */
+enum class ExtractionSiteTier(
+    val nameAr: String,
+    val nameEn: String,
+    val yieldMult: Float,
+    val pirateMult: Float,
+    val badge: String
+) {
+    LOW("موقع منخفض الكثافة", "Low RES", 0.85f, 0.4f, "◇"),
+    HIGH("موقع عالي الكثافة", "High RES", 1.45f, 1.0f, "◆"),
+    HAZARDOUS("موقع خطير (HazRES)", "Hazardous RES", 2.20f, 2.1f, "☠")
+}
+
+/** (#474, #475) Mining laser tiers — efficient short-focus or fast dual beams. */
+enum class MiningLaserType(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val price: Int,
+    val powerMult: Float,
+    val heatMult: Float,
+    val rangeMult: Float,
+    val descAr: String,
+    val descEn: String
+) {
+    BASIC("basic", "ليزر تعدين قياسي", "Stock Mining Laser", 0, 1.0f, 1.0f, 1.0f, "شعاع متوازن للمبتدئين", "Balanced starter beam"),
+    SHORT_FOCUS("short", "ليزر مركّز عالي الكفاءة", "Short-Focus Efficient Laser", 2_400, 1.55f, 0.85f, 0.75f, "قوة حفر عالية بمدى أقصر وحرارة أعلى", "High yield, shorter range, hotter beam"),
+    DUAL_BEAM("dual", "ليزر مزدوج سريع", "Twin Rapid Abrasion Laser", 3_100, 0.85f, 1.35f, 1.25f, "شعاعان سريعان لتفكيك الشظايا", "Two rapid beams for fragment breakdown")
+}
+
+/** (#451, #471, #480, #493) Volumetric composition of an asteroid interior. */
+class AsteroidInterior(
+    val asteroidId: String,
+    val coreResource: ResourceType,
+    val corePurityPct: Int,
+    val hasDiamondCore: Boolean = false,
+    val hasGasPocket: Boolean = false,
+    val hasLatentOrganism: Boolean = false,
+    val hasIronCore: Boolean = false,
+    val scanRevealed: Boolean = false,
+    var fractured: Boolean = false,
+    var surfaceDeposits: Int = 3,
+    var crackStage: Int = 0
+) {
+    /** (#480) X-ray scan reveals the internal veins. */
+    fun veinSummary(lang: Language): String = Localization.text(
+        lang,
+        "اللب: ${coreResource.nameAr} ${corePurityPct}%${if (hasDiamondCore) " + نواة ألماس" else ""}${if (hasGasPocket) " + جيب غاز متفجر" else ""}${if (hasIronCore) " + نواة حديدية غير قابلة للكسر" else ""}",
+        "Core: ${coreResource.nameEn} ${corePurityPct}%${if (hasDiamondCore) " + diamond core" else ""}${if (hasGasPocket) " + volatile gas pocket" else ""}${if (hasIronCore) " + unbreakable iron core" else ""}"
+    )
+}
+
+/** (#454) Prospector drone results. */
+class ProspectorReading(
+    val asteroidId: String,
+    val resource: ResourceType,
+    val purityPct: Int,
+    val richness: Float,
+    val grade: OreGrade,
+    val timeLeft: Float = 90f
+)
+
+/** (#455) Collector drone that scoops fragments automatically. */
+class CollectorDrone(
+    val id: String,
+    var pos: Vec3d,
+    var life: Float = 55f,
+    var collected: Int = 0,
+    var targetId: String? = null
+)
+
+/** (#472) Automated mining platform left on a huge asteroid. */
+class MiningPlatform(
+    val id: String,
+    val asteroidId: String,
+    val systemSeed: Long,
+    var pos: Vec3d,
+    val resource: ResourceType,
+    var storedOre: Int = 0,
+    var ratePerMin: Float = 1.2f,
+    var active: Boolean = true,
+    var hoursAlive: Float = 0f
+)
+
+/** (#498) Ring hotspot discovered by the surface-ring scanner. */
+class RingHotspot(
+    val id: String,
+    val planetId: String,
+    val planetNameAr: String,
+    val planetNameEn: String,
+    val pos: Vec3d,
+    val resource: ResourceType,
+    val richness: Float,
+    val discovered: Boolean = false
+)
+
+/** (#487) Weekly mining production challenge. */
+class MiningContest(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val targetTons: Int,
+    var progressTons: Int = 0,
+    val rewardCredits: Int,
+    val rivalGuildProgress: Int = 0,
+    var completed: Boolean = false
+)
+
+/** (#486) Asteroid location map sold to mining institutions. */
+data class AsteroidMapListing(
+    val id: String,
+    val systemNameAr: String,
+    val systemNameEn: String,
+    val resource: ResourceType,
+    val richness: Float,
+    val valueCredits: Int,
+    var sold: Boolean = false
+)
+
+/** (#473) Rival NPC miner that excavates beside the player. */
+class RivalMiner(
+    val id: String,
+    val callsignAr: String,
+    val callsignEn: String,
+    var pos: Vec3d,
+    var orientation: Quat = Quat.IDENTITY,
+    val skill: Float = 1.0f,
+    var tonsMined: Int = 0,
+    var hostile: Boolean = false,
+    var friendly: Boolean = false,
+    var alive: Boolean = true
+)
+
+/** (#459) Comet tail ice & residue harvesting state. */
+class CometHarvestState(
+    val cometId: String,
+    var tailIceCollected: Int = 0,
+    var residualHeatEnergy: Float = 0f
+)
+
+/** (#460) War salvage wreck that can be cut apart with plasma cutters. */
+class SalvageWreck(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    val radiusMeters: Double,
+    val scrapAmount: Int,
+    val rareComponent: ResourceType,
+    var cutProgress: Float = 0f,
+    var salvaged: Boolean = false
+)
+
+/** (#469) Asteroid dust cloud emitted while mining. */
+class AsteroidDustCloud(
+    val id: String,
+    var pos: Vec3d,
+    var life: Float = 90f,
+    var density: Float = 0.6f,
+    val colorR: Float = 0.72f,
+    val colorG: Float = 0.74f,
+    val colorB: Float = 0.78f
+)
+
+/** (#458) Helium-3 / deuterium pocket in a gas giant's upper atmosphere. */
+class GasGiantPocket(
+    val id: String,
+    val planetId: String,
+    val planetNameAr: String,
+    val planetNameEn: String,
+    val pos: Vec3d,
+    val gas: ResourceType,
+    val density: Float,
+    var harvested: Int = 0,
+    var maxHarvest: Int = 40
+)
+
+/** (#452) Buried mineral pocket exposed by a timed subsurface displacement missile. */
+class SubsurfacePocket(
+    val id: String,
+    val asteroidId: String,
+    val resource: ResourceType,
+    val amount: Int,
+    val offsetDir: Vec3d,
+    var depthMeters: Double = 90.0,
+    var cracked: Boolean = false,
+    var requireMs: Float = 1.4f,
+    var armedIn: Float = 0f,
+    var charge: Float = 0f
+)
+
+/** (#470, #477) Debris disk orbiting a neutron star / black hole — dark matter & neutronium. */
+class NeutronDebrisDisk(
+    val id: String,
+    val starKindLabelAr: String,
+    val starKindLabelEn: String,
+    val centerPos: Vec3d,
+    val innerRadiusMeters: Double,
+    val outerRadiusMeters: Double,
+    val resource: ResourceType,
+    val richness: Float,
+    var chunksScooped: Int = 0
+)
+
+/** (#485) Giant mining truck with twin frontal mining arms. */
+class MiningTruck(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    var vel: Vec3d = Vec3d.ZERO,
+    val oreType: ResourceType,
+    var storedTons: Int = 0,
+    val capacityTons: Int = 900,
+    var spinAngle: Float = 0f,
+    var orientation: Quat = Quat.IDENTITY
+)
+
+/** (#464, #498) Named mining beacon marking an extraction site / hotspot. */
+class MiningBeacon(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var pos: Vec3d,
+    val tier: ExtractionSiteTier,
+    val resource: ResourceType,
+    var scanned: Boolean = false,
+    var richness: Float = 1f
 )
