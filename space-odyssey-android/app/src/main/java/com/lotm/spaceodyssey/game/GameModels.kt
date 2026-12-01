@@ -856,19 +856,6 @@ class SpaceStation(
     var specialization: StationSpecialization = StationSpecialization.INDUSTRIAL,
     var techTier: Int = 2,
     val wealthIndex: Float = 1.0f, // 0.7 poor .. 1.4 wealthy
-    /**
-     * (§4, #304) Economic tier 1..5 used by the regional pricing curve. Derived from
-     * the station's specialisation and tech level rather than being another free
-     * parameter nobody sets.
-     */
-    val economyTier: Int
-        get() = when (specialization) {
-            StationSpecialization.HIGH_TECH, StationSpecialization.TOURISM -> 5
-            StationSpecialization.INDUSTRIAL, StationSpecialization.MILITARY -> 4
-            StationSpecialization.EXTRACTION, StationSpecialization.MINING_OUTPOST -> 3
-            StationSpecialization.AGRICULTURAL -> 2
-            else -> (techTier + 1).coerceIn(1, 4)
-        }
     val stock: MutableMap<ResourceType, Int> = HashMap(), // (#401) supply available
     val demand: MutableMap<ResourceType, Int> = HashMap(), // (#401) units still wanted
     val priceHistory: MutableMap<ResourceType, MutableList<PriceHistoryPoint>> = HashMap(),
@@ -886,6 +873,20 @@ class SpaceStation(
     var casinoAvailable: Boolean = false
 ) {
     var spinAngle: Float = 0f
+
+    /**
+     * (§4, #304) Economic tier 1..5 used by the regional pricing curve. Derived from
+     * the station's specialisation and tech level rather than being another free
+     * parameter nobody sets.
+     */
+    val economyTier: Int
+        get() = when (specialization) {
+            StationSpecialization.HIGH_TECH, StationSpecialization.TOURISM -> 5
+            StationSpecialization.INDUSTRIAL, StationSpecialization.MILITARY -> 4
+            StationSpecialization.EXTRACTION, StationSpecialization.MINING_OUTPOST -> 3
+            StationSpecialization.AGRICULTURAL -> 2
+            else -> (techTier + 1).coerceIn(1, 4)
+        }
 
     /** (#450) Larger, more advanced stations stock more hulls. */
     fun shipAvailability(ship: ShipHullType): Boolean {
