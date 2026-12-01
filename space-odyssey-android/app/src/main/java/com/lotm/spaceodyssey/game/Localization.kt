@@ -520,7 +520,7 @@ object Localization {
     fun btnHailVessel(lang: Language) = text(lang, "نداء السفينة الأقرب", "Hail Nearest Vessel")
     fun btnScanVessel(lang: Language) = text(lang, "مسح السفينة", "Scan Vessel")
     fun btnBrandish(lang: Language) = text(lang, "إشهار السلاح", "Brandish Weapons")
-    fun btnScanWake(lang: Language) = text(lang, "مسح أثر القفز", "Scan Wake")
+    fun btnScanWakeCloud(lang: Language) = text(lang, "مسح أثر القفز", "Scan Wake")
     fun btnFollowWake(lang: Language) = text(lang, "تتبع الأثر", "Follow Wake")
     fun btnJoinIncident(lang: Language) = text(lang, "التدخل في الحادث", "Join the Incident")
     fun btnCollectDebris(lang: Language) = text(lang, "جمع الحطام", "Collect Debris")

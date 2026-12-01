@@ -3790,7 +3790,7 @@ object OverlayDialogs {
                 }
                 1 -> {
                     sectionTitle(Localization.trfTabWakes(lang))
-                    actionButton(Localization.btnScanWake(lang)) { engine.scanWakeCloud() }
+                    actionButton(Localization.btnScanWakeCloud(lang)) { engine.scanWakeCloud() }
                     actionButton(Localization.btnFollowWake(lang), 0xFF7C3AED.toInt()) { engine.followWakeCloud() }
                     actionButton(Localization.btnLowWake(lang)) { engine.emitLowWake() }
                     if (sys.wakeClouds.isEmpty()) {

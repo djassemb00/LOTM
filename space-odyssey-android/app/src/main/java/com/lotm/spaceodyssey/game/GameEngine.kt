@@ -11551,65 +11551,6 @@ class GameEngine(
             scienceCredits = player.scienceCreditsEarned,
             anomalyDetectorPulse = spaceTimeAnomalyDetected(),
             triangulationProgress = player.scienceSignals.firstOrNull { !it.sourceResolved }?.triangulationCount ?: 0,
-            // Section 13 HUD: Navigation AI & Living Space Traffic (601-650)
-            trafficHud = TrafficHudSnapshot(
-                vesselsInSystem = sys.trafficVessels.size,
-                freightersDocked = sys.stations.firstOrNull()?.dockedShipsHere ?: 0,
-                gateQueueSize = sys.gateQueueSize,
-                passengerBusesActive = sys.trafficVessels.count { it.role == CivilianVesselRole.PASSENGER_BUS },
-                miningFleetsActive = sys.trafficVessels.count { it.role == CivilianVesselRole.MINING_FLEET },
-                policeVessels = sys.trafficVessels.count { it.role == CivilianVesselRole.SYSTEM_AUTHORITY },
-                rivalHuntersNear = sys.trafficVessels.count {
-                    it.role == CivilianVesselRole.RIVAL_BOUNTY_HUNTER && it.pos.distanceTo(player.pos) < 90_000.0
-                },
-                militaryConvoys = sys.trafficVessels.count { it.role == CivilianVesselRole.MILITARY_CONVOY },
-                maintenanceShuttles = sys.trafficVessels.count { it.role == CivilianVesselRole.MAINTENANCE_SHUTTLE },
-                scienceVessels = sys.trafficVessels.count { it.role == CivilianVesselRole.SCIENCE_VESSEL },
-                luxuryCruisers = sys.trafficVessels.count { it.role == CivilianVesselRole.LUXURY_CRUISER },
-                smugglingShipsNear = sys.trafficVessels.count {
-                    it.role == CivilianVesselRole.SMUGGLER && it.pos.distanceTo(player.pos) < 80_000.0
-                },
-                debrisLootAvailable = sys.lootDebrisCount,
-                wakesInSpace = sys.wakeClouds.size,
-                highWakeNear = sys.wakeClouds.any { it.pos.distanceTo(player.pos) < 30_000.0 && it.isHighWake },
-                nearVesselName = nearTraffic?.let { Localization.text(language, it.nameAr, it.nameEn) },
-                nearVesselRole = nearTraffic?.let { Localization.text(language, it.role.nameAr, it.role.nameEn) },
-                nearVesselIff = nearTraffic?.let { iffFor(it) } ?: IffStatus.NEUTRAL,
-                nearVesselHostile = nearTraffic?.hostileToPlayer ?: false,
-                nearVesselSpeedMps = nearTraffic?.vel?.length()?.toFloat() ?: 0f,
-                weaponDrawnWarning = sys.trafficVessels.any { it.demandedHalt && it.pos.distanceTo(player.pos) < 15_000.0 },
-                policeScanWarning = sys.trafficVessels.any {
-                    it.role == CivilianVesselRole.SYSTEM_AUTHORITY && it.pos.distanceTo(player.pos) < 25_000.0
-                },
-                friendlyFireWarning = player.friendlyFireWarnings > 0,
-                trafficIncidentActive = sys.trafficIncidents.any { !it.resolved },
-                incidentDescription = sys.trafficIncidents.firstOrNull { !it.resolved }
-                    ?.let { Localization.text(language, it.kindAr, it.kindEn) },
-                gateQueueWarning = sys.gateQueueSize >= 3,
-                chatterLine = sys.radioChatters.lastOrNull()?.let { Localization.text(language, it.lineAr, it.lineEn) },
-                chatterSpeaker = sys.radioChatters.lastOrNull()?.let { Localization.text(language, it.speakerAr, it.speakerEn) },
-                ghostContactNear = sys.ghostContacts.any { !it.vanished && it.pos.distanceTo(player.pos) < 70_000.0 },
-                alienScoutNear = sys.ghostContacts.any {
-                    !it.vanished && it.ghostKind == "ALIEN" && it.pos.distanceTo(player.pos) < 70_000.0
-                },
-                ancientDroneNear = sys.ghostContacts.any {
-                    !it.vanished && it.ghostKind == "ANCIENT" && it.pos.distanceTo(player.pos) < 70_000.0
-                },
-                distressBeaconAvailable = player.fuel < 25f,
-                wingmanComment = if (player.wingmanTactics.bodyguardMode)
-                    Localization.text(language, "الرفيق يحميك", "Wingman is covering you") else null,
-                wingmanBodyguard = player.wingmanTactics.bodyguardMode,
-                focusTargetLocked = player.wingmanTactics.focusTargetId != null,
-                enemySkillPct = sys.aiSkill.aimAccuracyPct,
-                bossEnraged = sys.enemies.any { it.alive && it.isBoss && it.bossPhase > 1 },
-                reinforcementsIncoming = hostilesIncoming,
-                celebrationLightsActive = sys.fleetCelebrationActive,
-                orbitalLaneBusy = sys.orbitalLaneDayHour < 6f || sys.orbitalLaneDayHour > 19f,
-                lightsOnFlag = player.headlightsOn,
-                logEntriesCount = player.trafficLogEntries.size,
-                shipsScannedTotal = player.shipsScannedTotal,
-                trafficScanMode = player.civilianScansMade > 0
-            )
             // Section 12 HUD: Space Stations & Living Megastructures
             stationHud = StationHudSnapshot(
                 nearStationArchitecture = nearestStation()?.architecture,
@@ -11682,6 +11623,65 @@ class GameEngine(
                     sys.emergencies.any { !it.resolved } -> Localization.text(language, "طوارئ في محطة!", "STATION EMERGENCY!")
                     else -> null
                 }
+            )
+            // Section 13 HUD: Navigation AI & Living Space Traffic (601-650)
+            trafficHud = TrafficHudSnapshot(
+                vesselsInSystem = sys.trafficVessels.size,
+                freightersDocked = sys.stations.firstOrNull()?.dockedShipsHere ?: 0,
+                gateQueueSize = sys.gateQueueSize,
+                passengerBusesActive = sys.trafficVessels.count { it.role == CivilianVesselRole.PASSENGER_BUS },
+                miningFleetsActive = sys.trafficVessels.count { it.role == CivilianVesselRole.MINING_FLEET },
+                policeVessels = sys.trafficVessels.count { it.role == CivilianVesselRole.SYSTEM_AUTHORITY },
+                rivalHuntersNear = sys.trafficVessels.count {
+                    it.role == CivilianVesselRole.RIVAL_BOUNTY_HUNTER && it.pos.distanceTo(player.pos) < 90_000.0
+                },
+                militaryConvoys = sys.trafficVessels.count { it.role == CivilianVesselRole.MILITARY_CONVOY },
+                maintenanceShuttles = sys.trafficVessels.count { it.role == CivilianVesselRole.MAINTENANCE_SHUTTLE },
+                scienceVessels = sys.trafficVessels.count { it.role == CivilianVesselRole.SCIENCE_VESSEL },
+                luxuryCruisers = sys.trafficVessels.count { it.role == CivilianVesselRole.LUXURY_CRUISER },
+                smugglingShipsNear = sys.trafficVessels.count {
+                    it.role == CivilianVesselRole.SMUGGLER && it.pos.distanceTo(player.pos) < 80_000.0
+                },
+                debrisLootAvailable = sys.lootDebrisCount,
+                wakesInSpace = sys.wakeClouds.size,
+                highWakeNear = sys.wakeClouds.any { it.pos.distanceTo(player.pos) < 30_000.0 && it.isHighWake },
+                nearVesselName = nearTraffic?.let { Localization.text(language, it.nameAr, it.nameEn) },
+                nearVesselRole = nearTraffic?.let { Localization.text(language, it.role.nameAr, it.role.nameEn) },
+                nearVesselIff = nearTraffic?.let { iffFor(it) } ?: IffStatus.NEUTRAL,
+                nearVesselHostile = nearTraffic?.hostileToPlayer ?: false,
+                nearVesselSpeedMps = nearTraffic?.vel?.length()?.toFloat() ?: 0f,
+                weaponDrawnWarning = sys.trafficVessels.any { it.demandedHalt && it.pos.distanceTo(player.pos) < 15_000.0 },
+                policeScanWarning = sys.trafficVessels.any {
+                    it.role == CivilianVesselRole.SYSTEM_AUTHORITY && it.pos.distanceTo(player.pos) < 25_000.0
+                },
+                friendlyFireWarning = player.friendlyFireWarnings > 0,
+                trafficIncidentActive = sys.trafficIncidents.any { !it.resolved },
+                incidentDescription = sys.trafficIncidents.firstOrNull { !it.resolved }
+                    ?.let { Localization.text(language, it.kindAr, it.kindEn) },
+                gateQueueWarning = sys.gateQueueSize >= 3,
+                chatterLine = sys.radioChatters.lastOrNull()?.let { Localization.text(language, it.lineAr, it.lineEn) },
+                chatterSpeaker = sys.radioChatters.lastOrNull()?.let { Localization.text(language, it.speakerAr, it.speakerEn) },
+                ghostContactNear = sys.ghostContacts.any { !it.vanished && it.pos.distanceTo(player.pos) < 70_000.0 },
+                alienScoutNear = sys.ghostContacts.any {
+                    !it.vanished && it.ghostKind == "ALIEN" && it.pos.distanceTo(player.pos) < 70_000.0
+                },
+                ancientDroneNear = sys.ghostContacts.any {
+                    !it.vanished && it.ghostKind == "ANCIENT" && it.pos.distanceTo(player.pos) < 70_000.0
+                },
+                distressBeaconAvailable = player.fuel < 25f,
+                wingmanComment = if (player.wingmanTactics.bodyguardMode)
+                    Localization.text(language, "الرفيق يحميك", "Wingman is covering you") else null,
+                wingmanBodyguard = player.wingmanTactics.bodyguardMode,
+                focusTargetLocked = player.wingmanTactics.focusTargetId != null,
+                enemySkillPct = sys.aiSkill.aimAccuracyPct,
+                bossEnraged = sys.enemies.any { it.alive && it.isBoss && it.bossPhase > 1 },
+                reinforcementsIncoming = hostilesIncoming,
+                celebrationLightsActive = sys.fleetCelebrationActive,
+                orbitalLaneBusy = sys.orbitalLaneDayHour < 6f || sys.orbitalLaneDayHour > 19f,
+                lightsOnFlag = player.headlightsOn,
+                logEntriesCount = player.trafficLogEntries.size,
+                shipsScannedTotal = player.shipsScannedTotal,
+                trafficScanMode = player.civilianScansMade > 0
             )
         )
     }
