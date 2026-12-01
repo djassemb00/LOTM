@@ -2139,6 +2139,7 @@ object SaveManager {
         // ------------------------------------------------------------------
         // Section 14: Story, Narrative & Branching Missions (651-700)
         // ------------------------------------------------------------------
+        engine.ensureSection14Story()
         player.storyPath = StoryPath.entries.firstOrNull { it.name == root.optString("styPath", "INEXPERIENCED_EXPLORER") }
             ?: StoryPath.INEXPERIENCED_EXPLORER
         player.storyChapterIndex = root.optInt("styChapter", 0)

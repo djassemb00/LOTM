@@ -11129,7 +11129,7 @@ class GameEngine(
     }
 
     /** Builds the 21-chapter campaign, companions and branching contracts once. */
-    private fun ensureSection14Story() {
+    fun ensureSection14Story() {
         if (player.storyChapters.isNotEmpty()) return
         val defs = listOf(
             Triple("الحلم الأول", "First Dream", "تستيقظ في مدار الأرض على متن Vanguard وتحلم بصوت البوابة."),
