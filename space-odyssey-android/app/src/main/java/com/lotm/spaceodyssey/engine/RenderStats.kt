@@ -256,7 +256,10 @@ class FrameTimeline(private val capacity: Int = 180) {
         index = (index + 1) % capacity
         if (filled < capacity) filled += 1
         totalFrames += 1
-        val budget = if (targetFps > 0) 1_000f / targetFps * 1.35f else 22f
+        // (#222, #223) A frame counts as missed when it is long enough to drop a vsync
+        // slot at the *current* target. A 35% tolerance was too generous — at 60 fps a
+        // 20 ms frame visibly stutters but was not being counted.
+        val budget = if (targetFps > 0) 1_000f / targetFps * 1.15f else 22f
         if (frameMs > budget) missedFrames += 1
         if (frameMs > budget * 2f) lastHitchMs = frameMs
         peakMs = if (filled == 0) frameMs else maxOf(peakMs, frameMs)
