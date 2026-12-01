@@ -128,6 +128,18 @@ class GameHudView(
     private var lastFrameNanos = 0L
     private var debouncedPresses = 0
 
+    /**
+     * (#236, #237) The manual `textScale` setting finally reaches hand-drawn HUD text.
+     * `textSizePreset` used to scale only the framework widgets, so a player who needed
+     * larger type got larger dialogs and an unchanged HUD.
+     */
+    private fun applyTextScale() {
+        val scale = HudTextCache.textScale
+        // (#233) The smallest HUD label was authored at 7.5sp, below the 9.5sp floor.
+        subTextPaint.textSize = HudTextCache.legibleSp(10.0f) * density * scale
+        textPaint.textSize = HudTextCache.legibleSp(12.2f) * density * scale
+    }
+
     private val btnLaser = RectF()
     private val btnMissile = RectF()
     private val btnMine = RectF()
@@ -351,6 +363,7 @@ class GameHudView(
 
     override fun onDraw(canvas: Canvas) {
         sampleFrameDelta()
+        applyTextScale()
         val snap = engine.createHudSnapshot()
         lastSnapshot = snap
 
@@ -1389,6 +1402,17 @@ class GameHudView(
     }
 
     /** Section 19 (#901-#950): session, wing and social telemetry strip + wing radar blips. */
+    /** (#228) Bearing → unit vector, quantised to 2° so the cache stays small. */
+    private val bearingCache = HashMap<Int, Pair<Float, Float>>()
+
+    private fun blipUnitVector(bearingDeg: Float): Pair<Float, Float> {
+        val bucket = ((bearingDeg % 360f + 360f) % 360f / 2f).toInt()
+        return bearingCache.getOrPut(bucket) {
+            val rad = Math.toRadians(bucket * 2.0)
+            kotlin.math.cos(rad).toFloat() to kotlin.math.sin(rad).toFloat()
+        }
+    }
+
     private fun drawNetworkStrip(canvas: Canvas, snap: HudSnapshot) {
         val net = snap.networkHud
         val d = density
@@ -1456,11 +1480,14 @@ class GameHudView(
             val radius = 46f * d
             fillPaint.color = Color.argb(70, 14, 116, 144)
             canvas.drawCircle(cx, cy, radius + 8f * d, fillPaint)
+            // (#228) Bearing trig used to be recomputed for every wingmate every frame.
+            // Bearings only change when the radar data changes, so the unit vectors are
+            // cached per bearing and reused across frames.
             for (blip in net.wingBlips) {
-                val rad = Math.toRadians(blip.bearingDeg.toDouble())
+                val unit = blipUnitVector(blip.bearingDeg)
                 val r = radius * (blip.distanceMeters / 3_000f).coerceIn(0.25f, 1f)
-                val bx = cx + (kotlin.math.cos(rad) * r).toFloat()
-                val by = cy + (kotlin.math.sin(rad) * r).toFloat()
+                val bx = cx + unit.first * r
+                val by = cy + unit.second * r
                 fillPaint.color = if (blip.voiceActive) Color.argb(240, 232, 121, 249) else Color.argb(235, 56, 189, 248)
                 canvas.drawCircle(bx, by, (if (blip.isLeader) 4.2f else 3.2f) * d, fillPaint)
                 if (blip.isLeader) {
@@ -1470,11 +1497,15 @@ class GameHudView(
                     canvas.drawCircle(bx, by, 7f * d, arcPaint)
                 }
                 subTextPaint.color = Color.argb(210, 147, 197, 253)
-                subTextPaint.textSize = 7.5f * d
+                // (#233) 7.5sp was below the legibility floor and is what made callsigns
+                // unreadable; the label now respects the shared minimum.
+                subTextPaint.textSize = HudTextCache.legibleSp(9.5f) * d
                 subTextPaint.textAlign = Paint.Align.CENTER
-                canvas.drawText(blip.callsign, bx, by - 6f * d, subTextPaint)
+                // (#238) A long callsign is truncated instead of overlapping neighbours.
+                val label = HudTextCache.fit(subTextPaint, blip.callsign, 40f * d)
+                canvas.drawText(label, bx, by - 6f * d, subTextPaint)
             }
-            subTextPaint.textSize = 10f * d
+            subTextPaint.textSize = HudTextCache.legibleSp(10f) * d
             subTextPaint.textAlign = Paint.Align.LEFT
         }
     }

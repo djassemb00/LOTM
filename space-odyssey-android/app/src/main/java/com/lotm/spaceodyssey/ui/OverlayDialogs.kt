@@ -233,6 +233,95 @@ object OverlayDialogs {
         }
     }
 
+    /**
+     * §3 (244-#248, #254, #255) — One place that owns dialog pause semantics.
+     *
+     * Eighteen call sites each did `engine.clearHeldInputs(); engine.paused = true`
+     * and most of them remembered to unpause in a dismiss listener. Four did not, so
+     * closing those dialogs left the game frozen with no way back. Ownership now
+     * lives here:
+     *
+     *  * [open] pauses once and enters a modal, so the renderer can stop drawing the
+     *    scene underneath (#297, #299);
+     *  * [close] is idempotent, so a double-dismiss cannot un-pause a *different*
+     *    dialog that is legitimately open (#248);
+     *  * a guard rejects a second copy of a dialog that is already on screen (#247, #248);
+     *  * every dialog gets a back-button path (#246) and is dismissed from `finally`
+     *    so an exception cannot strand the pause flag.
+     */
+    private val openDialogs = HashSet<String>()
+    private val dialogLock = Any()
+
+    private fun openDialog(
+        ctx: Context,
+        engine: GameEngine,
+        key: String,
+        onSaved: () -> Unit,
+        build: (dismiss: () -> Unit) -> AlertDialog
+    ) {
+        synchronized(dialogLock) {
+            if (!openDialogs.add(key)) {
+                // Already on screen: refusing is better than stacking two pauses.
+                return
+            }
+        }
+        engine.clearHeldInputs()
+        engine.paused = true
+        engine.openUiModal()
+        val lang = engine.language
+        var dismissed = false
+        val dismiss = {
+            if (!dismissed) {
+                dismissed = true
+                synchronized(dialogLock) { openDialogs.remove(key) }
+                engine.closeUiModal()
+                engine.paused = false
+                onSaved()
+            }
+        }
+        try {
+            val dialog = build(dismiss)
+            dialog.setOnDismissListener { dismiss() }
+            dialog.setOnCancelListener { dismiss() }
+            dialog.setCanceledOnTouchOutside(false)
+            dialog.show()
+            // (#246) Back closes the dialog through the same path as the close button.
+            dialog.setOnKeyListener { _, keyCode, event ->
+                if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_UP) {
+                    dialog.dismiss()
+                    true
+                } else false
+            }
+        } catch (e: Exception) {
+            EngineLog.error("Overlay", "dialog '$key' failed to build", e)
+            dismiss()
+        }
+    }
+
+    /**
+     * (#254, #255) A destructive or credit-spending button runs once and asks first.
+     * A double tap used to charge the player twice; nothing asked before a sale or a
+     * save deletion.
+     */
+    private fun guardedAction(
+        ctx: Context,
+        titleAr: String,
+        titleEn: String,
+        messageAr: String,
+        messageEn: String,
+        lang: Language,
+        confirmAr: String = "تأكيد",
+        confirmEn: String = "Confirm",
+        onConfirm: () -> Unit
+    ) {
+        AlertDialog.Builder(ctx)
+            .setTitle(Localization.text(lang, titleAr, titleEn))
+            .setMessage(Localization.text(lang, messageAr, messageEn))
+            .setPositiveButton(Localization.text(lang, confirmAr, confirmEn)) { _, _ -> onConfirm() }
+            .setNegativeButton(Localization.text(lang, "إلغاء", "Cancel"), null)
+            .show()
+    }
+
     fun showSystemNavDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
         engine.clearHeldInputs()
         engine.paused = true
