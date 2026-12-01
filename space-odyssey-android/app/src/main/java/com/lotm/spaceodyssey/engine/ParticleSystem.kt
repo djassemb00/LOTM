@@ -187,6 +187,133 @@ class ParticleSystem(capacity: Int = 420) {
         }
     }
 
+    // ---- Section 15: motion-stretched sparks, debris, mining & ice ----
+
+    /** (#710, #736) Sparks that stretch along their velocity while they cool. */
+    fun emitMotionStretchedSparks(center: Vec3, dir: Vec3, r: Float, g: Float, b: Float, count: Int = 12) {
+        val d = if (dir.lengthSq() > 0.0001f) dir.normalized() else Vec3.UP
+        repeat(count) {
+            val spread = Vec3(
+                (Random.nextFloat() - 0.5f) * 1.3f,
+                (Random.nextFloat() - 0.5f) * 1.3f,
+                (Random.nextFloat() - 0.5f) * 1.3f
+            )
+            val v = (d + spread).normalized() * (26f + Random.nextFloat() * 46f)
+            spawn(
+                pos = center,
+                vel = v,
+                r = r, g = g, b = b,
+                size = 0.30f + Random.nextFloat() * 0.35f,
+                maxLife = 0.30f + Random.nextFloat() * 0.55f,
+                streakLength = 6f + Random.nextFloat() * 12f
+            )
+        }
+    }
+
+    /** (#741, #728) Chunks of asteroid / hull debris tumbling out of a blow-up. */
+    fun emitShatterDebris(center: Vec3, count: Int = 20, scale: Float = 1f, dusty: Boolean = true) {
+        repeat(count) {
+            val dir = Vec3(
+                Random.nextFloat() - 0.5f,
+                Random.nextFloat() - 0.5f,
+                Random.nextFloat() - 0.5f
+            ).normalized()
+            val tint = 0.32f + Random.nextFloat() * 0.22f
+            spawn(
+                pos = center + dir * (4f + Random.nextFloat() * 12f),
+                vel = dir * (12f + Random.nextFloat() * 30f) * scale,
+                r = if (dusty) tint else tint * 1.5f,
+                g = if (dusty) tint * 0.94f else tint * 0.9f,
+                b = if (dusty) tint * 0.85f else tint * 0.7f,
+                size = (0.7f + Random.nextFloat() * 1.5f) * scale,
+                maxLife = 1.2f + Random.nextFloat() * 2.2f,
+                streakLength = 1f + Random.nextFloat() * 1.6f
+            )
+        }
+    }
+
+    /** (#712, #729) Scrape sparks when the hull grinds a station or asteroid. */
+    fun emitScrapeSparks(contact: Vec3, tangent: Vec3, count: Int = 16) {
+        val t = if (tangent.lengthSq() > 0.0001f) tangent.normalized() else Vec3.FORWARD
+        repeat(count) {
+            val v = (t + Vec3(
+                (Random.nextFloat() - 0.5f) * 1.5f,
+                Random.nextFloat() * 1.2f,
+                (Random.nextFloat() - 0.5f) * 1.5f
+            )).normalized() * (18f + Random.nextFloat() * 26f)
+            spawn(
+                pos = contact,
+                vel = v,
+                r = 1.0f, g = 0.72f + Random.nextFloat() * 0.2f, b = 0.22f,
+                size = 0.24f + Random.nextFloat() * 0.2f,
+                maxLife = 0.35f + Random.nextFloat() * 0.4f,
+                streakLength = 8f + Random.nextFloat() * 10f
+            )
+        }
+    }
+
+    /** (#734) Mining-laser spark fountain at the rock face. */
+    fun emitMiningSparks(impact: Vec3, surfaceNormal: Vec3, count: Int = 14) {
+        val n = if (surfaceNormal.lengthSq() > 0.0001f) surfaceNormal.normalized() else Vec3.UP
+        repeat(count) {
+            val v = (n + Vec3(
+                (Random.nextFloat() - 0.5f) * 1.6f,
+                (Random.nextFloat() - 0.5f) * 1.6f,
+                (Random.nextFloat() - 0.5f) * 1.6f
+            )).normalized() * (22f + Random.nextFloat() * 30f)
+            spawn(
+                pos = impact,
+                vel = v,
+                r = 0.45f, g = 0.95f, b = 1.0f,
+                size = 0.22f + Random.nextFloat() * 0.3f,
+                maxLife = 0.28f + Random.nextFloat() * 0.35f,
+                streakLength = 5f + Random.nextFloat() * 8f
+            )
+        }
+    }
+
+    /** (#749) Melted ice droplets and steam curling off the canopy. */
+    fun emitIceMelt(center: Vec3, count: Int = 14) {
+        repeat(count) {
+            val dir = Vec3(
+                (Random.nextFloat() - 0.5f) * 0.8f,
+                -0.2f - Random.nextFloat() * 0.6f,
+                (Random.nextFloat() - 0.5f) * 0.8f
+            ).normalized()
+            spawn(
+                pos = center + Vec3(
+                    (Random.nextFloat() - 0.5f) * 6f,
+                    (Random.nextFloat() - 0.5f) * 6f,
+                    (Random.nextFloat() - 0.5f) * 6f
+                ),
+                vel = dir * (4f + Random.nextFloat() * 9f),
+                r = 0.82f, g = 0.92f, b = 1.0f,
+                size = 0.35f + Random.nextFloat() * 0.5f,
+                maxLife = 0.9f + Random.nextFloat() * 1.4f,
+                streakLength = 1f
+            )
+        }
+    }
+
+    /** (#716) Missile exhaust trail pulse. */
+    fun emitMissileTrail(tailPos: Vec3, backward: Vec3) {
+        repeat(4) {
+            spawn(
+                pos = tailPos,
+                vel = backward * (30f + Random.nextFloat() * 18f),
+                r = 0.95f, g = 0.95f, b = 1.0f,
+                size = 0.5f + Random.nextFloat() * 0.5f,
+                maxLife = 0.6f + Random.nextFloat() * 0.5f,
+                streakLength = 3.5f
+            )
+        }
+    }
+
+    /** Global radial drag applied to sparks so they slow down instead of flying forever. */
+    var drag: Float = 0.55f
+    /** Tumble factor for debris chunks (visual wobble of the streak axes). */
+    var tumble: Float = 1.0f
+
     fun update(dt: Float) {
         for (p in particles) {
             if (!p.active) continue
@@ -195,6 +322,11 @@ class ParticleSystem(capacity: Int = 420) {
                 p.active = false
             } else {
                 p.pos = p.pos + p.vel * dt
+                // Section 15: exponential drag keeps spark tails believable
+                if (drag > 0f) {
+                    val damp = (1f - drag * dt).coerceIn(0f, 1f)
+                    p.vel = p.vel * damp
+                }
             }
         }
     }

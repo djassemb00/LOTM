@@ -4319,4 +4319,152 @@ object OverlayDialogs {
         dialog.show()
     }
 
+    // =========================================================================
+    // Section 15: Graphics, Visual Effects & Engine dialog (701-750)
+    // =========================================================================
+    fun showGraphicsDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
+        engine.clearHeldInputs()
+        engine.paused = true
+        val lang = engine.language
+        val player = engine.player
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF070A12.toInt())
+            setPadding(24, 18, 24, 14)
+            layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        root.addView(
+            makeText(
+                ctx,
+                Localization.text(lang, "استوديو الرسوميات والمؤثرات", "GRAPHICS & VISUAL FX STUDIO"),
+                16f, 0xFF38BDF8.toInt(), true
+            )
+        )
+        val statusTv = makeText(ctx, "", 11.5f, 0xFF94A3B8.toInt())
+        root.addView(statusTv)
+        val scroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (ctx.resources.displayMetrics.heightPixels * 0.66f).toInt().coerceAtLeast(320)
+            ).apply { topMargin = 10 }
+        }
+        val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(body)
+        root.addView(scroll)
+
+        fun row(labelAr: String, labelEn: String, action: () -> String) {
+            val b = makeButton(
+                ctx,
+                Localization.text(lang, labelAr, labelEn),
+                bgColor = 0xFF0F2A3B.toInt()
+            ) {
+                statusTv.text = action()
+                onSaved()
+            }
+            body.addView(b)
+        }
+
+        fun header(ar: String, en: String) {
+            body.addView(
+                makeText(ctx, Localization.text(lang, ar, en), 13f, 0xFFF59E0B.toInt(), true).apply {
+                    setPadding(0, 12, 0, 2)
+                }
+            )
+        }
+
+        header("— خط الأنابيب الفيزيائي PBR —", "— PBR MATERIAL PIPELINE —")
+        row("تبديل خط PBR (معدنية/خشونة/AO)", "Toggle PBR (metallic/roughness/AO)") { engine.togglePbrPipeline() }
+        row("معدنية +10%", "Metallic +10%") { engine.setMaterialChannel("metallic", player.metallicPct + 10f) }
+        row("خشونة -10%", "Roughness -10%") { engine.setMaterialChannel("roughness", player.roughnessPct - 10f) }
+        row("خرائط الإطباق الطبيعي", "Normal maps") {
+            player.normalMapsEnabled = !player.normalMapsEnabled
+            Localization.text(lang, "خرائط الإطباق: ${if (player.normalMapsEnabled) "مفعّلة" else "مطفأة"}",
+                "Normal maps: ${if (player.normalMapsEnabled) "on" else "off"}")
+        }
+        row("خرائط الإضاءة الذاتية للمحركات", "Emissive engine maps") {
+            engine.setMaterialChannel("emissive", if (player.emissiveThrustersPct > 50f) 30f else 90f)
+        }
+        row("مسبار الانعكاس والرقائق الذهبية", "Reflection probe & gold foil") { engine.tuneReflectionProbe(0.2f) }
+
+        header("— الظلال والإضاءة —", "— SHADOWS & LIGHTING —")
+        row("ظلال فورية (تتابع متعدد)", "Real-time cascade shadows") { engine.toggleShadows() }
+        row("ظلال النجمين في الأنظمة الثنائية", "Binary-star dual shadows") { engine.binaryLightingReport() }
+        row("انعكاس النجم على الكواكب المحيطية", "Star reflection on oceans") { engine.oceanReflectionReport() }
+        row("تشتت الحلقات الأمامي", "Ring forward-scattering") { engine.ringScatteringReport() }
+        row("عمق معكوس Reverse-Z", "Reverse-Z depth buffer") { engine.toggleReverseDepth() }
+
+        header("— المعالجة البعدية —", "— POST PROCESSING —")
+        row("شدّة الوهج HDR Bloom +10%", "HDR bloom +10%") { engine.adjustPostFx("bloom", 0.1f) }
+        row("هالة العدسة Lens Flare +10%", "Lens flare +10%") { engine.adjustPostFx("flare", 0.1f) }
+        row("الشريط الضوئي المتباين", "Anamorphic streak +10%") { engine.adjustPostFx("anamorphic", 0.1f) }
+        row("تشتت لوني (نبضة)", "Chromatic aberration pulse") { engine.triggerChromaticPulse() }
+        row("ضبابية حركية طرفية", "Radial motion blur") {
+            engine.applyBoostVisuals(player.postProcess.motionBlurRadial < 0.1f)
+        }
+        row("عمق الميدان في القوائم", "Menu depth-of-field") { engine.menuDepthOfField(player.postProcess.depthOfField < 0.1f) }
+        row("تدرج ACES السينمائي", "ACES filmic tone mapping") { engine.toggleToneMapping() }
+        row("تكيّف التعرض التلقائي (نجم ساطع)", "Auto-exposure toward a bright star") { engine.adaptExposure(true) }
+        row("تكيّف التعرض التلقائي (فضاء مظلم)", "Auto-exposure in dark space") { engine.adaptExposure(false) }
+        row("نطاق ألوان واسع HDR10", "HDR10 wide colour gamut") { engine.toggleWideColour() }
+        row("لقطة شاشة سينمائية", "Cinematic screenshot") { engine.captureScreenshot() }
+
+        header("— جودة العرض —", "— RENDER QUALITY —")
+        row("تبديل مستوى الجودة (MSAA / تظليل / تضليع)", "Cycle quality tier (MSAA/shadows/tessellation)") {
+            engine.cycleRenderQuality()
+        }
+        row("كثافة السديم الحجمي +10%", "Volumetric nebula +10%") { engine.adjustNebulaVolume(10f) }
+        row("الأشعة الإلهية الحجمية", "Volumetric god-rays") { engine.toggleGodRays() }
+        row("شريط درب التبانة الإجرائي", "Procedural Milky Way band") { engine.milkyWayDensityReport() }
+        row("عدسة الجاذبية حول الثقب الأسود", "Gravitational lensing") { engine.gravitationalLensingReport() }
+
+        header("— المؤثرات الحيّة —", "— LIVE EFFECTS —")
+        row("إطلاق شرر عند نقطة الملامسة", "Emit contact sparks") {
+            engine.emitContactSparks(player.pos + player.orientation.forwardDouble() * 30.0, 12, true)
+        }
+        row("موجة صدمية متوسعة", "Spawn shockwave") {
+            engine.spawnShockwave(player.pos + player.orientation.forwardDouble() * 400.0, 900.0)
+        }
+        row("تموّج سداسي على الدرع", "Hex shield ripple") {
+            engine.spawnShieldRipple(player.pos + player.orientation.forwardDouble() * 20.0)
+        }
+        row("قوس كهربائي بين الحطام", "Lightning arc") { engine.spawnLightningArc() }
+        row("شبكة مسح هولوغرافية", "Holographic scan grid") { engine.drawScanGrid() }
+        row("أثر حرق على الهيكل", "Scorch decal on hull") { engine.applyScorchDecal() }
+        row("تناثر شظايا طافية", "Scatter floating debris") {
+            engine.spawnDebrisField(player.pos + player.orientation.forwardDouble() * 600.0, 12)
+        }
+        row("تشويه حراري خلف الفوهات", "Heat haze behind nozzles") { engine.triggerHeatHaze(85f) }
+        row("دخول نفق فرط فضائي", "Enter hyperspace tunnel") { engine.enterHyperspaceTunnel() }
+        row("انفجار المفاعل المتسلسل", "Reactor split cascade") { engine.triggerReactorCascade() }
+
+        header("— قمرة القيادة والزجاج —", "— COCKPIT & GLASS —")
+        row("عرض الطيار والشاشات الهولوغرامية", "Pilot avatar & holographic screens") {
+            engine.toggleCockpitPresentation()
+        }
+        row("تحريك يدَي الطيار", "Animate pilot hands") { engine.animateCockpitControls(0.6f, -0.4f) }
+        row("إسقاط اسم النجم على الزجاج", "Diegetic star projection") { engine.diegeticStarProjection() }
+        row("صقيع وتكاثف على الزجاج", "Frost & condensation on glass") { engine.updateCockpitFrost(4f) }
+        row("إذابة الجليد وبخار", "Melt ice into steam") { engine.meltCockpitIce() }
+        row("تشقق الزجاج مع الانكسار", "Crack the canopy (refraction)") { engine.crackCockpitGlass() }
+        row("إصلاح زجاج القمرة (1400 CR)", "Repair canopy glass (1400 CR)") { engine.repairCockpitGlass() }
+        row("لون الليزر المخصص", "Custom laser colour") { engine.cycleLaserColour() }
+
+        val stats = engine.createHudSnapshot().graphicsHud
+        statusTv.text = Localization.text(
+            lang,
+            "الجودة ${stats.qualityTier.nameAr} · ${stats.frameTimeMs.let { String.format("%.1f", it) }} مللي/إطار · تأثيرات ${stats.activeEffects} · شظايا ${stats.floatingDebris} · آثار ${stats.decalsActive}",
+            "Quality ${stats.qualityTier.nameEn} · ${String.format("%.1f", stats.frameTimeMs)} ms/frame · ${stats.activeEffects} FX · ${stats.floatingDebris} debris · ${stats.decalsActive} decals"
+        )
+
+        val dialog = AlertDialog.Builder(ctx)
+            .setView(root)
+            .setPositiveButton(Localization.text(lang, "إغلاق", "CLOSE"), null)
+            .create()
+        dialog.setOnDismissListener {
+            engine.paused = false
+            onSaved()
+        }
+        dialog.show()
+    }
+
 }

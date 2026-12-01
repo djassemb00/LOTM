@@ -1171,6 +1171,8 @@ class SpaceRenderer(
             s.setFloat("uCloakFactor", 0f)
             s.setFloat("uHeadlightPower", if (player.headlightsOn) 1.0f else 0.0f)
             s.setVec3("uShipForward", shipFwdD.toVec3())
+            // ---- Section 15: PBR material + tone mapping + point light uniforms ----
+            applySection15LitUniforms(s, sys, player, relSunDir)
 
             for ((stOrder, st) in sys.stations.withIndex()) {
                 if (st.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
@@ -2452,6 +2454,10 @@ class SpaceRenderer(
                 fx.setVec4("uFxColor", p.r, p.g, p.b, alpha * 0.9f)
                 unitBoxMesh?.draw()
             }
+            // Section 15 (#713-#750): shockwaves, shield ripples, arcs, grids,
+            // heat haze, hyperspace tunnel, lensing, debris field & decals.
+            drawSection15Effects(fx, player, smoothCamPos, localDrawMaxSq, dt)
+            if (engine.cameraMode == CameraMode.COCKPIT) drawCockpitGlassOverlay(player)
 
             // Section 6 (#256, #257): Chaff Radar Clouds & Thermal Flare Decoys
             for (dec in engine.decoys) {
@@ -2911,6 +2917,8 @@ class SpaceRenderer(
                 fx.setVec4("uFxColor", p.r, p.g, p.b, alpha * 0.78f)
                 unitBoxMesh?.draw()
             }
+            // Section 15: the same effect stack runs on planetary surfaces.
+            drawSection15Effects(fx, player, smoothSurfaceCamPos.toVec3d(), 900_000.0 * 900_000.0, dt)
 
             GLES30.glEnable(GLES30.GL_CULL_FACE)
             GLES30.glDisable(GLES30.GL_BLEND)
@@ -2931,6 +2939,288 @@ class SpaceRenderer(
         ShipHullType.OMEN -> (omenModel ?: phantomModel) to phantomMesh
         ShipHullType.SAUCER -> (saucerModel ?: titanModel) to titanMesh
         ShipHullType.ZENITH -> (zenithModel ?: titanModel) to titanMesh
+    }
+
+    /**
+     * Section 15 (#701-#744): feeds the PBR metallic/roughness lobes, AO/emissive
+     * maps, ACES tone mapping, dual-sun shadows and the four dynamic point lights
+     * into the lit shader for the whole scene.
+     */
+    private fun applySection15LitUniforms(
+        s: ShaderProgram,
+        sys: StarSystem,
+        player: PlayerState,
+        relSunDir: Vec3
+    ) {
+        val t = player.toneMapping
+        // PBR channels (#701, #702, #703)
+        s.setFloat("uMetallic", if (player.pbrEnabled) player.metallicPct / 100f else 0f)
+        s.setFloat("uRoughness", if (player.pbrEnabled) (player.roughnessPct / 100f).coerceIn(0.05f, 1f) else 0.45f)
+        s.setFloat("uAoStrength", if (player.pbrEnabled) player.ambientOcclusionPct / 100f else 0f)
+        s.setInt("uHasNormalMap", if (player.pbrEnabled && player.normalMapsEnabled) 1 else 0)
+        s.setInt("uHasAoMap", if (player.pbrEnabled && player.ambientOcclusionPct > 1f) 1 else 0)
+        s.setInt("uHasEmissiveMap", if (player.emissiveThrustersPct > 1f) 1 else 0)
+        s.setVec3("uEmissiveMapColor", player.laserColour.r * 0.6f, player.laserColour.g * 0.7f, player.laserColour.b * 0.8f)
+        s.setFloat("uEmissiveMapPower", (player.emissiveThrustersPct / 100f) * 0.9f)
+
+        // Reflection probe & gold foil (#707, #744)
+        val probe = player.reflectionProbe
+        s.setVec3("uProbeColor", probe.metalTintR, probe.metalTintG, probe.metalTintB)
+        s.setFloat("uProbeIntensity", probe.intensity * 0.45f)
+        s.setFloat("uFoilBoost", probe.goldFoilBoost)
+
+        // Tone mapping & exposure (#730, #721, #738)
+        s.setFloat("uExposure", t.exposure)
+        s.setInt("uAcesEnabled", if (t.acesEnabled) 1 else 0)
+        s.setFloat("uTonemapWhite", t.whitePoint)
+
+        // Shadows (#703, #718)
+        s.setInt("uShadowEnabled", if (player.shadowsEnabled) 1 else 0)
+        s.setFloat("uShadowStrength", if (player.shadowsEnabled) 0.85f else 0f)
+        s.setVec3("uShadowDirA", relSunDir)
+        val comp = sys.companionStar
+        if (comp != null) {
+            s.setVec3("uShadowDirB", (comp.pos - smoothCamPos).normalized().toVec3())
+            s.setVec3("uShadowColorB", comp.coreColor * 0.7f)
+        } else {
+            s.setVec3("uShadowDirB", Vec3.UP)
+            s.setVec3("uShadowColorB", Vec3.ONE)
+        }
+        s.setFloat("uDepthBias", if (player.reverseZEnabled) 0.02f else 0.06f)
+
+        // Four dynamic point lights: mining beam, player lasers, explosions, station lamps (#717)
+        val camPos = smoothCamPos
+        var idx = 0
+        fun pushLight(worldPos: Vec3d, cr: Float, cg: Float, cb: Float, range: Float) {
+            if (idx >= 4) return
+            s.setVec3("uPointLightPos[$idx]", (worldPos - camPos).toVec3())
+            s.setVec3("uPointLightColor[$idx]", cr, cg, cb)
+            s.setFloat("uPointLightRange[$idx]", range)
+            idx++
+        }
+        engine.miningBeamTarget?.let { pushLight(it, 0.35f, 0.95f, 1.0f, 2_400f) }
+        // Fill remaining slots with the active world-space effects
+        for (fx in player.visualEffects) {
+            if (idx >= 4) break
+            if (!fx.alive) continue
+            val range = fx.radiusMeters.toFloat().coerceIn(120f, 6_000f)
+            pushLight(fx.pos, fx.r * fx.intensity, fx.g * fx.intensity, fx.b * fx.intensity, range)
+        }
+        while (idx < 4) {
+            s.setVec3("uPointLightPos[$idx]", Vec3.ZERO)
+            s.setVec3("uPointLightColor[$idx]", Vec3.ZERO)
+            s.setFloat("uPointLightRange[$idx]", 0f)
+            idx++
+        }
+    }
+
+    /**
+     * Section 15 (#713-#750): draws every live world-space visual effect, the
+     * floating debris field and the decal layer. Called from both the space pass
+     * and the planetary-surface pass so the FX look identical in either domain.
+     *
+     * @param relCam camera position in the pass' own space (world or surface-local)
+     */
+    private fun drawSection15Effects(
+        fx: ShaderProgram,
+        player: PlayerState,
+        relCam: Vec3d,
+        maxDistSq: Double,
+        dt: Float
+    ) {
+        val t = engine.totalTime
+        for (eff in player.visualEffects) {
+            if (!eff.alive) continue
+            if (eff.pos.distanceSqTo(relCam) > maxDistSq) continue
+            val rel = (eff.pos - relCam).toVec3()
+            val pct = eff.lifePct
+            when (eff.kind) {
+                VisualEffectKind.SHOCKWAVE_RING -> {
+                    val grown = eff.radiusMeters * (0.25 + (1.0 - pct) * 0.75)
+                    Mat4.composeTRS(rel, Quat.fromAxisAngle(Vec3.UP, t * 0.4f), Vec3(grown.toFloat(), 1f, grown.toFloat()), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 7)
+                    fx.setVec4("uFxColor", eff.r, eff.g, eff.b, pct * 0.85f)
+                    ringMesh?.draw()
+                }
+                VisualEffectKind.SHIELD_RIPPLE -> {
+                    val s2 = (eff.radiusMeters * (1.1 - pct * 0.5)).toFloat()
+                    Mat4.composeTRS(rel, Quat.IDENTITY, Vec3(s2, s2, s2), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 8)
+                    fx.setVec4("uFxColor", eff.r, eff.g, eff.b, pct * 0.9f)
+                    sphereMesh?.draw()
+                }
+                VisualEffectKind.LIGHTNING_ARC -> {
+                    val len = (eff.radiusMeters * 0.6).toFloat()
+                    Mat4.composeTRS(rel, Quat.IDENTITY, Vec3(18f, len, 18f), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 9)
+                    fx.setVec4("uFxColor", eff.r, eff.g, eff.b, pct)
+                    unitBoxMesh?.draw()
+                }
+                VisualEffectKind.SCAN_GRID -> {
+                    val s3 = (eff.radiusMeters * 0.5).toFloat()
+                    Mat4.composeTRS(rel, Quat.IDENTITY, Vec3(s3, s3 * 0.35f, s3), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 10)
+                    fx.setVec4("uFxColor", eff.r, eff.g, eff.b, pct * 0.8f)
+                    sphereMesh?.draw()
+                }
+                VisualEffectKind.HEAT_HAZE -> {
+                    val s4 = (eff.radiusMeters * 0.5).toFloat()
+                    Mat4.composeTRS(rel, Quat.IDENTITY, Vec3(s4, s4, s4), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 11)
+                    fx.setVec4("uFxColor", eff.r, eff.g, eff.b, pct * eff.intensity)
+                    sphereMesh?.draw()
+                }
+                VisualEffectKind.HYPERSPACE_TUNNEL -> {
+                    val s5 = (eff.radiusMeters * (0.6 + (1.0 - pct) * 0.9)).toFloat()
+                    Mat4.composeTRS(Vec3(0f, 0f, 0f), Quat.fromAxisAngle(Vec3.FORWARD, t * 0.15f), Vec3(s5, s5, s5), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 12)
+                    fx.setVec4("uFxColor", eff.r, eff.g, eff.b, pct)
+                    sphereMesh?.draw()
+                }
+                VisualEffectKind.GRAVITY_LENS -> {
+                    val s6 = (eff.radiusMeters * 0.02).toFloat().coerceAtMost(60_000f)
+                    Mat4.composeTRS(rel, Quat.IDENTITY, Vec3(s6, s6, s6), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 6)
+                    fx.setInt("uRingGap", 1)
+                    fx.setVec4("uFxColor", eff.r, eff.g, eff.b, pct * 0.55f)
+                    sphereMesh?.draw()
+                    fx.setInt("uRingGap", 0)
+                }
+                VisualEffectKind.VOLUMETRIC_RAY -> {
+                    val s7 = eff.radiusMeters.toFloat()
+                    Mat4.composeTRS(rel, Quat.IDENTITY, Vec3(s7 * 0.12f, s7, s7 * 0.12f), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 1)
+                    fx.setVec4("uFxColor", eff.r, eff.g, eff.b, pct * 0.35f)
+                    sphereMesh?.draw()
+                }
+                VisualEffectKind.THRUSTER_BLOOM, VisualEffectKind.DEBRIS_PUFF -> {
+                    val s8 = eff.radiusMeters.toFloat() * (1.2f - pct * 0.6f)
+                    Mat4.composeTRS(rel, Quat.IDENTITY, Vec3(s8, s8, s8), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 1)
+                    fx.setVec4("uFxColor", eff.r, eff.g, eff.b, pct * 0.8f * eff.intensity)
+                    sphereMesh?.draw()
+                }
+                VisualEffectKind.WAKE_RIPPLE -> {
+                    val s9 = eff.radiusMeters.toFloat() * (0.5f + (1f - pct))
+                    Mat4.composeTRS(rel, Quat.IDENTITY, Vec3(s9, s9 * 0.2f, s9), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 4)
+                    fx.setVec4("uFxColor", eff.r, eff.g, eff.b, pct * 0.7f)
+                    ringMesh?.draw()
+                }
+                VisualEffectKind.SCORCH_DECAL -> {
+                    // Scorch marks are drawn as small dark additive rings on the hull
+                    Mat4.composeTRS(rel, Quat.IDENTITY, Vec3(4f, 0.4f, 4f), modelMat)
+                    fx.setMat4("uModel", modelMat)
+                    fx.setInt("uFxMode", 7)
+                    fx.setVec4("uFxColor", 0.16f, 0.10f, 0.07f, pct * 0.7f)
+                    ringMesh?.draw()
+                }
+            }
+        }
+
+        // Floating debris: slowly tumbling chunks drifting through local space (#728)
+        for (deb in player.floatingDebris) {
+            if (deb.pos.distanceSqTo(relCam) > maxDistSq) continue
+            deb.spinAngle = (deb.spinAngle + dt * 0.6f) % 6.2832f
+            val rel = (deb.pos - relCam).toVec3()
+            val q = Quat.fromAxisAngle(deb.spinAxis, deb.spinAngle)
+            Mat4.composeTRS(rel, q, Vec3(deb.sizeMeters, deb.sizeMeters * 0.78f, deb.sizeMeters * 1.12f), modelMat)
+            fx.setMat4("uModel", modelMat)
+            fx.setInt("uFxMode", 1)
+            if (deb.isGlowing) {
+                fx.setVec4("uFxColor", 1.0f, 0.55f, 0.22f, 0.55f)
+            } else {
+                fx.setVec4("uFxColor", 0.34f, 0.31f, 0.28f, 0.72f)
+            }
+            unitBoxMesh?.draw()
+        }
+        // ---- Billboard glow sprites: sun bloom + lens flare + station lamps (#705, #731) ----
+        val sysCur = engine.currentSystem()
+        val pp = player.postProcess
+        if (pp.lensFlareEnabled && pp.lensFlareIntensity > 0.02f) {
+            val sunRel = (sysCur.sunPos - relCam)
+            if (sunRel.length() < 400_000_000.0) {
+                val toSun = sunRel.toVec3().normalized()
+                val flarePos = relCam.toVec3() + toSun * 40_000f
+                val glow = 9_000f * pp.lensFlareIntensity * (0.85f + 0.15f * kotlin.math.sin(t * 3.1f))
+                Mat4.composeTRS(flarePos, Quat.IDENTITY, Vec3(glow, glow, glow), modelMat)
+                fx.setMat4("uModel", modelMat)
+                fx.setInt("uFxMode", 1)
+                fx.setVec4("uFxColor", sysCur.sunLightColor.x, sysCur.sunLightColor.y, sysCur.sunLightColor.z, 0.30f * pp.lensFlareIntensity)
+                sphereMesh?.draw()
+                // Anamorphic horizontal streak (#705)
+                if (pp.anamorphicStreak > 0.02f) {
+                    Mat4.composeTRS(
+                        flarePos,
+                        Quat.fromAxisAngle(Vec3.FORWARD, 0f),
+                        Vec3(glow * 6.5f * pp.anamorphicStreak, glow * 0.12f, glow * 0.12f),
+                        modelMat
+                    )
+                    fx.setMat4("uModel", modelMat)
+                    fx.setVec4("uFxColor", 0.65f, 0.82f, 1.0f, 0.22f * pp.anamorphicStreak)
+                    sphereMesh?.draw()
+                }
+            }
+        }
+        // Thruster bloom halo around the player's tail (#731)
+        if (pp.bloomEnabled && pp.bloomStrength > 0.02f) {
+            val tail = (player.pos - relCam).toVec3() + player.orientation.forward().let { it * -14f }
+            val halo = 26f * pp.bloomStrength
+            Mat4.composeTRS(tail, Quat.IDENTITY, Vec3(halo, halo, halo), modelMat)
+            fx.setMat4("uModel", modelMat)
+            fx.setInt("uFxMode", 1)
+            val e = player.emissiveThrustersPct / 100f
+            fx.setVec4("uFxColor", 0.35f + e * 0.35f, 0.70f, 1.0f, 0.30f * pp.bloomStrength)
+            sphereMesh?.draw()
+        }
+        fx.setInt("uFxMode", 0)
+    }
+
+    /**
+     * Section 15 (#724, #747, #723, #737): full-screen cockpit glass overlay drawn in
+     * cockpit view: frost, condensation, refraction cracks and chromatic fringes.
+     */
+    private fun drawCockpitGlassOverlay(player: PlayerState) {
+        val fx = fxShader ?: return
+        val glass = player.cockpitGlass
+        val pp = player.postProcess
+        val frost = glass.frostPct + glass.condensationPct * 0.6f + glass.iceBuildUpPct * 0.5f
+        if (frost < 1f && glass.crackPct < 1f && pp.chromaticAberration < 0.02f) return
+        fx.use()
+        fx.setMat4("uViewProj", viewProjNearMat)
+        fx.setFloat("uTime", engine.totalTime)
+        fx.setInt("uRingGap", 0)
+        fx.setVec3("uRingSunDir", Vec3.ZERO)
+        GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDepthMask(false)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        GLES30.glDisable(GLES30.GL_CULL_FACE)
+        // Camera sits at the origin of its own space, so the shell wraps the view.
+        Mat4.composeTRS(Vec3(0f, 0f, 0f), Quat.fromAxisAngle(Vec3.FORWARD, engine.totalTime * 0.02f), Vec3(1.2f, 1.2f, 1.2f), modelMat)
+        fx.setMat4("uModel", modelMat)
+        fx.setInt("uFxMode", 13)
+        fx.setVec4(
+            "uFxColor",
+            0.82f, 0.92f, 1.0f,
+            ((frost * 0.006f) + (glass.crackPct / 100f) * 0.7f + pp.chromaticAberration * 0.4f).coerceIn(0f, 0.85f)
+        )
+        sphereMesh?.draw()
+        fx.setInt("uFxMode", 0)
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glDepthMask(true)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
     }
 
     private fun drawLitObject(

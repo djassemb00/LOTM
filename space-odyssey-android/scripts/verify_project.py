@@ -220,12 +220,13 @@ def check_glsl_shaders():
             errors.append(f"Fragment shader {name} missing precision qualifier")
         check_balanced_delimiters(cleaned, f"Shader:{name}")
 
-        for m in re.finditer(r"uniform\s+\w+\s+(\w+)\s*;", cleaned):
+        for m in re.finditer(r"uniform\s+\w+\s+(\w+)\s*(?:\[\s*\d+\s*\])?\s*;", cleaned):
             declared_uniforms.add(m.group(1))
 
     # Verify every uniform set in SpaceRenderer exists in shaders
     used_uniforms = set(
-        re.findall(r'\.set(?:Mat4|Vec3|Vec4|Float|Int)\(\s*"([^"]+)"', renderer_src)
+        re.sub(r"\[.*?\]", "", name)
+        for name in re.findall(r'\.set(?:Mat4|Vec3|Vec4|Float|Int)\(\s*"([^"]+)"', renderer_src)
     )
     missing = used_uniforms - declared_uniforms
     if missing:

@@ -876,6 +876,90 @@ object SaveManager {
         root.put("trfRivals", trfRivalArr)
 
         // ------------------------------------------------------------------
+        // Section 15: Graphics, Visual Effects & Engine (701-750)
+        // ------------------------------------------------------------------
+        root.put("gfxQuality", player.renderQuality.name)
+        root.put("gfxLaser", player.laserColour.name)
+        root.put("gfxPbr", player.pbrEnabled)
+        root.put("gfxNormal", player.normalMapsEnabled)
+        root.put("gfxAo", player.ambientOcclusionPct)
+        root.put("gfxMetallic", player.metallicPct)
+        root.put("gfxRoughness", player.roughnessPct)
+        root.put("gfxShadows", player.shadowsEnabled)
+        root.put("gfxCascades", player.shadowCascades)
+        root.put("gfxEmissive", player.emissiveThrustersPct)
+        root.put("gfxReverseZ", player.reverseZEnabled)
+        root.put("gfxMsaa", player.msaaEnabled)
+        root.put("gfxFxaa", player.fxaaEnabled)
+        root.put("gfxTess", player.adaptiveTessellationPct)
+        root.put("gfxBloom", player.postProcess.bloomStrength)
+        root.put("gfxFlare", player.postProcess.lensFlareIntensity)
+        root.put("gfxAnamorphic", player.postProcess.anamorphicStreak)
+        root.put("gfxVignette", player.postProcess.vignette)
+        root.put("gfxGrain", player.postProcess.filmGrain)
+        root.put("gfxChromatic", player.postProcess.chromaticAberration)
+        root.put("gfxDof", player.postProcess.depthOfField)
+        root.put("gfxAces", player.toneMapping.acesEnabled)
+        root.put("gfxExposure", player.toneMapping.exposure)
+        root.put("gfxAutoExposure", player.toneMapping.autoExposureEnabled)
+        root.put("gfxHdr", player.toneMapping.hdr10Enabled)
+        root.put("gfxWide", player.toneMapping.wideColorGamut)
+        root.put("gfxFrost", player.cockpitGlass.frostPct)
+        root.put("gfxCrack", player.cockpitGlass.crackPct)
+        root.put("gfxIce", player.cockpitGlass.iceBuildUpPct)
+        root.put("gfxCondensation", player.cockpitGlass.condensationPct)
+        root.put("gfxProbeIntensity", player.reflectionProbe.intensity)
+        root.put("gfxFoil", player.reflectionProbe.goldFoilBoost)
+        root.put("gfxNebulaDensity", player.volumetric.nebulaDensityPct)
+        root.put("gfxGodRays", player.volumetric.godRayStrengthPct)
+        root.put("gfxShafts", player.volumetric.lightShaftsEnabled)
+        root.put("gfxPilotVisible", player.cockpitPresentation.pilotVisible)
+        root.put("gfxDiegetic", player.cockpitPresentation.diegeticHudEnabled)
+        root.put("gfxFlicker", player.cockpitPresentation.displayFlickerPct)
+        root.put("gfxShockwaves", player.shockwavesSpawned)
+        root.put("gfxRipples", player.shieldRipplesSpawned)
+        root.put("gfxArcs", player.lightningArcsSpawned)
+        root.put("gfxGrids", player.scanGridsDrawn)
+        root.put("gfxDecals", player.scorchDecalsApplied)
+        root.put("gfxDebris", player.debrisSpawned)
+        root.put("gfxSparks", player.sparksEmitted)
+        root.put("gfxHyperspace", player.hyperspaceEntries)
+        root.put("gfxCracks", player.cockpitCracksSuffered)
+        root.put("gfxFrostEvents", player.frostEvents)
+        root.put("gfxIceMelts", player.iceMeltEvents)
+        root.put("gfxChromPulses", player.chromaticPulses)
+        root.put("gfxScreenshots", player.screenshotsTaken)
+        root.put("gfxLasers", player.laserPresetsUnlocked.joinToString(",") { it.name })
+        val gfxDebrisArr = JsonArray()
+        for (d in player.floatingDebris.take(120)) {
+            val o = JsonObject()
+            o.addProperty("id", d.id)
+            o.addProperty("x", d.pos.x)
+            o.addProperty("y", d.pos.y)
+            o.addProperty("z", d.pos.z)
+            o.addProperty("vx", d.vel.x)
+            o.addProperty("vy", d.vel.y)
+            o.addProperty("vz", d.vel.z)
+            o.addProperty("size", d.sizeMeters)
+            o.addProperty("life", d.lifeSeconds)
+            o.addProperty("glow", d.isGlowing)
+            gfxDebrisArr.add(o)
+        }
+        root.put("gfxDebrisList", gfxDebrisArr)
+        val gfxDecalArr = JsonArray()
+        for (d in player.surfaceDecals.take(60)) {
+            val o = JsonObject()
+            o.addProperty("id", d.id)
+            o.addProperty("target", d.targetId)
+            o.addProperty("kindAr", d.kindAr)
+            o.addProperty("kindEn", d.kindEn)
+            o.addProperty("opacity", d.opacity)
+            o.addProperty("fade", d.fadePerSecond)
+            gfxDecalArr.add(o)
+        }
+        root.put("gfxDecalList", gfxDecalArr)
+
+        // ------------------------------------------------------------------
         // Section 14: Story, Narrative & Branching Missions (651-700)
         // ------------------------------------------------------------------
         root.put("styPath", player.storyPath.name)
@@ -2135,6 +2219,106 @@ object SaveManager {
                 )
             }
         }
+
+        // ------------------------------------------------------------------
+        // Section 15: Graphics, Visual Effects & Engine (701-750)
+        // ------------------------------------------------------------------
+        player.renderQuality = RenderQualityTier.entries.firstOrNull { it.name == root.optString("gfxQuality", "HIGH") }
+            ?: RenderQualityTier.HIGH
+        player.laserColour = LaserColour.entries.firstOrNull { it.name == root.optString("gfxLaser", "CYAN") }
+            ?: LaserColour.CYAN
+        player.pbrEnabled = root.optBoolean("gfxPbr", true)
+        player.normalMapsEnabled = root.optBoolean("gfxNormal", true)
+        player.ambientOcclusionPct = root.optDouble("gfxAo", 65.0).toFloat()
+        player.metallicPct = root.optDouble("gfxMetallic", 55.0).toFloat()
+        player.roughnessPct = root.optDouble("gfxRoughness", 38.0).toFloat()
+        player.shadowsEnabled = root.optBoolean("gfxShadows", true)
+        player.shadowCascades = root.optInt("gfxCascades", 3)
+        player.emissiveThrustersPct = root.optDouble("gfxEmissive", 80.0).toFloat()
+        player.reverseZEnabled = root.optBoolean("gfxReverseZ", true)
+        player.msaaEnabled = root.optBoolean("gfxMsaa", true)
+        player.fxaaEnabled = root.optBoolean("gfxFxaa", true)
+        player.adaptiveTessellationPct = root.optDouble("gfxTess", 60.0).toFloat()
+        player.postProcess.bloomStrength = root.optDouble("gfxBloom", 0.55).toFloat()
+        player.postProcess.lensFlareIntensity = root.optDouble("gfxFlare", 0.6).toFloat()
+        player.postProcess.anamorphicStreak = root.optDouble("gfxAnamorphic", 0.35).toFloat()
+        player.postProcess.vignette = root.optDouble("gfxVignette", 0.18).toFloat()
+        player.postProcess.filmGrain = root.optDouble("gfxGrain", 0.05).toFloat()
+        player.postProcess.chromaticAberration = root.optDouble("gfxChromatic", 0.0).toFloat()
+        player.postProcess.depthOfField = root.optDouble("gfxDof", 0.0).toFloat()
+        player.toneMapping.acesEnabled = root.optBoolean("gfxAces", true)
+        player.toneMapping.exposure = root.optDouble("gfxExposure", 1.0).toFloat()
+        player.toneMapping.targetExposure = player.toneMapping.exposure
+        player.toneMapping.autoExposureEnabled = root.optBoolean("gfxAutoExposure", true)
+        player.toneMapping.hdr10Enabled = root.optBoolean("gfxHdr", false)
+        player.toneMapping.wideColorGamut = root.optBoolean("gfxWide", false)
+        player.cockpitGlass.frostPct = root.optDouble("gfxFrost", 0.0).toFloat()
+        player.cockpitGlass.crackPct = root.optDouble("gfxCrack", 0.0).toFloat()
+        player.cockpitGlass.iceBuildUpPct = root.optDouble("gfxIce", 0.0).toFloat()
+        player.cockpitGlass.condensationPct = root.optDouble("gfxCondensation", 0.0).toFloat()
+        player.cockpitGlass.refractionPct = player.cockpitGlass.crackPct * 0.8f
+        player.reflectionProbe.intensity = root.optDouble("gfxProbeIntensity", 1.0).toFloat()
+        player.reflectionProbe.goldFoilBoost = root.optDouble("gfxFoil", 0.0).toFloat()
+        player.volumetric.nebulaDensityPct = root.optDouble("gfxNebulaDensity", 45.0).toFloat()
+        player.volumetric.godRayStrengthPct = root.optDouble("gfxGodRays", 55.0).toFloat()
+        player.volumetric.lightShaftsEnabled = root.optBoolean("gfxShafts", true)
+        player.cockpitPresentation.pilotVisible = root.optBoolean("gfxPilotVisible", true)
+        player.cockpitPresentation.diegeticHudEnabled = root.optBoolean("gfxDiegetic", true)
+        player.cockpitPresentation.displayFlickerPct = root.optDouble("gfxFlicker", 3.0).toFloat()
+        player.shockwavesSpawned = root.optInt("gfxShockwaves", 0)
+        player.shieldRipplesSpawned = root.optInt("gfxRipples", 0)
+        player.lightningArcsSpawned = root.optInt("gfxArcs", 0)
+        player.scanGridsDrawn = root.optInt("gfxGrids", 0)
+        player.scorchDecalsApplied = root.optInt("gfxDecals", 0)
+        player.debrisSpawned = root.optInt("gfxDebris", 0)
+        player.sparksEmitted = root.optInt("gfxSparks", 0)
+        player.hyperspaceEntries = root.optInt("gfxHyperspace", 0)
+        player.cockpitCracksSuffered = root.optInt("gfxCracks", 0)
+        player.frostEvents = root.optInt("gfxFrostEvents", 0)
+        player.iceMeltEvents = root.optInt("gfxIceMelts", 0)
+        player.chromaticPulses = root.optInt("gfxChromPulses", 0)
+        player.screenshotsTaken = root.optInt("gfxScreenshots", 0)
+        player.laserPresetsUnlocked = root.optString("gfxLasers", "CYAN")
+            .split(",")
+            .mapNotNull { name -> LaserColour.entries.firstOrNull { it.name == name.trim() } }
+            .toMutableList()
+        if (player.laserPresetsUnlocked.isEmpty()) player.laserPresetsUnlocked.add(LaserColour.CYAN)
+        player.floatingDebris.clear()
+        root.optJSONArray("gfxDebrisList")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.floatingDebris.add(
+                    FloatingDebris(
+                        id = o.optString("id", "debris_$i"),
+                        pos = Vec3d(o.optDouble("x", 0.0), o.optDouble("y", 0.0), o.optDouble("z", 0.0)),
+                        vel = Vec3d(o.optDouble("vx", 0.0), o.optDouble("vy", 0.0), o.optDouble("vz", 0.0)),
+                        sizeMeters = o.optDouble("size", 10.0).toFloat(),
+                        spinAxis = Vec3(0.3f, 1f, 0.2f).normalized(),
+                        spinAngle = 0f,
+                        lifeSeconds = o.optDouble("life", 200.0).toFloat(),
+                        isGlowing = o.optBoolean("glow", false)
+                    )
+                )
+            }
+        }
+        player.floatingDebrisCount = player.floatingDebris.size
+        player.surfaceDecals.clear()
+        root.optJSONArray("gfxDecalList")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.surfaceDecals.add(
+                    SurfaceDecal(
+                        id = o.optString("id", "decal_$i"),
+                        targetId = o.optString("target", "player_hull"),
+                        kindAr = o.optString("kindAr", "أثر حرق"),
+                        kindEn = o.optString("kindEn", "Scorch"),
+                        opacity = o.optDouble("opacity", 0.5).toFloat(),
+                        fadePerSecond = o.optDouble("fade", 0.02).toFloat()
+                    )
+                )
+            }
+        }
+        player.visualEffects.clear()
 
         // ------------------------------------------------------------------
         // Section 14: Story, Narrative & Branching Missions (651-700)

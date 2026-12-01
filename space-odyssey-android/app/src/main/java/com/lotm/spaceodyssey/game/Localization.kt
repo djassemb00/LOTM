@@ -545,6 +545,7 @@ object Localization {
     // Section 14: Story, Narrative & Branching Missions (651-700)
     // -----------------------------------------------------------------------
     fun btnStoryDialog(lang: Language) = text(lang, "القصة", "STORY")
+    fun btnGraphicsDialog(lang: Language) = text(lang, "الرسوميات", "GRAPHICS")
     fun storyDialogTitle(lang: Language) = text(lang, "القصة والسرد والمهام المتشعبة", "Story, Narrative & Branching Missions")
     fun storyTabChapters(lang: Language) = text(lang, "الفصول", "Chapters")
     fun storyTabContracts(lang: Language) = text(lang, "العقود", "Contracts")

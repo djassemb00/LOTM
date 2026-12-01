@@ -655,6 +655,7 @@ class GameEngine(
             updateSection12Stations(dt, sys)
             updateSection13Traffic(dt, sys)
             updateSection14Story(dt, sys)
+            updateSection15Graphics(dt, sys)
             updateWingman(dt, sys)
             updateProbesAndDebris(dt, sys)
             updateWeaponsAndMining(dt, sys)
@@ -12177,6 +12178,893 @@ class GameEngine(
         adjustFactionRep(faction, delta, "عقد قصصي", "Story contract", silent = true)
     }
 
+    /** Section 15 (#701-#750): per-frame graphics / VFX simulation. */
+    private fun updateSection15Graphics(dt: Float, sys: StarSystem) {
+        val frameMs = (dt * 1000f).coerceIn(1f, 200f)
+        player.frameTimeMsEma = player.frameTimeMsEma * 0.92f + frameMs * 0.08f
+        player.gpuBudgetPct = (player.frameTimeMsEma / 16.67f * 70f).coerceIn(25f, 100f)
+
+        // Camera shake / aberration decay (#723)
+        if (player.postProcess.chromaticAberration > 0.001f) {
+            player.postProcess.chromaticAberration =
+                (player.postProcess.chromaticAberration - dt * 0.35f).coerceAtLeast(0f)
+        }
+
+        // Eye adaptation (#721)
+        val tm = player.toneMapping
+        if (tm.autoExposureEnabled) {
+            val delta = tm.targetExposure - tm.exposure
+            tm.exposure += delta * (dt * 2.2f).coerceIn(0f, 1f)
+        }
+
+        // Effect ageing (#713-#750)
+        val it = player.visualEffects.iterator()
+        while (it.hasNext()) {
+            val eff = it.next()
+            eff.ageSeconds += dt
+            if (!eff.alive) {
+                if (eff.kind == VisualEffectKind.HYPERSPACE_TUNNEL) {
+                    player.cinematicFx.hyperspaceTunnelPct = 0f
+                }
+                it.remove()
+            }
+        }
+        player.cinematicFx.shockwaveCount = player.visualEffects.count { it.kind == VisualEffectKind.SHOCKWAVE_RING }
+        player.cinematicFx.debrisSpawnedCount = player.floatingDebris.size
+
+        // Decal fade (#712)
+        val di = player.surfaceDecals.iterator()
+        while (di.hasNext()) {
+            val d = di.next()
+            d.opacity = (d.opacity - d.fadePerSecond * dt).coerceAtLeast(0f)
+            if (d.opacity <= 0.01f) di.remove()
+        }
+
+        // Floating debris drift (#728)
+        if (player.floatingDebris.isNotEmpty()) {
+            for (d in player.floatingDebris) {
+                d.pos = d.pos + d.vel * dt.toDouble()
+                d.lifeSeconds -= dt
+            }
+            player.floatingDebris.removeAll { it.lifeSeconds <= 0f }
+            player.floatingDebrisCount = player.floatingDebris.size
+            player.cinematicFx.debrisSpawnedCount = player.floatingDebris.size
+        }
+
+        // Volumetric state (#708, #709)
+        val vol = player.volumetric
+        val nearbyCloud = sys.nebulaClouds.any { it.pos.distanceTo(player.pos) < it.radiusMeters * 1.15 }
+        vol.insideNebula = nearbyCloud
+        if (nearbyCloud) {
+            player.godRaysFrames += 1
+            vol.scatteringPct = (vol.scatteringPct + dt * 4f).coerceIn(0f, 100f)
+        } else {
+            vol.scatteringPct = (vol.scatteringPct - dt * 2f).coerceAtLeast(0f)
+        }
+
+        // Heat haze behind nozzles when boosting (#711)
+        val boosting = boostHeld && player.fuel > 0.5f
+        if (boosting) {
+            player.heatHazeIntensity = (player.heatHazeIntensity + dt * 40f).coerceAtMost(100f)
+            player.emissiveThrustersPct = (player.emissiveThrustersPct + dt * 20f).coerceAtMost(100f)
+            player.motionBlurStrength = (player.motionBlurStrength + dt * 2f).coerceAtMost(0.85f)
+        } else {
+            player.heatHazeIntensity = (player.heatHazeIntensity - dt * 25f).coerceAtLeast(0f)
+            player.emissiveThrustersPct = (player.emissiveThrustersPct - dt * 12f).coerceAtLeast(80f)
+            player.motionBlurStrength = (player.motionBlurStrength - dt * 2.5f).coerceAtLeast(0f)
+        }
+        player.postProcess.motionBlurRadial = player.motionBlurStrength
+
+        // Cockpit glass physics (#724, #749, #747)
+        val glass = player.cockpitGlass
+        val nearestStarDist = (sys.sunPos - player.pos).length()
+        val starRadius = sys.sunRadiusMeters
+        val proximityStar = (starRadius / nearestStarDist.coerceAtLeast(1.0)).toFloat()
+        if (proximityStar < 0.12f) {
+            glass.frostPct = (glass.frostPct + dt * 1.4f).coerceIn(0f, 100f)
+            glass.condensationPct = (glass.condensationPct + dt * 0.9f).coerceIn(0f, 100f)
+        } else if (proximityStar > 0.34f) {
+            if (glass.frostPct > 1f || glass.iceBuildUpPct > 1f) {
+                val melt = dt * 2.6f
+                glass.frostPct = (glass.frostPct - melt).coerceAtLeast(0f)
+                glass.iceBuildUpPct = (glass.iceBuildUpPct - melt * 0.8f).coerceAtLeast(0f)
+                glass.condensationPct = (glass.condensationPct - melt * 0.5f).coerceAtLeast(0f)
+                if (glass.frostPct < 0.5f && glass.iceBuildUpPct < 0.5f) {
+                    particles.emitIceMelt((player.pos - player.pos).toVec3(), 3)
+                }
+            }
+        }
+        // Extreme cold systems build ice on the glass (#749)
+        if (sys.starKind == StarKind.WHITE_DWARF || sys.starKind == StarKind.NEUTRON_STAR) {
+            glass.iceBuildUpPct = (glass.iceBuildUpPct + dt * 0.8f).coerceIn(0f, 100f)
+            if (glass.iceBuildUpPct > 40f) player.iceMeltEvents = player.iceMeltEvents
+        }
+        glass.refractionPct = glass.crackPct * 0.8f
+
+        // Diegetic cockpit animation (#719, #720, #745)
+        val cp = player.cockpitPresentation
+        if (cp.pilotVisible) {
+            cp.hologramSpinPct = (cp.hologramSpinPct + dt * 26f) % 360f
+            val turn = player.angularVel.length()
+            cp.handAnimationPct = (cp.handAnimationPct * 0.9f + turn * 26f).coerceIn(0f, 100f)
+            cp.displayFlickerPct = (2.5f + kotlin.math.sin(totalTime * 9.3f) * 1.6f).coerceIn(0f, 8f)
+        }
+
+        // Ship hull scrape sparks while grinding a station hull (#712)
+        if (player.shield <= 0f && player.hullIntegrity < 60f && player.dockingSequence == null) {
+            val scrape = sys.stations.firstOrNull { player.pos.distanceTo(it.pos) < 900.0 }
+            if (scrape != null && player.vel.length() > 12f) {
+                particles.emitScrapeSparks(
+                    (scrape.pos - player.pos).normalized().toVec3() * 12f,
+                    player.vel.normalized().toVec3(),
+                    2
+                )
+                player.sparksEmitted += 2
+            }
+        }
+
+        // Mining sparks on the rock face (#734)
+        val beamTargetLocal = miningBeamTarget
+        if (beamTargetLocal != null) {
+            val rel = (beamTargetLocal - player.pos).toVec3()
+            val n = rel.normalized() * -1f
+            particles.emitMiningSparks(rel, n, 2)
+            player.sparksEmitted += 2
+        }
+
+        // Missile trails (#716)
+        for (m in projectiles) {
+            if (!m.isMissile || !m.isPlayer || m.life <= 0f) continue
+            particles.emitMissileTrail((m.pos - player.pos).toVec3(), m.vel.normalized().toVec3())
+            player.cinematicFx.lastImpactSpeed = m.vel.length().toFloat()
+        }
+    }
+
+
+    // =========================================================================
+    // Section 15: Graphics, Visual Effects & Engine (701-750)
+    // =========================================================================
+
+    /** Current player laser colour as a Vec3 for shaders. */
+    fun laserColourVec(): Vec3 = Vec3(player.laserColour.r, player.laserColour.g, player.laserColour.b)
+
+    /** (#701) Toggle PBR metallic/roughness pipeline. */
+    fun togglePbrPipeline(): String {
+        synchronized(stateLock) {
+            player.pbrEnabled = !player.pbrEnabled
+            if (!player.pbrEnabled) {
+                player.metallicPct = 0f
+                player.normalMapsEnabled = false
+            } else {
+                player.metallicPct = 55f
+                player.normalMapsEnabled = true
+            }
+            soundEngine?.playClick()
+            return Localization.text(
+                language,
+                "خط PBR الفيزيائي: ${if (player.pbrEnabled) "مفعّل (معدنية ${player.metallicPct.toInt()}% · خشونة ${player.roughnessPct.toInt()}% · AO ${player.ambientOcclusionPct.toInt()}%)" else "مطفأ"}",
+                "PBR pipeline: ${if (player.pbrEnabled) "on (metallic ${player.metallicPct.toInt()}% · roughness ${player.roughnessPct.toInt()}% · AO ${player.ambientOcclusionPct.toInt()}%)" else "off"}"
+            )
+        }
+    }
+
+    /** Adjust PBR material channels. */
+    fun setMaterialChannel(channel: String, value: Float): String {
+        synchronized(stateLock) {
+            when (channel) {
+                "metallic" -> player.metallicPct = value.coerceIn(0f, 100f)
+                "roughness" -> player.roughnessPct = value.coerceIn(0f, 100f)
+                "ao" -> player.ambientOcclusionPct = value.coerceIn(0f, 100f)
+                "emissive" -> player.emissiveThrustersPct = value.coerceIn(0f, 100f)
+            }
+            return Localization.text(
+                language,
+                "${channel}: ${value.toInt()}% (معدنية ${player.metallicPct.toInt()} · خشونة ${player.roughnessPct.toInt()} · AO ${player.ambientOcclusionPct.toInt()})",
+                "${channel}: ${value.toInt()}% (metallic ${player.metallicPct.toInt()} · roughness ${player.roughnessPct.toInt()} · AO ${player.ambientOcclusionPct.toInt()})"
+            )
+        }
+    }
+
+    /** (#703) Toggle real-time shadow mapping & cascade count. */
+    fun toggleShadows(): String {
+        synchronized(stateLock) {
+            player.shadowsEnabled = !player.shadowsEnabled
+            if (player.shadowsEnabled) {
+                player.shadowCascades = when (player.renderQuality) {
+                    RenderQualityTier.LOW -> 1
+                    RenderQualityTier.MEDIUM -> 2
+                    RenderQualityTier.HIGH -> 3
+                    RenderQualityTier.ULTRA -> 4
+                }
+            }
+            return Localization.text(
+                language,
+                "الظلال الفورية: ${if (player.shadowsEnabled) "مفعّلة (${player.shadowCascades} مستويات)" else "مطفأة"}",
+                "Real-time shadows: ${if (player.shadowsEnabled) "on (${player.shadowCascades} cascades)" else "off"}"
+            )
+        }
+    }
+
+    /** (#704, #705, #731) Adjust the post-processing stack. */
+    fun adjustPostFx(kind: String, delta: Float): String {
+        synchronized(stateLock) {
+            val pp = player.postProcess
+            when (kind) {
+                "bloom" -> {
+                    pp.bloomStrength = (pp.bloomStrength + delta).coerceIn(0f, 2f)
+                    pp.bloomEnabled = pp.bloomStrength > 0.01f
+                }
+                "flare" -> pp.lensFlareIntensity = (pp.lensFlareIntensity + delta).coerceIn(0f, 2f)
+                "anamorphic" -> pp.anamorphicStreak = (pp.anamorphicStreak + delta).coerceIn(0f, 1.5f)
+                "vignette" -> pp.vignette = (pp.vignette + delta).coerceIn(0f, 1f)
+                "grain" -> pp.filmGrain = (pp.filmGrain + delta).coerceIn(0f, 1f)
+                "chromatic" -> pp.chromaticAberration = (pp.chromaticAberration + delta).coerceIn(0f, 1f)
+                "dof" -> pp.depthOfField = (pp.depthOfField + delta).coerceIn(0f, 1f)
+                "motionblur" -> pp.motionBlurRadial = (pp.motionBlurRadial + delta).coerceIn(0f, 1.5f)
+            }
+            player.bloomToggles += 1
+            soundEngine?.playClick()
+            return Localization.text(
+                language,
+                "الوهج ${String.format("%.2f", pp.bloomStrength)} · هالة العدسة ${String.format("%.2f", pp.lensFlareIntensity)} · تشتت لوني ${String.format("%.2f", pp.chromaticAberration)}",
+                "bloom ${String.format("%.2f", pp.bloomStrength)} · lens flare ${String.format("%.2f", pp.lensFlareIntensity)} · chromatic ${String.format("%.2f", pp.chromaticAberration)}"
+            )
+        }
+    }
+
+    /** (#730, #721) Tone mapping, exposure and HDR output. */
+    fun toggleToneMapping(): String {
+        synchronized(stateLock) {
+            val t = player.toneMapping
+            t.acesEnabled = !t.acesEnabled
+            return Localization.text(
+                language,
+                "تدرج ACES السينمائي: ${if (t.acesEnabled) "مفعّل" else "مطفأ"} · التعرض ${String.format("%.2f", t.exposure)}",
+                "ACES filmic tone mapping: ${if (t.acesEnabled) "on" else "off"} · exposure ${String.format("%.2f", t.exposure)}"
+            )
+        }
+    }
+
+    /** (#721) Eye adaptation toward bright stars or dark space. */
+    fun adaptExposure(lookAtStar: Boolean): String {
+        synchronized(stateLock) {
+            val t = player.toneMapping
+            t.autoExposureEnabled = true
+            t.targetExposure = if (lookAtStar) (t.exposure * 0.55f).coerceAtLeast(0.25f) else (t.exposure * 1.05f).coerceAtMost(2.5f)
+            soundEngine?.playClick()
+            return Localization.text(
+                language,
+                "تكيّف العين: التعرض الهدف ${String.format("%.2f", t.targetExposure)} ${if (lookAtStar) "(نحو نجم ساطع)" else "(فضاء مظلم)"}",
+                "Eye adaptation: target exposure ${String.format("%.2f", t.targetExposure)} ${if (lookAtStar) "(bright star)" else "(dark space)"}"
+            )
+        }
+    }
+
+    /** (#738) HDR10 / wide colour gamut output. */
+    fun toggleWideColour(): String {
+        synchronized(stateLock) {
+            val t = player.toneMapping
+            t.hdr10Enabled = !t.hdr10Enabled
+            t.wideColorGamut = t.hdr10Enabled
+            return Localization.text(
+                language,
+                "نطاق الألوان الواسع HDR10: ${if (t.hdr10Enabled) "مفعّل" else "مطفأ"}",
+                "HDR10 wide colour gamut: ${if (t.hdr10Enabled) "on" else "off"}"
+            )
+        }
+    }
+
+    /** (#748) Switch the laser colour preset. */
+    fun cycleLaserColour(): String {
+        synchronized(stateLock) {
+            val all = LaserColour.entries
+            val idx = all.indexOf(player.laserColour)
+            player.laserColour = all[(idx + 1) % all.size]
+            if (!player.laserPresetsUnlocked.contains(player.laserColour)) {
+                player.laserPresetsUnlocked.add(player.laserColour)
+            }
+            soundEngine?.playLaser()
+            return Localization.text(
+                language,
+                "لون الليزر: ${player.laserColour.nameAr} (rgb ${player.laserColour.r}, ${player.laserColour.g}, ${player.laserColour.b})",
+                "Laser colour: ${player.laserColour.nameEn} (rgb ${player.laserColour.r}, ${player.laserColour.g}, ${player.laserColour.b})"
+            )
+        }
+    }
+
+    /** (#725, #737) Render quality tier with MSAA/FXAA and depth precision toggles. */
+    fun cycleRenderQuality(): String {
+        synchronized(stateLock) {
+            val all = RenderQualityTier.entries
+            val idx = all.indexOf(player.renderQuality)
+            player.renderQuality = all[(idx + 1) % all.size]
+            player.msaaEnabled = player.renderQuality.msaaSamples > 0
+            player.shadowCascades = if (player.shadowsEnabled) player.renderQuality.shadowCascades else 0
+            player.adaptiveTessellationPct = when (player.renderQuality) {
+                RenderQualityTier.LOW -> 20f
+                RenderQualityTier.MEDIUM -> 45f
+                RenderQualityTier.HIGH -> 70f
+                RenderQualityTier.ULTRA -> 95f
+            }
+            soundEngine?.playClick()
+            return Localization.text(
+                language,
+                "جودة العرض: ${player.renderQuality.nameAr} (MSAA ${player.renderQuality.msaaSamples}x · تظليل ${player.shadowCascades} · تضليع ${player.adaptiveTessellationPct.toInt()}%)",
+                "Render quality: ${player.renderQuality.nameEn} (MSAA ${player.renderQuality.msaaSamples}x · shadows ${player.shadowCascades} · tessellation ${player.adaptiveTessellationPct.toInt()}%)"
+            )
+        }
+    }
+
+    /** (#737) Reverse-Z depth buffer to kill z-fighting. */
+    fun toggleReverseDepth(): String {
+        synchronized(stateLock) {
+            player.reverseZEnabled = !player.reverseZEnabled
+            return Localization.text(
+                language,
+                "عمق معكوس (Reverse-Z): ${if (player.reverseZEnabled) "مفعّل — لا وميض للأجسام القريبة" else "مطفأ"}",
+                "Reverse-Z depth: ${if (player.reverseZEnabled) "on — no near-field z-fighting" else "off"}"
+            )
+        }
+    }
+
+    /** (#707, #744) Reflection probe for metals & gold foil. */
+    fun tuneReflectionProbe(intensityDelta: Float): String {
+        synchronized(stateLock) {
+            val p = player.reflectionProbe
+            p.intensity = (p.intensity + intensityDelta).coerceIn(0f, 2.5f)
+            p.goldFoilBoost = if (p.intensity > 1.2f) 0.8f else 0.3f
+            return Localization.text(
+                language,
+                "مسبار الانعكاس: شدة ${String.format("%.2f", p.intensity)} · رقائق ذهبية ${String.format("%.2f", p.goldFoilBoost)}",
+                "Reflection probe: intensity ${String.format("%.2f", p.intensity)} · gold foil ${String.format("%.2f", p.goldFoilBoost)}"
+            )
+        }
+    }
+
+    /** (#708) Volumetric nebula density — you can actually fly inside. */
+    fun adjustNebulaVolume(delta: Float): String {
+        synchronized(stateLock) {
+            val v = player.volumetric
+            v.nebulaDensityPct = (v.nebulaDensityPct + delta).coerceIn(0f, 100f)
+            v.insideNebula = currentSystem().nebulaClouds.any {
+                it.pos.distanceTo(player.pos) < it.radiusMeters * 1.1
+            }
+            return Localization.text(
+                language,
+                "كثافة السديم الحجمي: ${v.nebulaDensityPct.toInt()}% ${if (v.insideNebula) "(أنت داخل السديم!)" else ""}",
+                "Volumetric nebula density: ${v.nebulaDensityPct.toInt()}% ${if (v.insideNebula) "(inside the nebula!)" else ""}"
+            )
+        }
+    }
+
+    /** (#709) Volumetric god-rays behind planets and rings. */
+    fun toggleGodRays(): String {
+        synchronized(stateLock) {
+            val v = player.volumetric
+            v.lightShaftsEnabled = !v.lightShaftsEnabled
+            v.godRayStrengthPct = if (v.lightShaftsEnabled) (v.godRayStrengthPct + 10f).coerceAtMost(100f) else 0f
+            return Localization.text(
+                language,
+                "الأشعة الإلهية الحجمية: ${if (v.lightShaftsEnabled) "مفعّلة (${v.godRayStrengthPct.toInt()}%)" else "مطفأة"}",
+                "Volumetric god-rays: ${if (v.lightShaftsEnabled) "on (${v.godRayStrengthPct.toInt()}%)" else "off"}"
+            )
+        }
+    }
+
+    /** (#710, #736, #740) Emit motion-stretched sparks at a contact point. */
+    fun emitContactSparks(pos: Vec3d, count: Int = 10, orange: Boolean = true): String {
+        synchronized(stateLock) {
+            val rel = (pos - player.pos).toVec3()
+            particles.emitSparks(
+                rel,
+                if (orange) 1.0f else 0.35f,
+                if (orange) 0.62f else 0.86f,
+                if (orange) 0.18f else 1.0f,
+                count
+            )
+            player.sparksEmitted += count
+            return Localization.text(
+                language,
+                "أُطلق $count شرراً متطايراً عند نقطة الملامسة",
+                "Emitted $count motion-stretched sparks at the contact point"
+            )
+        }
+    }
+
+    /** (#713) Spawn an expanding shockwave ring. */
+    fun spawnShockwave(pos: Vec3d, radiusMeters: Double = 900.0): String {
+        synchronized(stateLock) {
+            player.visualEffects.add(
+                VisualEffectInstance(
+                    id = "fx_shock_${player.visualEffects.size}_${player.campaignDay}",
+                    kind = VisualEffectKind.SHOCKWAVE_RING,
+                    pos = pos,
+                    durationSeconds = 2.4f,
+                    radiusMeters = radiusMeters,
+                    r = 1.0f, g = 0.72f, b = 0.42f
+                )
+            )
+            player.shockwavesSpawned += 1
+            player.cinematicFx.shockwaveCount = player.shockwavesSpawned
+            particles.emitExplosion((pos - player.pos).toVec3(), 18, 1.4f)
+            soundEngine?.playExplosion()
+            return Localization.text(
+                language,
+                "موجة صدمية متوسعة بنصف قطر ${(radiusMeters / 1000).toInt()} كم",
+                "Expanding shockwave of ${(radiusMeters / 1000).toInt()} km radius"
+            )
+        }
+    }
+
+    /** (#714) Hexagonal shield ripple centred on the impact point. */
+    fun spawnShieldRipple(impactPos: Vec3d): String {
+        synchronized(stateLock) {
+            player.visualEffects.add(
+                VisualEffectInstance(
+                    id = "fx_shield_${player.visualEffects.size}",
+                    kind = VisualEffectKind.SHIELD_RIPPLE,
+                    pos = impactPos,
+                    durationSeconds = 0.9f,
+                    radiusMeters = 45.0,
+                    r = 0.35f, g = 0.85f, b = 1.0f
+                )
+            )
+            player.shieldRipplesSpawned += 1
+            soundEngine?.playHit()
+            return Localization.text(
+                language,
+                "تموّج سداسي على الدرع عند نقطة الاصطدام (${player.shieldRipplesSpawned} تموّج)",
+                "Hexagonal shield ripple at the impact point (${player.shieldRipplesSpawned} total)"
+            )
+        }
+    }
+
+    /** (#735) Lightning arcs between wreckage and mines. */
+    fun spawnLightningArc(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val anchor = sys.graveyards.firstOrNull()?.pos
+                ?: sys.stations.firstOrNull()?.pos
+                ?: player.pos
+            player.visualEffects.add(
+                VisualEffectInstance(
+                    id = "fx_arc_${player.visualEffects.size}",
+                    kind = VisualEffectKind.LIGHTNING_ARC,
+                    pos = anchor + Vec3d(0.0, 300.0, 0.0),
+                    durationSeconds = 0.45f,
+                    radiusMeters = 260.0,
+                    r = 0.72f, g = 0.88f, b = 1.0f
+                )
+            )
+            player.lightningArcsSpawned += 1
+            return Localization.text(
+                language,
+                "قوس كهربائي وميض بين الحطام (${player.lightningArcsSpawned} قوس)",
+                "Lightning arc flashes across the wreckage (${player.lightningArcsSpawned} arcs)"
+            )
+        }
+    }
+
+    /** (#742) Holographic scan grid while the survey scanner runs. */
+    fun drawScanGrid(): String {
+        synchronized(stateLock) {
+            player.visualEffects.add(
+                VisualEffectInstance(
+                    id = "fx_grid_${player.visualEffects.size}",
+                    kind = VisualEffectKind.SCAN_GRID,
+                    pos = player.pos + Vec3d(0.0, 0.0, 2_000.0),
+                    durationSeconds = 3.2f,
+                    radiusMeters = 2_400.0,
+                    r = 0.35f, g = 0.95f, b = 0.85f
+                )
+            )
+            player.scanGridsDrawn += 1
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "شبكة مسح هولوغرافية ثلاثية الأبعاد تُرسم فوق السطح (${player.scanGridsDrawn})",
+                "3D holographic scan grid drawn over the surface (${player.scanGridsDrawn})"
+            )
+        }
+    }
+
+    /** (#712) Apply a scorch decal to the hull after laser impacts. */
+    fun applyScorchDecal(): String {
+        synchronized(stateLock) {
+            player.surfaceDecals.add(
+                SurfaceDecal(
+                    id = "decal_${player.surfaceDecals.size}_${player.campaignDay}",
+                    targetId = "player_hull",
+                    kindAr = "أثر حرق ليزر",
+                    kindEn = "Laser scorch mark",
+                    opacity = 0.85f,
+                    fadePerSecond = 0.008f
+                )
+            )
+            player.scorchDecalsApplied += 1
+            return Localization.text(
+                language,
+                "أثر حرق جديد على الهيكل (${player.scorchDecalsApplied} آثار نشطة)",
+                "New scorch mark on the hull (${player.scorchDecalsApplied} active)"
+            )
+        }
+    }
+
+    /** (#728, #741) Spawn persistent floating debris from a destroyed object. */
+    fun spawnDebrisField(pos: Vec3d, count: Int = 12): String {
+        synchronized(stateLock) {
+            for (i in 0 until count) {
+                player.floatingDebris.add(
+                    FloatingDebris(
+                        id = "debris_${player.floatingDebris.size}_$i",
+                        pos = pos + Vec3d(
+                            (Random.nextFloat() - 0.5f) * 900.0,
+                            (Random.nextFloat() - 0.5f) * 900.0,
+                            (Random.nextFloat() - 0.5f) * 900.0
+                        ),
+                        vel = Vec3d(
+                            (Random.nextFloat() - 0.5f) * 24.0,
+                            (Random.nextFloat() - 0.5f) * 24.0,
+                            (Random.nextFloat() - 0.5f) * 24.0
+                        ),
+                        sizeMeters = 6f + Random.nextFloat() * 26f,
+                        spinAxis = Vec3(Random.nextFloat(), Random.nextFloat(), Random.nextFloat()).normalized(),
+                        spinAngle = Random.nextFloat() * 6.28f,
+                        isGlowing = Random.nextFloat() < 0.25f
+                    )
+                )
+            }
+            player.debrisSpawned += count
+            player.floatingDebrisCount = player.floatingDebris.size
+            while (player.floatingDebris.size > 220) player.floatingDebris.removeAt(0)
+            return Localization.text(
+                language,
+                "تناثر $count شظية تدور بحرية في المدار (${player.floatingDebris.size} جسم طافٍ)",
+                "Scattered $count spinning fragments (${player.floatingDebris.size} floating objects)"
+            )
+        }
+    }
+
+    /** (#722, #750) Enter the hyperspace tunnel with its own sky shader. */
+    fun enterHyperspaceTunnel(): String {
+        synchronized(stateLock) {
+            player.visualEffects.add(
+                VisualEffectInstance(
+                    id = "fx_tunnel_${player.visualEffects.size}",
+                    kind = VisualEffectKind.HYPERSPACE_TUNNEL,
+                    pos = player.pos,
+                    durationSeconds = 3.4f,
+                    radiusMeters = 900.0,
+                    r = 0.55f, g = 0.62f, b = 1.35f
+                )
+            )
+            player.cinematicFx.hyperspaceTunnelPct = 100f
+            player.hyperspaceEntries += 1
+            soundEngine?.playWarp()
+            return Localization.text(
+                language,
+                "نفق فرط فضائي ثلاثي الأبعاد بسماء فريدة (دخول رقم ${player.hyperspaceEntries})",
+                "3D hyperspace tunnel with a unique sky (entry #${player.hyperspaceEntries})"
+            )
+        }
+    }
+
+    /** (#711) Heat haze behind thrusters and volcanic vents. */
+    fun triggerHeatHaze(intensityPct: Float): String {
+        synchronized(stateLock) {
+            player.heatHazeIntensity = intensityPct.coerceIn(0f, 100f)
+            player.visualEffects.add(
+                VisualEffectInstance(
+                    id = "fx_haze_${player.visualEffects.size}",
+                    kind = VisualEffectKind.HEAT_HAZE,
+                    pos = player.pos + Vec3d(0.0, -120.0, 400.0),
+                    durationSeconds = 1.6f,
+                    radiusMeters = 260.0,
+                    r = 1.0f, g = 0.55f, b = 0.25f,
+                    intensity = player.heatHazeIntensity / 100f
+                )
+            )
+            return Localization.text(
+                language,
+                "تشويه حراري خلف الفوهات: ${player.heatHazeIntensity.toInt()}%",
+                "Heat-haze distortion behind the nozzles: ${player.heatHazeIntensity.toInt()}%"
+            )
+        }
+    }
+
+    /** (#723) Chromatic aberration pulse on heavy hits or heat spikes. */
+    fun triggerChromaticPulse(): String {
+        synchronized(stateLock) {
+            player.postProcess.chromaticAberration = (player.postProcess.chromaticAberration + 0.25f).coerceAtMost(1f)
+            player.chromaticPulses += 1
+            soundEngine?.playCanopyCrack()
+            return Localization.text(
+                language,
+                "نبضة تشتت لوني زجاجي (${String.format("%.2f", player.postProcess.chromaticAberration)})",
+                "Chromatic aberration pulse (${String.format("%.2f", player.postProcess.chromaticAberration)})"
+            )
+        }
+    }
+
+    /** (#732, #743) Radial motion blur and thruster colour shift at boost. */
+    fun applyBoostVisuals(boosting: Boolean): String {
+        synchronized(stateLock) {
+            player.postProcess.motionBlurRadial = if (boosting) 0.85f else 0f
+            player.motionBlurStrength = player.postProcess.motionBlurRadial
+            player.emissiveThrustersPct = if (boosting) 100f else 80f
+            return Localization.text(
+                language,
+                if (boosting) "ضبابية حركية طرفية + فوهات بيضاء متوهجة"
+                else "عودة الضبابية إلى الصفر + لهب أزرق هادئ",
+                if (boosting) "Radial motion blur + white-hot nozzles"
+                else "Motion blur cleared + calm blue flame"
+            )
+        }
+    }
+
+    /** (#724, #749) Frost and ice on cockpit glass in cold systems. */
+    fun updateCockpitFrost(coldFactor: Float): String {
+        synchronized(stateLock) {
+            val glass = player.cockpitGlass
+            glass.frostPct = (glass.frostPct + coldFactor * 6f).coerceIn(0f, 100f)
+            glass.iceBuildUpPct = (glass.iceBuildUpPct + coldFactor * 4f).coerceIn(0f, 100f)
+            glass.condensationPct = (glass.condensationPct + coldFactor * 3f).coerceIn(0f, 100f)
+            if (glass.frostPct > 20f) player.frostEvents += 1
+            return Localization.text(
+                language,
+                "زجاج القمرة: صقيع ${glass.frostPct.toInt()}% · جليد ${glass.iceBuildUpPct.toInt()}% · تكاثف ${glass.condensationPct.toInt()}%",
+                "Cockpit glass: frost ${glass.frostPct.toInt()}% · ice ${glass.iceBuildUpPct.toInt()}% · condensation ${glass.condensationPct.toInt()}%"
+            )
+        }
+    }
+
+    /** (#749) Melt the ice when passing close to a hot star. */
+    fun meltCockpitIce(): String {
+        synchronized(stateLock) {
+            val glass = player.cockpitGlass
+            val melted = glass.iceBuildUpPct + glass.frostPct
+            glass.iceBuildUpPct = 0f
+            glass.frostPct = (glass.frostPct * 0.1f).coerceAtLeast(0f)
+            glass.condensationPct = (glass.condensationPct * 0.3f)
+            if (melted > 5f) player.iceMeltEvents += 1
+            return Localization.text(
+                language,
+                "ذاب الجليد وتبخر البخار (${melted.toInt()}% تلاشت)",
+                "Ice melted and steam evaporated (${melted.toInt()}% cleared)"
+            )
+        }
+    }
+
+    /** (#747) Crack the cockpit glass with a refraction effect. */
+    fun crackCockpitGlass(): String {
+        synchronized(stateLock) {
+            val glass = player.cockpitGlass
+            glass.crackPct = (glass.crackPct + 18f).coerceIn(0f, 100f)
+            glass.refractionPct = glass.crackPct * 0.8f
+            glass.lastCrackDay = player.campaignDay
+            player.cockpitCracksSuffered += 1
+            if (glass.crackPct > 55f) player.postProcess.chromaticAberration = 0.4f
+            soundEngine?.playCanopyCrack()
+            return Localization.text(
+                language,
+                "تشقق زجاج القمرة ${glass.crackPct.toInt()}% — انكسار ضوء عبر الشقوق",
+                "Cockpit glass cracked ${glass.crackPct.toInt()}% — light refracting through the fractures"
+            )
+        }
+    }
+
+    /** Repair the canopy glass at a station. */
+    fun repairCockpitGlass(): String {
+        synchronized(stateLock) {
+            val cost = 1_400
+            if (player.credits < cost) {
+                return Localization.text(language, "إصلاح الزجاج يكلف $cost CR", "Canopy repair costs $cost CR")
+            }
+            player.credits -= cost
+            player.cockpitGlass.crackPct = 0f
+            player.cockpitGlass.refractionPct = 0f
+            player.postProcess.chromaticAberration = 0f
+            soundEngine?.playAfmuRepair()
+            return Localization.text(language, "أُصلح زجاج القمرة بالكامل (-$cost CR)", "Cockpit glass fully repaired (-$cost CR)")
+        }
+    }
+
+    /** (#719, #720, #745) Cockpit displays, pilot avatar and diegetic HUD. */
+    fun toggleCockpitPresentation(): String {
+        synchronized(stateLock) {
+            val c = player.cockpitPresentation
+            c.pilotVisible = !c.pilotVisible
+            c.diegeticHudEnabled = c.pilotVisible
+            return Localization.text(
+                language,
+                "قمرة القيادة: ${if (c.pilotVisible) "طيار مرئي + شاشات هولوغرام متحركة + إسقاط على الزجاج" else "كاميرا خوذة فقط"}",
+                "Cockpit: ${if (c.pilotVisible) "pilot avatar + spinning holograms + glass projection" else "helmet camera only"}"
+            )
+        }
+    }
+
+    /** Animate the pilot's hands / holograms with manoeuvre input. */
+    fun animateCockpitControls(pitch: Float, yaw: Float): String {
+        synchronized(stateLock) {
+            val c = player.cockpitPresentation
+            c.handAnimationPct = ((pitch.absoluteValue + yaw.absoluteValue) * 40f).coerceIn(0f, 100f)
+            c.hologramSpinPct = (c.hologramSpinPct + 7f) % 360f
+            c.pilotHeadYaw = (yaw * 30f).coerceIn(-35f, 35f)
+            c.pilotHeadPitch = (pitch * 20f).coerceIn(-25f, 25f)
+            val sysNow = currentSystem()
+            c.diegeticStarName = Localization.text(language, sysNow.nameAr, sysNow.nameEn)
+            return Localization.text(
+                language,
+                "يدا الطيار تتحركان (${c.handAnimationPct.toInt()}%) · الهولوغرام ${c.hologramSpinPct.toInt()}° · النجم على الزجاج: ${c.diegeticStarName}",
+                "Pilot hands moving (${c.handAnimationPct.toInt()}%) · hologram ${c.hologramSpinPct.toInt()}° · star on glass: ${c.diegeticStarName}"
+            )
+        }
+    }
+
+    /** (#745) Diegetic star-name projection across the glass. */
+    fun diegeticStarProjection(): String {
+        synchronized(stateLock) {
+            val starSys = currentSystem()
+            player.cockpitPresentation.diegeticStarName = Localization.text(language, starSys.nameAr, starSys.nameEn)
+            return Localization.text(
+                language,
+                "إسقاط على الزجاج: ${starSys.nameAr} · ${starSys.starKind.name} · ${starSys.spectralClass}",
+                "Glass projection: ${starSys.nameEn} · ${starSys.starKind.name} · ${starSys.spectralClass}"
+            )
+        }
+    }
+
+    /** (#715) Missile smoke trail + light bend effect. */
+    fun spawnMissileTrail(pos: Vec3d): String {
+        synchronized(stateLock) {
+            player.visualEffects.add(
+                VisualEffectInstance(
+                    id = "fx_trail_${player.visualEffects.size}",
+                    kind = VisualEffectKind.WAKE_RIPPLE,
+                    pos = pos,
+                    durationSeconds = 1.2f,
+                    radiusMeters = 60.0,
+                    r = 0.9f, g = 0.9f, b = 1.0f
+                )
+            )
+            particles.emitSparks((pos - player.pos).toVec3(), 0.85f, 0.9f, 1.0f, 8)
+            return Localization.text(language, "ذيل دخان وانحناء ضوئي تبع الصاروخ", "Smoke trail and light bend follow the missile")
+        }
+    }
+
+    /** (#733) Reactor cascade: flashing rays before the hull splits in two. */
+    fun triggerReactorCascade(): String {
+        synchronized(stateLock) {
+            player.cinematicFx.reactorCascadeActive = true
+            player.cinematicFx.hullGlowPct = 100f
+            player.visualEffects.add(
+                VisualEffectInstance(
+                    id = "fx_cascade_${player.visualEffects.size}",
+                    kind = VisualEffectKind.THRUSTER_BLOOM,
+                    pos = player.pos,
+                    durationSeconds = 2.8f,
+                    radiusMeters = 200.0,
+                    r = 1.35f, g = 0.85f, b = 0.45f,
+                    intensity = 1.4f
+                )
+            )
+            soundEngine?.playExplosion()
+            return Localization.text(
+                language,
+                "انفجار المفاعل: أشعة متطايرة قبل انقسام الهيكل إلى نصفين!",
+                "Reactor detonation: stray rays before the hull splits in two!"
+            )
+        }
+    }
+
+    /** (#718) Two suns casting two coloured shadows in binary systems. */
+    fun binaryLightingReport(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val companion = sys.companionStar
+            if (companion == null) {
+                return Localization.text(language, "نظام أحادي: ظل واحد فقط", "Single-star system: one shadow only")
+            }
+            return Localization.text(
+                language,
+                "نظام ثنائي: ${sys.nameAr} + ${companion.nameAr} — ظلان ملوّنان على كل جسم",
+                "Binary system: ${sys.nameEn} + ${companion.nameEn} — two coloured shadows on every body"
+            )
+        }
+    }
+
+    /** (#727) Star and station reflections on oceans and the glass canopy. */
+    fun oceanReflectionReport(): String {
+        synchronized(stateLock) {
+            val ocean = currentSystem().planets.firstOrNull { it.type == PlanetType.OCEAN }
+                ?: return Localization.text(language, "لا كواكب محيطية في هذا النظام", "No ocean worlds in this system")
+            val distKm = (ocean.pos.distanceTo(player.pos) / 1000.0).toInt()
+            return Localization.text(
+                language,
+                "انعكاس النجم على محيط ${ocean.nameAr} من $distKm كم — والانعكاس ذاته على زجاج قمرتك",
+                "Star reflection on ${ocean.nameEn}'s ocean at $distKm km — mirrored on your cockpit glass"
+            )
+        }
+    }
+
+    /** (#726) Forward scattering in planetary rings when looking at the sun. */
+    fun ringScatteringReport(): String {
+        synchronized(stateLock) {
+            val ringed = currentSystem().planets.firstOrNull { it.hasRings }
+                ?: return Localization.text(language, "لا حلقات كوكبية هنا", "No planetary rings here")
+            return Localization.text(
+                language,
+                "حلقات ${ringed.nameAr}: تشتت أمامي وخيوط غبار مضيئة باتجاه النجم",
+                "Rings of ${ringed.nameEn}: forward scattering with dust filaments glowing toward the star"
+            )
+        }
+    }
+
+    /** (#729) Procedural Milky Way band that thickens toward the core. */
+    fun milkyWayDensityReport(): String {
+        synchronized(stateLock) {
+            val distLy = (player.pos.distanceTo(Vec3d(0.0, 0.0, 0.0)) / 9.4607e15).toFloat()
+            val density = (45f + distLy * 0.35f).coerceIn(20f, 100f)
+            return Localization.text(
+                language,
+                "شريط درب التبانة الإجرائي: كثافة ${density.toInt()}% على بعد ${distLy.toInt()} سنة ضوئية من المركز",
+                "Procedural Milky Way band: ${density.toInt()}% density at ${distLy.toInt()} ly from the core"
+            )
+        }
+    }
+
+    /** (#706) Gravitational lensing behind Sagittarius A*. */
+    fun gravitationalLensingReport(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val hole = sys.starKind == StarKind.BLACK_HOLE
+            player.visualEffects.add(
+                VisualEffectInstance(
+                    id = "fx_lens_${player.visualEffects.size}",
+                    kind = VisualEffectKind.GRAVITY_LENS,
+                    pos = player.pos + Vec3d(4_000_000.0, 0.0, 0.0),
+                    durationSeconds = 6f,
+                    radiusMeters = 4_000_000.0,
+                    r = 0.85f, g = 0.55f, b = 1.15f
+                )
+            )
+            return Localization.text(
+                language,
+                if (hole) "عدسة جاذبية نشطة: ضوء المجرة ينحني حول ${sys.nameAr}"
+                else "أُضيف تشويه عدسة جاذبية تجريبي حول ${sys.nameAr}",
+                if (hole) "Gravitational lensing active: galaxy light bends around ${sys.nameEn}"
+                else "Experimental lensing distortion added around ${sys.nameEn}"
+            )
+        }
+    }
+
+    /** (#695 style) Screenshot capture telemetry. */
+    fun captureScreenshot(): String {
+        synchronized(stateLock) {
+            player.screenshotsTaken += 1
+            soundEngine?.playClick()
+            return Localization.text(
+                language,
+                "📸 لقطة شاشة محفوظة (${player.screenshotsTaken}) بإعدادات ACES + HDR",
+                "📸 Screenshot captured (${player.screenshotsTaken}) with ACES + HDR"
+            )
+        }
+    }
+
+    /** (#746) Depth of field inside menus and hangar. */
+    fun menuDepthOfField(active: Boolean): String {
+        synchronized(stateLock) {
+            player.postProcess.depthOfField = if (active) 0.45f else 0f
+            return Localization.text(
+                language,
+                if (active) "طمس الخلفية (DoF) مفعّل داخل القوائم لتعزيز العمق"
+                else "طمس الخلفية مطفأ أثناء الطيران",
+                if (active) "Background depth-of-field on inside menus"
+                else "Depth-of-field off during flight"
+            )
+        }
+    }
+
     fun createHudSnapshot(): HudSnapshot = synchronized(stateLock) {
         val nearTraffic = nearestTrafficVessel()
         val hostilesIncoming = currentSystem().trafficIncidents.any { !it.resolved && it.kindEn.contains("skirmish") }
@@ -12918,6 +13806,34 @@ class GameEngine(
                 relicsScanned = player.historicRelicsScanned.size,
                 logEntriesToday = todaysCaptainLog().size,
                 endlessModeUnlocked = player.endlessModeUnlocked
+            ),
+            graphicsHud = GraphicsHudSnapshot(
+                qualityTier = player.renderQuality,
+                pbrEnabled = player.pbrEnabled,
+                shadowsEnabled = player.shadowsEnabled,
+                bloomStrength = player.postProcess.bloomStrength,
+                lensFlareIntensity = player.postProcess.lensFlareIntensity,
+                exposure = player.toneMapping.exposure,
+                autoExposureActive = player.toneMapping.autoExposureEnabled,
+                hdrEnabled = player.toneMapping.hdr10Enabled,
+                laserColour = player.laserColour,
+                frostPct = player.cockpitGlass.frostPct,
+                crackPct = player.cockpitGlass.crackPct,
+                chromaticAberration = player.postProcess.chromaticAberration,
+                motionBlur = player.postProcess.motionBlurRadial,
+                hyperspaceActive = player.visualEffects.any { it.kind == VisualEffectKind.HYPERSPACE_TUNNEL && it.alive },
+                insideNebula = player.volumetric.insideNebula,
+                nebulaDensityPct = player.volumetric.nebulaDensityPct,
+                godRayStrengthPct = player.volumetric.godRayStrengthPct,
+                activeEffects = player.visualEffects.count { it.alive },
+                floatingDebris = player.floatingDebris.size,
+                decalsActive = player.surfaceDecals.count { it.opacity > 0.02f },
+                frameTimeMs = player.frameTimeMsEma,
+                gpuBudgetPct = player.gpuBudgetPct,
+                diegeticHudEnabled = player.cockpitPresentation.diegeticHudEnabled,
+                pilotVisible = player.cockpitPresentation.pilotVisible,
+                starNameOnGlass = player.cockpitPresentation.diegeticStarName.ifBlank { null },
+                shockwaveAlert = player.visualEffects.any { it.kind == VisualEffectKind.SHOCKWAVE_RING && it.alive }
             )
         )
     }

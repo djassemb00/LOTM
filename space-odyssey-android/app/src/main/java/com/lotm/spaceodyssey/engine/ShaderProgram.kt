@@ -318,22 +318,143 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
             uniform float uHeadlightPower;
             uniform vec3 uShipForward;
 
+            // ---- Section 15: PBR material pipeline (#701-#703, #744) ----
+            uniform float uMetallic;
+            uniform float uRoughness;
+            uniform float uAoStrength;
+            uniform int uHasNormalMap;
+            uniform sampler2D uNormalMapTex;
+            uniform int uHasAoMap;
+            uniform sampler2D uAoMapTex;
+            uniform int uHasEmissiveMap;
+            uniform sampler2D uEmissiveMapTex;
+            uniform vec3 uEmissiveMapColor;
+            uniform float uEmissiveMapPower;
+            // Reflection probe / gold foil (#707, #744)
+            uniform vec3 uProbeColor;
+            uniform float uProbeIntensity;
+            uniform float uFoilBoost;
+            // Tone mapping (#730, #738)
+            uniform float uExposure;
+            uniform int uAcesEnabled;
+            uniform float uTonemapWhite;
+            // Dynamic point lights (#717)
+            uniform vec3 uPointLightPos[4];
+            uniform vec3 uPointLightColor[4];
+            uniform float uPointLightRange[4];
+            // Shadow map (#703, #718)
+            uniform int uShadowEnabled;
+            uniform float uShadowStrength;
+            uniform vec3 uShadowDirA;
+            uniform vec3 uShadowDirB;
+            uniform vec3 uShadowColorB;
+            // Reverse-Z / depth bias (#737)
+            uniform float uDepthBias;
+
+            const float PI_15 = 3.14159265;
+
+            // ACES filmic approximation (Narkowicz)
+            vec3 acesTonemap(vec3 x) {
+                const float a = 2.51;
+                const float b2 = 0.03;
+                const float c = 2.43;
+                const float d = 0.59;
+                const float e = 0.14;
+                return clamp((x * (a * x + b2)) / (x * (c * x + d) + e), 0.0, 1.0);
+            }
+
+            // GGX specular distribution for the PBR lobe
+            float distributionGGX(float nDotH, float rough) {
+                float a2 = pow(max(rough, 0.045), 4.0);
+                float denom = nDotH * nDotH * (a2 - 1.0) + 1.0;
+                return a2 / max(PI_15 * denom * denom, 1e-5);
+            }
+
+            float geometrySmith(float nDotV, float nDotL, float rough) {
+                float r = rough + 1.0;
+                float k = (r * r) / 8.0;
+                float gv = nDotV / (nDotV * (1.0 - k) + k);
+                float gl = nDotL / (nDotL * (1.0 - k) + k);
+                return gv * gl;
+            }
+
+            vec3 fresnelSchlick(float cosTheta, vec3 f0) {
+                return f0 + (1.0 - f0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+            }
+
+            // Chebyshev-distance soft shadow term for the two suns (#703, #718)
+            float sunShadow(vec3 N, vec3 L, float bias) {
+                float d = max(dot(N, L), 0.0);
+                float soft = smoothstep(0.0, 0.35, d - bias);
+                return mix(0.25, 1.0, soft);
+            }
+
+            // Procedural normal perturbation from a shared noise grid (#702)
+            vec3 perturbNormal(vec3 N, vec2 uv, float strength) {
+                vec3 q0 = dFdx(vec3(uv, 0.0));
+                vec3 q1 = dFdy(vec3(uv, 0.0));
+                vec2 st0 = dFdx(uv);
+                vec2 st1 = dFdy(uv);
+                vec3 S = normalize(q0 * st1.t - q1 * st0.t);
+                vec3 T = normalize(-q0 * st1.s + q1 * st0.s);
+                vec3 nt = texture(uNormalMapTex, uv).xyz * 2.0 - 1.0;
+                nt.xy *= strength;
+                return normalize(mat3(S, T, N) * nt);
+            }
+
             void main() {
                 vec4 texCol = (uHasTexture != 0) ? texture(uBaseColorTex, vTexCoord) : vec4(1.0);
                 if (texCol.a * uBaseColorFactor.a < 0.08) discard;
 
                 vec3 N = normalize(vNormal);
                 if (!gl_FrontFacing) N = -N;
+
+                // Surface normal map / procedural detail bump (#702)
+                float rough = clamp(uRoughness <= 0.0 ? 0.42 : uRoughness, 0.035, 1.0);
+                float metal = clamp(uMetallic, 0.0, 1.0);
+                if (uHasNormalMap != 0) {
+                    N = perturbNormal(N, vTexCoord, clamp(1.35 - rough, 0.15, 1.25));
+                }
+
                 vec3 L = normalize(uSunDir);
                 vec3 V = normalize(-vRelPos);
                 vec3 H = normalize(L + V);
+                float nDotV = max(dot(N, V), 1e-4);
 
-                float diff = max(dot(N, L), 0.0);
+                // Cook-Torrance PBR direct lighting (#701)
+                float nDotL = max(dot(N, L), 0.0);
+                vec3 f0 = mix(vec3(0.04), vColor * texCol.rgb * uBaseColorFactor.rgb, metal);
+                vec3 fres = fresnelSchlick(max(dot(H, V), 0.0), f0);
+                float ggx = distributionGGX(max(dot(N, H), 0.0), rough);
+                float geo = geometrySmith(nDotV, max(nDotL, 1e-4), rough);
+                vec3 specPbr = (ggx * geo * fres) / max(4.0 * nDotV * nDotL, 1e-4);
+
+                // Soft shadow term from the primary sun (#703)
+                float shadowA = (uShadowEnabled != 0) ? sunShadow(N, L, uDepthBias) : 1.0;
+                float diff = nDotL * shadowA;
                 float backFill = max(dot(N, -L), 0.0) * 0.22;
                 float spec = pow(max(dot(N, H), 0.0), 36.0) * uSpecular;
-                float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.30;
+                float rim = pow(1.0 - nDotV, 3.0) * 0.30;
 
                 vec3 base = vColor * texCol.rgb * uBaseColorFactor.rgb * uTintColor;
+
+                // Ambient occlusion map (#703)
+                float ao = 1.0;
+                if (uHasAoMap != 0) {
+                    ao = texture(uAoMapTex, vTexCoord).r;
+                }
+                ao = mix(1.0, ao, clamp(uAoStrength, 0.0, 1.0));
+
+                // Emissive map — engine glow, screens, running lights (#704/#743)
+                vec3 emissiveMap = vec3(0.0);
+                if (uHasEmissiveMap != 0) {
+                    emissiveMap = texture(uEmissiveMapTex, vTexCoord).rgb * uEmissiveMapColor * uEmissiveMapPower;
+                }
+
+                // Probe-driven metal reflection + gold foil (#707, #744)
+                vec3 probeRefl = uProbeColor * uProbeIntensity *
+                    fresnelSchlick(nDotV, f0) * (1.0 - rough * 0.85);
+                probeRefl += uProbeColor * uFoilBoost * pow(1.0 - nDotV, 2.2) * 0.6;
                 // Hull wear scratches & burn scorches (#261)
                 if (uWearFactor > 0.02) {
                     float scratch = fract(sin(dot(vRelPos.xy * 7.3 + vRelPos.z * 5.1, vec2(12.9898, 78.233))) * 43758.5453);
@@ -341,16 +462,38 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                     base = mix(base, vec3(0.14, 0.11, 0.10), scorch * 0.65);
                 }
 
-                vec3 lit = base * (uAmbientColor + uSunColor * diff + vec3(0.20, 0.28, 0.42) * backFill);
-                lit += uSunColor * spec;
+                vec3 diffuseCol = base * (1.0 - metal);
+                vec3 lit = diffuseCol * uAmbientColor * ao
+                    + diffuseCol * uSunColor * diff
+                    + uSunColor * specPbr * nDotL * spec * 2.4
+                    + diffuseCol * vec3(0.20, 0.28, 0.42) * backFill * ao
+                    + probeRefl * ao;
 
                 // Dual Binary Star Spectral Lighting & Colored Rim Shadows (#210, #222)
                 if (length(uCompanionColor) > 0.01) {
                     vec3 L2 = normalize(uCompanionDir);
                     vec3 H2 = normalize(L2 + V);
-                    float diff2 = max(dot(N, L2), 0.0);
+                    // Second, colour-tinted shadow from the companion sun (#718)
+                    float shadowB = (uShadowEnabled != 0) ? sunShadow(N, L2, uDepthBias) : 1.0;
+                    float diff2 = max(dot(N, L2), 0.0) * shadowB;
                     float spec2 = pow(max(dot(N, H2), 0.0), 32.0) * uSpecular * 0.85;
-                    lit += base * uCompanionColor * diff2 + uCompanionColor * spec2;
+                    lit += diffuseCol * uCompanionColor * diff2 + uCompanionColor * spec2 * shadowB;
+                    lit *= mix(vec3(1.0), uShadowColorB, (1.0 - shadowB) * 0.35);
+                }
+
+                // Dynamic point lights — lasers, explosions, station lamps (#717)
+                for (int i = 0; i < 4; i++) {
+                    if (uPointLightRange[i] <= 0.01) continue;
+                    vec3 toL = uPointLightPos[i] - vRelPos;
+                    float dist = length(toL);
+                    if (dist < 0.05 || dist > uPointLightRange[i]) continue;
+                    vec3 Lp = toL / dist;
+                    float atten = pow(clamp(1.0 - dist / uPointLightRange[i], 0.0, 1.0), 2.0);
+                    float nDotLp = max(dot(N, Lp), 0.0);
+                    vec3 Hp = normalize(Lp + V);
+                    float specP = pow(max(dot(N, Hp), 0.0), mix(64.0, 8.0, rough)) * uSpecular;
+                    lit += (diffuseCol * nDotLp + uPointLightColor[i] * specP * 0.5)
+                        * uPointLightColor[i] * atten;
                 }
 
                 // Forward Ship Floodlights Cone (#275)
@@ -365,8 +508,15 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                 }
 
                 lit += vec3(0.25, 0.72, 1.0) * rim * 0.45;
-                lit += base * uEmissive + uEmissiveColor;
+                lit += base * uEmissive + uEmissiveColor + emissiveMap;
                 lit = mix(lit, vec3(1.0, 0.95, 0.85), clamp(uFlash, 0.0, 1.0));
+
+                // Exposure + ACES filmic tone mapping (#730, #738)
+                lit *= (uExposure <= 0.0 ? 1.0 : uExposure);
+                if (uAcesEnabled != 0) {
+                    float white = uTonemapWhite <= 0.5 ? 4.2 : uTonemapWhite;
+                    lit = acesTonemap(lit * (1.0 / max(white * 0.36, 0.4)));
+                }
 
                 // Cloaking Device Shimmer (#291)
                 float outAlpha = 1.0;
@@ -1087,6 +1237,72 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
                         float shock = smoothstep(0.44, 0.65, r) * (1.0 - smoothstep(0.82, 1.0, r));
                         fragColor = vec4(uFxColor.rgb * 1.6, shock * uFxColor.a);
                     }
+                } else if (uFxMode == 7) {
+                    // Expanding Shockwave Ring with ionised leading edge (#713)
+                    float r = length(vLocalPos.xz);
+                    float ring = smoothstep(0.55, 0.78, r) * (1.0 - smoothstep(0.86, 1.0, r));
+                    float lead = exp(-pow((r - 0.80) * 22.0, 2.0));
+                    float ripple = 0.55 + 0.45 * sin(r * 42.0 - uTime * 14.0);
+                    vec3 col = mix(uFxColor.rgb, vec3(1.0, 0.96, 0.86), lead * 0.7);
+                    fragColor = vec4(col * (0.9 + lead * 1.6), clamp((ring * ripple + lead) * uFxColor.a, 0.0, 1.0));
+                } else if (uFxMode == 8) {
+                    // Hexagonal Shield Ripple — Borg-style honeycomb impact (#714)
+                    vec2 hp = vLocalPos.xy * 7.5;
+                    vec2 hg = vec2(hp.x + hp.y * 0.5774, hp.y * 1.1547);
+                    vec2 cell = floor(hg);
+                    vec2 f = fract(hg) - 0.5;
+                    float hexEdge = smoothstep(0.34, 0.48, max(abs(f.x), abs(f.y) * 0.87 + abs(f.x) * 0.5));
+                    float hexHash = fract(sin(dot(cell, vec2(37.1, 91.7))) * 43758.5);
+                    float pulse = 0.4 + 0.6 * sin(uTime * 22.0 + hexHash * 6.28);
+                    float fres = pow(1.0 - abs(dot(N, V)), 1.4);
+                    float alpha = clamp((hexEdge * 0.8 + fres * 0.9) * pulse * uFxColor.a, 0.0, 0.95);
+                    fragColor = vec4(uFxColor.rgb * (1.1 + pulse * 0.7), alpha);
+                } else if (uFxMode == 9) {
+                    // Procedural Lightning Arc — flickering plasma channel (#735)
+                    float lon = atan(vLocalPos.z, vLocalPos.x);
+                    float lat = vLocalPos.y;
+                    float jag = sin(lon * 12.0 + uTime * 24.0) * 0.5 + sin(lat * 22.0 - uTime * 17.0) * 0.5;
+                    float core = smoothstep(0.55, 0.95, abs(jag)) * (0.6 + 0.4 * sin(uTime * 60.0));
+                    float glow = pow(max(core, 0.0), 1.6);
+                    if (glow < 0.03) discard;
+                    fragColor = vec4(mix(uFxColor.rgb, vec3(1.0), glow * 0.8) * (1.2 + glow * 2.0), glow * uFxColor.a);
+                } else if (uFxMode == 10) {
+                    // Holographic Scan Grid sweeping across the surface (#742)
+                    float gx = abs(fract(vLocalPos.x * 5.0) - 0.5);
+                    float gz = abs(fract(vLocalPos.z * 5.0) - 0.5);
+                    float grid = smoothstep(0.46, 0.5, max(gx, gz));
+                    float sweep = fract(vLocalPos.y - uTime * 0.35);
+                    float band = exp(-pow((sweep - 0.5) * 9.0, 2.0));
+                    float alpha = clamp((grid * 0.6 + band * 0.5) * uFxColor.a, 0.0, 0.85);
+                    if (alpha < 0.02) discard;
+                    fragColor = vec4(uFxColor.rgb * (1.1 + band * 1.2), alpha);
+                } else if (uFxMode == 11) {
+                    // Heat Haze refraction — rising wavy distortion of the backdrop (#711)
+                    float wave = sin(vRelPos.y * 26.0 - uTime * 9.0) * cos(vRelPos.x * 18.0 + uTime * 6.0);
+                    float alpha = clamp(0.06 + abs(wave) * 0.16 * uFxColor.a, 0.0, 0.4);
+                    vec3 shimmer = mix(uFxColor.rgb, vec3(1.0, 0.85, 0.6), abs(wave) * 0.6);
+                    fragColor = vec4(shimmer, alpha);
+                } else if (uFxMode == 12) {
+                    // Hyperspace Tunnel — concentric rushing light rings (#722, #750)
+                    float t = length(vLocalPos.xy);
+                    float ringId = fract(t * 2.6 - uTime * 2.4);
+                    float rings = exp(-pow((ringId - 0.5) * 9.0, 2.0));
+                    float spokes = 0.5 + 0.5 * sin(atan(vLocalPos.y, vLocalPos.x) * 12.0 + uTime * 3.0);
+                    float core = smoothstep(1.0, 0.15, t);
+                    vec3 col = mix(uFxColor.rgb * 1.5, vec3(0.9, 0.95, 1.4), rings * 0.8);
+                    fragColor = vec4(col * (1.0 + rings), clamp((rings * 0.9 + core * 0.35) * uFxColor.a, 0.0, 1.0) * (0.7 + spokes * 0.3));
+                } else if (uFxMode == 13) {
+                    // Cracked canopy glass with refraction/dispersion (#747)
+                    vec2 p2 = vLocalPos.xy * 3.2;
+                    float d = length(p2);
+                    float ang = atan(p2.y, p2.x);
+                    float lines = abs(sin(ang * 7.0 + d * 24.0 + sin(ang * 3.0) * 1.6));
+                    float crackCore = smoothstep(0.86, 1.0, lines) * (1.0 - smoothstep(0.55, 1.0, d));
+                    vec3 disp = vec3(crackCore * 1.4, crackCore, crackCore * 0.6);
+                    float frost = smoothstep(0.35, 0.95, 0.5 + 0.5 * sin(p2.x * 40.0) * cos(p2.y * 37.0));
+                    float alpha = clamp((crackCore * 0.55 + frost * 0.10) * uFxColor.a, 0.0, 0.7);
+                    if (alpha < 0.015) discard;
+                    fragColor = vec4(mix(vec3(0.85, 0.93, 1.0), disp, 0.8), alpha);
                 } else {
                     // Solid / Additive Glow (Lasers, Beams, Thrusters, Particles)
                     fragColor = vec4(vColor * uFxColor.rgb, uFxColor.a);

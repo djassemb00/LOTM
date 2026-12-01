@@ -62,6 +62,7 @@ import com.lotm.spaceodyssey.game.UpgradeType
 import com.lotm.spaceodyssey.game.WeaponMountMode
 import com.lotm.spaceodyssey.game.WingmanCommand
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -2356,6 +2357,152 @@ class GalaxyAndGameTest {
         assertTrue(restored.player.captainLog.isNotEmpty())
         assertTrue(restored.player.ancientKeys.keysFound >= 1)
         assertTrue(restored.player.crisisState.resolved)
+    }
+
+    @Test
+    fun testSection15GraphicsAndVisualEffects() {
+        val engine = GameEngine(soundEngine = null)
+        engine.player.pos = Vec3d(0.0, 0.0, 0.0)
+        engine.update(0.05f)
+
+        // 1. PBR material pipeline (#701-#703, #744)
+        assertTrue(engine.togglePbrPipeline().isNotEmpty())
+        assertTrue(engine.setMaterialChannel("metallic", 82f).isNotEmpty())
+        assertTrue(engine.player.metallicPct in 80f..84f)
+        assertTrue(engine.setMaterialChannel("roughness", 22f).isNotEmpty())
+        assertTrue(engine.setMaterialChannel("ao", 88f).isNotEmpty())
+        assertTrue(engine.setMaterialChannel("emissive", 95f).isNotEmpty())
+        assertTrue(engine.player.ambientOcclusionPct in 85f..90f)
+
+        // 2. Shadows, cascades and reverse-Z (#703, #718, #737)
+        assertTrue(engine.toggleShadows().isNotEmpty())
+        assertTrue(engine.toggleShadows().isNotEmpty())
+        assertTrue(engine.player.shadowsEnabled)
+        assertTrue(engine.toggleReverseDepth().isNotEmpty())
+        assertTrue(engine.binaryLightingReport().isNotEmpty())
+        assertTrue(engine.oceanReflectionReport().isNotEmpty())
+        assertTrue(engine.ringScatteringReport().isNotEmpty())
+
+        // 3. Post-processing stack (#704-#706, #721, #731, #732)
+        assertTrue(engine.adjustPostFx("bloom", 0.3f).isNotEmpty())
+        assertTrue(engine.adjustPostFx("flare", 0.2f).isNotEmpty())
+        assertTrue(engine.adjustPostFx("anamorphic", 0.1f).isNotEmpty())
+        assertTrue(engine.adjustPostFx("chromatic", 0.2f).isNotEmpty())
+        assertTrue(engine.adjustPostFx("motionblur", 0.4f).isNotEmpty())
+        assertTrue(engine.player.postProcess.bloomStrength > 0.6f)
+        assertTrue(engine.menuDepthOfField(true).isNotEmpty())
+        assertTrue(engine.player.postProcess.depthOfField > 0.1f)
+
+        // 4. ACES tone mapping, auto-exposure, HDR10 (#730, #721, #738)
+        assertTrue(engine.toggleToneMapping().isNotEmpty())
+        assertTrue(engine.adaptExposure(true).isNotEmpty())
+        repeat(20) { engine.update(0.05f) }
+        assertTrue(engine.player.toneMapping.exposure > 0f)
+        assertTrue(engine.toggleWideColour().isNotEmpty())
+        assertTrue(engine.player.toneMapping.hdr10Enabled)
+        assertTrue(engine.captureScreenshot().isNotEmpty())
+        assertTrue(engine.player.screenshotsTaken >= 1)
+
+        // 5. Reflection probe, volumetric nebula & god-rays (#707, #708, #709)
+        assertTrue(engine.tuneReflectionProbe(0.3f).isNotEmpty())
+        assertTrue(engine.player.reflectionProbe.intensity > 1f)
+        assertTrue(engine.adjustNebulaVolume(20f).isNotEmpty())
+        assertTrue(engine.toggleGodRays().isNotEmpty())
+        assertTrue(engine.player.volumetric.godRayStrengthPct > 0f)
+        assertTrue(engine.milkyWayDensityReport().isNotEmpty())
+        assertTrue(engine.gravitationalLensingReport().isNotEmpty())
+        assertTrue(engine.player.visualEffects.any { it.kind == VisualEffectKind.GRAVITY_LENS })
+
+        // 6. Live effects: sparks, shockwaves, ripples, arcs, grids, decals (#710-#716)
+        assertTrue(engine.emitContactSparks(Vec3d(100.0, 0.0, 0.0), 10).isNotEmpty())
+        assertTrue(engine.player.sparksEmitted >= 10)
+        assertTrue(engine.spawnShockwave(Vec3d(500.0, 0.0, 0.0)).isNotEmpty())
+        assertTrue(engine.player.shockwavesSpawned >= 1)
+        assertTrue(engine.spawnShieldRipple(Vec3d(40.0, 0.0, 0.0)).isNotEmpty())
+        assertTrue(engine.player.shieldRipplesSpawned >= 1)
+        assertTrue(engine.spawnLightningArc().isNotEmpty())
+        assertTrue(engine.player.lightningArcsSpawned >= 1)
+        assertTrue(engine.drawScanGrid().isNotEmpty())
+        assertTrue(engine.player.scanGridsDrawn >= 1)
+        assertTrue(engine.applyScorchDecal().isNotEmpty())
+        assertTrue(engine.player.surfaceDecals.isNotEmpty())
+        assertTrue(engine.triggerHeatHaze(75f).isNotEmpty())
+        assertTrue(engine.player.heatHazeIntensity in 70f..80f)
+        assertTrue(engine.spawnMissileTrail(Vec3d(30.0, 0.0, 0.0)).isNotEmpty())
+        assertTrue(engine.triggerChromaticPulse().isNotEmpty())
+        assertTrue(engine.player.chromaticPulses >= 1)
+
+        // 7. Debris, reactor cascade, hyperspace tunnel (#728, #733, #722, #750)
+        assertTrue(engine.spawnDebrisField(Vec3d(700.0, 0.0, 0.0), 10).isNotEmpty())
+        assertTrue(engine.player.floatingDebris.isNotEmpty())
+        assertTrue(engine.player.debrisSpawned >= 10)
+        assertTrue(engine.triggerReactorCascade().isNotEmpty())
+        assertTrue(engine.player.cinematicFx.reactorCascadeActive)
+        assertTrue(engine.enterHyperspaceTunnel().isNotEmpty())
+        assertTrue(engine.player.hyperspaceEntries >= 1)
+        assertTrue(engine.applyBoostVisuals(true).isNotEmpty())
+        assertTrue(engine.player.postProcess.motionBlurRadial > 0.5f)
+
+        // 8. Cockpit glass: frost, melt, cracks, repair (#724, #747, #749)
+        assertTrue(engine.updateCockpitFrost(5f).isNotEmpty())
+        assertTrue(engine.player.cockpitGlass.frostPct > 0f)
+        assertTrue(engine.meltCockpitIce().isNotEmpty())
+        assertTrue(engine.crackCockpitGlass().isNotEmpty())
+        assertTrue(engine.player.cockpitGlass.crackPct > 10f)
+        engine.player.credits = 5_000
+        assertTrue(engine.repairCockpitGlass().isNotEmpty())
+        assertEquals(0f, engine.player.cockpitGlass.crackPct, 0.001f)
+
+        // 9. Cockpit presentation & diegetic HUD (#719, #720, #745)
+        assertTrue(engine.toggleCockpitPresentation().isNotEmpty())
+        assertTrue(engine.animateCockpitControls(0.7f, -0.5f).isNotEmpty())
+        assertTrue(engine.player.cockpitPresentation.handAnimationPct > 0f)
+        assertTrue(engine.diegeticStarProjection().isNotEmpty())
+        assertTrue(engine.player.cockpitPresentation.diegeticStarName.isNotEmpty())
+
+        // 10. Laser colour presets (#748)
+        val before = engine.player.laserColour
+        assertTrue(engine.cycleLaserColour().isNotEmpty())
+        assertNotEquals(before, engine.player.laserColour)
+        assertTrue(engine.player.laserPresetsUnlocked.size >= 2)
+
+        // 11. Quality tiers drive MSAA / tessellation (#725)
+        val tierBefore = engine.player.renderQuality
+        assertTrue(engine.cycleRenderQuality().isNotEmpty())
+        assertNotEquals(tierBefore, engine.player.renderQuality)
+        assertTrue(engine.player.adaptiveTessellationPct > 0f)
+
+        // 12. Per-frame simulation ages effects & drifts debris (#713, #728)
+        engine.update(0.1f)
+        engine.update(0.1f)
+        assertTrue(engine.player.frameTimeMsEma > 0f)
+        assertTrue(engine.player.visualEffects.isNotEmpty())
+
+        // 13. HUD snapshot exposes the graphics surface (#700, #750)
+        val snap = engine.createHudSnapshot()
+        assertTrue(snap.graphicsHud.frameTimeMs > 0f)
+        assertTrue(snap.graphicsHud.gpuBudgetPct > 0f)
+        assertTrue(snap.graphicsHud.activeEffects >= 0)
+        assertTrue(snap.graphicsHud.laserColour == engine.player.laserColour)
+        assertTrue(snap.graphicsHud.qualityTier == engine.player.renderQuality)
+
+        // 14. Save/load round-trip preserves the graphics & FX state
+        val json = SaveManager.serializeState(
+            engine.player,
+            engine.missions,
+            engine.storySystems,
+            engine.currentSystem(),
+            engine.wingman,
+            LoadedSettings(Language.EN, gyroEnabled = false, flightAssist = true, muted = true)
+        )
+        val restored = GameEngine(soundEngine = null)
+        SaveManager.deserializeState(json, restored)
+        assertEquals(engine.player.renderQuality, restored.player.renderQuality)
+        assertEquals(engine.player.laserColour, restored.player.laserColour)
+        assertEquals(engine.player.metallicPct, restored.player.metallicPct, 0.01f)
+        assertEquals(engine.player.sparksEmitted, restored.player.sparksEmitted)
+        assertTrue(restored.player.floatingDebris.isNotEmpty())
+        assertTrue(restored.player.postProcess.bloomStrength > 0f)
     }
 
 }

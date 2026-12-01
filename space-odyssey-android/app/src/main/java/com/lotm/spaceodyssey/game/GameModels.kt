@@ -1922,6 +1922,54 @@ class PlayerState {
     var encounterCount: Int = 0
     var ambushesSurvived: Int = 0
     var companionLoyaltyPoints: Int = 0
+    // Section 15: Graphics, Visual Effects & Engine (701-750)
+    var renderQuality: RenderQualityTier = RenderQualityTier.HIGH
+    var laserColour: LaserColour = LaserColour.CYAN
+    var toneMapping: ToneMappingState = ToneMappingState()
+    var postProcess: PostProcessState = PostProcessState()
+    var cockpitGlass: CockpitGlassState = CockpitGlassState()
+    var reflectionProbe: ReflectionProbe = ReflectionProbe("probe_default", "مسبار انعكاس افتراضي", "Default Reflection Probe")
+    var volumetric: VolumetricState = VolumetricState()
+    var cockpitPresentation: CockpitPresentationState = CockpitPresentationState()
+    var cinematicFx: CinematicEffectState = CinematicEffectState()
+    var pbrEnabled: Boolean = true
+    var normalMapsEnabled: Boolean = true
+    var ambientOcclusionPct: Float = 65f
+    var metallicPct: Float = 55f
+    var roughnessPct: Float = 38f
+    var shadowsEnabled: Boolean = true
+    var shadowCascades: Int = 3
+    var emissiveThrustersPct: Float = 80f
+    var reverseZEnabled: Boolean = true
+    var msaaEnabled: Boolean = true
+    var fxaaEnabled: Boolean = true
+    var adaptiveTessellationPct: Float = 60f
+    var starGlowSpriteScale: Float = 1.2f
+    var sparksEmitted: Int = 0
+    var shockwavesSpawned: Int = 0
+    var shieldRipplesSpawned: Int = 0
+    var lightningArcsSpawned: Int = 0
+    var scanGridsDrawn: Int = 0
+    var scorchDecalsApplied: Int = 0
+    var debrisSpawned: Int = 0
+    var floatingDebrisCount: Int = 0
+    var bloomToggles: Int = 0
+    var lensFlareIntensitySeen: Float = 0f
+    var cockpitCracksSuffered: Int = 0
+    var frostEvents: Int = 0
+    var iceMeltEvents: Int = 0
+    var hyperspaceEntries: Int = 0
+    var godRaysFrames: Int = 0
+    var heatHazeIntensity: Float = 0f
+    var chromaticPulses: Int = 0
+    var motionBlurStrength: Float = 0f
+    var screenshotsTaken: Int = 0
+    var visualEffects: MutableList<VisualEffectInstance> = mutableListOf()
+    var floatingDebris: MutableList<FloatingDebris> = mutableListOf()
+    var surfaceDecals: MutableList<SurfaceDecal> = mutableListOf()
+    var laserPresetsUnlocked: MutableList<LaserColour> = mutableListOf(LaserColour.CYAN)
+    var gpuBudgetPct: Float = 72f
+    var frameTimeMsEma: Float = 16.4f
     var mailslotEntries: Int = 0
     var gravityMatchBest: Float = 0f
     var meshCollisions: Int = 0
@@ -2318,7 +2366,9 @@ data class HudSnapshot(
     // Section 13 HUD Snapshot Fields — Navigation AI & Living Space Traffic (grouped)
     val trafficHud: TrafficHudSnapshot = TrafficHudSnapshot(),
     // Section 14 HUD Snapshot Fields — Story, Narrative & Branching Missions (grouped)
-    val storyHud: StoryHudSnapshot = StoryHudSnapshot()
+    val storyHud: StoryHudSnapshot = StoryHudSnapshot(),
+    // Section 15 HUD Snapshot Fields — Graphics, Visual Effects & Engine (grouped)
+    val graphicsHud: GraphicsHudSnapshot = GraphicsHudSnapshot()
 )
 /** Section 12 HUD group: station docking, megastructures & living-station state. */
 data class StationHudSnapshot(
@@ -4268,4 +4318,194 @@ data class StoryHudSnapshot(
     val relicsScanned: Int = 0,
     val logEntriesToday: Int = 0,
     val endlessModeUnlocked: Boolean = false
+)
+
+// =============================================================================
+// Section 15: Graphics, Visual Effects & Engine (701-750)
+// =============================================================================
+
+/** (#748, #702) Player-selectable laser colours with emissive tints. */
+enum class LaserColour(val id: String, val nameAr: String, val nameEn: String, val r: Float, val g: Float, val b: Float) {
+    CYAN("cyan", "سماوي", "Cyan", 0.25f, 0.95f, 1.0f),
+    CRIMSON("crimson", "قرمزي", "Crimson", 1.0f, 0.28f, 0.36f),
+    VIOLET("violet", "بنفسجي", "Violet", 0.72f, 0.36f, 1.0f),
+    EMERALD("emerald", "أخضر زمردي", "Emerald", 0.28f, 1.0f, 0.52f),
+    AMBER("amber", "كهرماني", "Amber", 1.0f, 0.72f, 0.22f)
+}
+
+/** (#701, #703, #725) Master PBR / anti-aliasing quality tier. */
+enum class RenderQualityTier(val nameAr: String, val nameEn: String, val msaaSamples: Int, val shadowCascades: Int) {
+    LOW("منخفض", "Low", 0, 1),
+    MEDIUM("متوسط", "Medium", 2, 2),
+    HIGH("عالٍ", "High", 4, 3),
+    ULTRA("فائق", "Ultra", 4, 4)
+}
+
+/** (#730, #738, #721) Tone-mapping and display pipeline configuration. */
+class ToneMappingState(
+    var acesEnabled: Boolean = true,
+    var exposure: Float = 1.0f,
+    var targetExposure: Float = 1.0f,
+    var autoExposureEnabled: Boolean = true,
+    var hdr10Enabled: Boolean = false,
+    var wideColorGamut: Boolean = false,
+    var contrast: Float = 1.08f,
+    var saturation: Float = 1.05f,
+    var whitePoint: Float = 4.2f
+)
+
+/** (#704, #705, #731) Post-processing stack toggles. */
+class PostProcessState(
+    var bloomStrength: Float = 0.55f,
+    var bloomRadius: Float = 3.2f,
+    var bloomEnabled: Boolean = true,
+    var lensFlareEnabled: Boolean = true,
+    var lensFlareIntensity: Float = 0.6f,
+    var anamorphicStreak: Float = 0.35f,
+    var chromaticAberration: Float = 0.0f,
+    var vignette: Float = 0.18f,
+    var motionBlurRadial: Float = 0.0f,
+    var depthOfField: Float = 0.0f,
+    var filmGrain: Float = 0.05f
+)
+
+/** (#724, #747, #749) Cockpit glass state: frost, cracks, ice melts. */
+class CockpitGlassState(
+    var frostPct: Float = 0f,
+    var crackPct: Float = 0f,
+    var iceBuildUpPct: Float = 0f,
+    var condensationPct: Float = 0f,
+    var refractionPct: Float = 0f,
+    var lastCrackDay: Int = 0
+)
+
+/** (#697, #713, #714, #735) A transient visual effect in the world. */
+class VisualEffectInstance(
+    val id: String,
+    val kind: VisualEffectKind,
+    var pos: Vec3d,
+    var ageSeconds: Float = 0f,
+    var durationSeconds: Float = 1.0f,
+    var radiusMeters: Double = 100.0,
+    var r: Float = 1f,
+    var g: Float = 1f,
+    var b: Float = 1f,
+    var intensity: Float = 1f,
+    var armed: Boolean = true
+) {
+    val alive: Boolean get() = ageSeconds < durationSeconds
+    val lifePct: Float get() = (1f - ageSeconds / durationSeconds.coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+}
+
+/** (#713, #714, #735, #742) Effect archetypes rendered procedurally. */
+enum class VisualEffectKind(val nameAr: String, val nameEn: String) {
+    SHOCKWAVE_RING("حلقة موجة صدمية", "Shockwave Ring"),
+    SHIELD_RIPPLE("تموّج الدرع السداسي", "Hex Shield Ripple"),
+    LIGHTNING_ARC("قوس كهربائي", "Lightning Arc"),
+    SCAN_GRID("شبكة مسح هولوغرافية", "Holographic Scan Grid"),
+    SCORCH_DECAL("أثر حرق", "Scorch Decal"),
+    HEAT_HAZE("تشويه حراري", "Heat Haze"),
+    GRAVITY_LENS("عدسة جاذبية", "Gravitational Lensing"),
+    VOLUMETRIC_RAY("أشعة إلهية", "Volumetric God-Ray"),
+    HYPERSPACE_TUNNEL("نفق السوبركروز", "Hyperspace Tunnel"),
+    THRUSTER_BLOOM("هالة الدفع", "Thruster Bloom"),
+    DEBRIS_PUFF("غبار التحطم", "Debris Puff"),
+    WAKE_RIPPLE("تموّج أثر القفز", "Wake Ripple")
+}
+
+/** (#728) Long-lived floating debris field object. */
+class FloatingDebris(
+    val id: String,
+    var pos: Vec3d,
+    var vel: Vec3d,
+    val sizeMeters: Float,
+    val spinAxis: Vec3,
+    var spinAngle: Float,
+    var lifeSeconds: Float = 260f,
+    val isGlowing: Boolean = false
+)
+
+/** (#712, #740) Persistent scorch/decal on hull or station surfaces. */
+class SurfaceDecal(
+    val id: String,
+    val targetId: String,
+    val kindAr: String,
+    val kindEn: String,
+    var opacity: Float,
+    var fadePerSecond: Float = 0.02f
+)
+
+/** (#707, #744) Reflection probe approximation for metals and gold foil. */
+class ReflectionProbe(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var intensity: Float = 1f,
+    var metalTintR: Float = 0.92f,
+    var metalTintG: Float = 0.80f,
+    var metalTintB: Float = 0.48f,
+    var fresnelPower: Float = 2.4f,
+    var goldFoilBoost: Float = 0f
+)
+
+/** (#709, #708) Volumetric nebula / god-ray density settings. */
+class VolumetricState(
+    var nebulaDensityPct: Float = 45f,
+    var godRayStrengthPct: Float = 55f,
+    var dustParticleCount: Int = 320,
+    var insideNebula: Boolean = false,
+    var scatteringPct: Float = 40f,
+    var lightShaftsEnabled: Boolean = true
+)
+
+/** (#720, #719, #745) Cockpit presentation: pilot avatar and diegetic screens. */
+class CockpitPresentationState(
+    var pilotVisible: Boolean = true,
+    var handAnimationPct: Float = 0f,
+    var hologramSpinPct: Float = 0f,
+    var diegeticHudEnabled: Boolean = true,
+    var diegeticStarName: String = "",
+    var displayFlickerPct: Float = 3f,
+    var pilotHeadYaw: Float = 0f,
+    var pilotHeadPitch: Float = 0f
+)
+
+/** (#741, #733, #722) Destruction & transition effect state for the local scene. */
+class CinematicEffectState(
+    var shockwaveCount: Int = 0,
+    var debrisSpawnedCount: Int = 0,
+    var hyperspaceTunnelPct: Float = 0f,
+    var reactorCascadeActive: Boolean = false,
+    var lastImpactSpeed: Float = 0f,
+    var hullGlowPct: Float = 0f
+)
+
+/** Section 15 HUD group: graphics quality, post FX, glass & effect telemetry. */
+data class GraphicsHudSnapshot(
+    val qualityTier: RenderQualityTier = RenderQualityTier.HIGH,
+    val pbrEnabled: Boolean = true,
+    val shadowsEnabled: Boolean = true,
+    val bloomStrength: Float = 0.5f,
+    val lensFlareIntensity: Float = 0.5f,
+    val exposure: Float = 1f,
+    val autoExposureActive: Boolean = true,
+    val hdrEnabled: Boolean = false,
+    val laserColour: LaserColour = LaserColour.CYAN,
+    val frostPct: Float = 0f,
+    val crackPct: Float = 0f,
+    val chromaticAberration: Float = 0f,
+    val motionBlur: Float = 0f,
+    val hyperspaceActive: Boolean = false,
+    val insideNebula: Boolean = false,
+    val nebulaDensityPct: Float = 0f,
+    val godRayStrengthPct: Float = 0f,
+    val activeEffects: Int = 0,
+    val floatingDebris: Int = 0,
+    val decalsActive: Int = 0,
+    val frameTimeMs: Float = 16f,
+    val gpuBudgetPct: Float = 70f,
+    val diegeticHudEnabled: Boolean = true,
+    val pilotVisible: Boolean = true,
+    val starNameOnGlass: String? = null,
+    val shockwaveAlert: Boolean = false
 )
