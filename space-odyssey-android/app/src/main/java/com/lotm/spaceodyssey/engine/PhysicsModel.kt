@@ -230,7 +230,7 @@ object PhysicsModel {
      * range a player sees and the fuel a jump burns can never disagree.
      * 1.0 at one base jump length (320 ly), 0.55 for a local hop, 1.65 for two ranges.
      */
-    fun modeDistanceFactor(distanceLy: Double): Double = (distanceLy / 320.0).coerceIn(0.55, 1.65)
+    fun modeDistanceFactor(distanceLy: Double): Double = (distanceLy / 120.0).coerceIn(0.35, 2.0)
 
     // ---- Environment ------------------------------------------------------
 

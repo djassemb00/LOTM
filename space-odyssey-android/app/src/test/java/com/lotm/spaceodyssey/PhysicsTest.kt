@@ -74,6 +74,8 @@ class PhysicsTest {
         val rockVel = Vec3d.ZERO
         val normal = Vec3d(1.0, 0.0, 0.0)
         // 90 t fighter vs 2 400 t rock.
+        // `normal` points from the rock towards the ship, so the ship approaches the
+        // rock along -normal and is pushed back along +normal.
         val (newShip, newRock) = PhysicsModel.ramImpulse(shipVel, 90.0, rockVel, 2_400.0, normal, 0.3)
         assertTrue("fighter must lose speed", newShip.length() < shipVel.length() * 0.95)
         assertTrue("rock must barely move", newRock.length() < 60.0)
@@ -194,12 +196,14 @@ class PhysicsTest {
 
     @Test
     fun jumpFuelCostGrowsWithDistanceAndMass() {
-        val near = PhysicsModel.jumpFuelCost(5.0, 100.0, 140.0)
-        val far = PhysicsModel.jumpFuelCost(60.0, 100.0, 140.0)
-        val heavy = PhysicsModel.jumpFuelCost(5.0, 400.0, 140.0)
-        assertTrue(far > near)
-        assertTrue(heavy > near)
-        assertTrue("cannot cost more than the tank", far <= 140.0)
+        val near = PhysicsModel.jumpFuelCost(5.0, 100.0, 400.0)
+        val mid = PhysicsModel.jumpFuelCost(60.0, 100.0, 400.0)
+        val far = PhysicsModel.jumpFuelCost(120.0, 100.0, 400.0)
+        val heavy = PhysicsModel.jumpFuelCost(60.0, 400.0, 400.0)
+        assertTrue("a longer hop costs more", mid > near)
+        assertTrue("and more again at double the distance", far > mid)
+        assertTrue("a loaded ship costs more than an empty one", heavy > mid)
+        assertTrue("cannot cost more than the tank", far <= 400.0)
     }
 
     // ---- #137, #139, #140, #141: hazards are physical ----------------------

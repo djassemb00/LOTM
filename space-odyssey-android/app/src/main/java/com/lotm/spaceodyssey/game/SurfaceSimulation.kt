@@ -274,14 +274,21 @@ object SurfaceSimulation {
         val liftFactor = if (surface.hasAtmosphere) {
             (speed * 0.24f * min(airDensity, 1f)).coerceAtMost(gAccel * 1.08f)
         } else 0f
-        // Drag is a force, not a magic multiplier: solve it as deceleration along velocity.
-        val dragDecel = PhysicsModel.dragDecel(
+        // Drag is a FORCE (½ρv²CdA), so it must be divided by the ship's mass before it
+        // can be applied as an acceleration. Applying the raw force as an acceleration
+        // threw a 60 t ship upward at more than 1 km/s in dense air — the bug that made
+        // every atmospheric landing impossible to complete.
+        val hullMassKg = max(player.totalMassTons(), 1.0) * PhysicsModel.KG_PER_TONNE
+        val dragForceN = PhysicsModel.dragDecel(
             rho = airDensity.toDouble(),
             speed = speed.toDouble(),
             dragAreaM2 = 38.0,
             dragCoefficient = 0.9
+        )
+        val dragAccelMag = PhysicsModel.clampedDragAccel(
+            dragForceN / hullMassKg, dt.toDouble(), speed.toDouble()
         ).toFloat()
-        val dragAccelVec = if (speed > 0.1f) (player.surfaceShipVel / speed) * -dragDecel else Vec3.ZERO
+        val dragAccelVec = if (speed > 0.1f) (player.surfaceShipVel / speed) * -dragAccelMag else Vec3.ZERO
         val vacuumDrag = if (!surface.hasAtmosphere) (0.02f) else 0f
 
         // (#156) A liquid surface: buoyancy counteracts gravity and adds hydrodynamic drag.
