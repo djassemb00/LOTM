@@ -201,7 +201,14 @@ data class GraphicsPolicy(
                 bloomStrength = if (settings.bloomEnabled) 0.55f else 0f,
                 motionBlurEnabled = settings.motionBlurEnabled && quality == RenderQualityTier.ULTRA,
                 anisotropy = settings.anisotropicFiltering.coerceIn(1, 16),
-                skyboxDetail = settings.skyboxDetail.coerceIn(0, 2),
+                // (#209, #291) The lowest tier always uses the flat gradient sky, and the
+                // highest always uses the full field; the middle honours the player's
+                // `skyboxDetail` preference.
+                skyboxDetail = when {
+                    lowTier -> 0
+                    quality == RenderQualityTier.ULTRA -> 2
+                    else -> settings.skyboxDetail.coerceIn(0, 2)
+                },
                 drawDistanceMeters = DesignConstants.DRAW_DISTANCE_METERS * when {
                     lowTier -> 0.55f
                     mediumTier -> 0.78f
