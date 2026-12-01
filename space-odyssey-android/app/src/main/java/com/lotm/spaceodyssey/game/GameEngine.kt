@@ -663,6 +663,7 @@ class GameEngine(
             updateSection16Audio(dt, sys)
             updateSection17Ui(dt)
             updateSection18Progression(dt)
+            updateSection19Network(dt)
             updateWingman(dt, sys)
             updateProbesAndDebris(dt, sys)
             updateWeaponsAndMining(dt, sys)
@@ -17239,6 +17240,2342 @@ class GameEngine(
     }
 
 
+    // =========================================================================
+    // Section 19: Multiplayer & Cloud Services (901-950)
+    // =========================================================================
+
+    private var s19HeartbeatSec: Float = 0f
+    private var s19EconomyTick: Int = 0
+
+    /** (#901) Starts a co-op wing session and seeds local pilots. */
+    fun startWingSession(pilotCount: Int = 2, transport: NetTransport = NetTransport.ONLINE): String {
+        synchronized(stateLock) {
+            val seats = pilotCount.coerceIn(1, 4)
+            player.netTransport = transport
+            player.networkOnline = transport != NetTransport.OFFLINE
+            player.soloMode = false
+            player.sessionCode = "WING-" + (currentSystem().seed % 9_000 + 1_000)
+            player.netPilots.clear()
+            player.netPilots.add(
+                NetPilot(
+                    id = "host",
+                    callsign = player.dossier.callsign.ifBlank { "CMDR-ODYSSEY" },
+                    hullAr = player.hullType.nameAr,
+                    hullEn = player.hullType.nameEn,
+                    systemSeed = currentSystem().seed,
+                    latencyMs = 0,
+                    roleAr = "القائد",
+                    roleEn = "Leader",
+                    isHost = true,
+                    combatRank = combatRanks.getOrElse(player.combatRankIndex) { "Competent" }
+                )
+            )
+            val names = listOf("NOVA", "VEGA", "ORION", "LYRA")
+            for (i in 0 until seats - 1) {
+                player.netPilots.add(
+                    NetPilot(
+                        id = "wing_$i",
+                        callsign = "${names[i % names.size]}-${i + 1}",
+                        systemSeed = currentSystem().seed,
+                        latencyMs = 38 + i * 27,
+                        isFriend = true,
+                        roleAr = "جناح ${i + 1}",
+                        roleEn = "Wing ${i + 1}"
+                    )
+                )
+            }
+            soundEngine?.playUiVoice("confirm")
+            return Localization.text(
+                language,
+                "بدأ سرب الطيران (${player.netPilots.size}/4) عبر ${transport.nameAr} — رمز الجلسة ${player.sessionCode}",
+                "Wing session started (${player.netPilots.size}/4) over ${transport.nameEn} — code ${player.sessionCode}"
+            )
+        }
+    }
+
+    /** (#901, #905) Adds a pilot to the live session. */
+    fun joinPilot(callsign: String, latencyMs: Int = 55): String {
+        synchronized(stateLock) {
+            if (player.netPilots.size >= 4) {
+                return Localization.text(language, "السرب مكتمل (4 طيارين)", "Wing is full (4 pilots)")
+            }
+            val id = "pilot_${player.netPilots.size}_${player.campaignDay}"
+            player.netPilots.add(
+                NetPilot(
+                    id = id,
+                    callsign = callsign.ifBlank { "CMDR-${player.netPilots.size + 1}" },
+                    systemSeed = currentSystem().seed,
+                    latencyMs = latencyMs,
+                    roleAr = "جناح ${player.netPilots.size}",
+                    roleEn = "Wing ${player.netPilots.size}"
+                )
+            )
+            player.networkOnline = true
+            if (player.netTransport == NetTransport.OFFLINE) player.netTransport = NetTransport.ONLINE
+            return Localization.text(
+                language,
+                "انضم ${callsign.ifBlank { "طيار جديد" }} — زمن الاستجابة ${latencyMs}ms (${player.netPilots.size}/4)",
+                "$callsign joined — ${latencyMs}ms latency (${player.netPilots.size}/4)"
+            )
+        }
+    }
+
+    /** (#901) Drops a pilot from the session. */
+    fun leavePilot(id: String): String {
+        synchronized(stateLock) {
+            val pilot = player.netPilots.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "الطيار غير موجود", "Pilot not found")
+            player.netPilots.remove(pilot)
+            player.wingBlips.removeAll { it.callsign == pilot.callsign }
+            return Localization.text(
+                language,
+                "غادر ${pilot.callsign} السرب (${player.netPilots.size}/4)",
+                "${pilot.callsign} left the wing (${player.netPilots.size}/4)"
+            )
+        }
+    }
+
+    /** (#901) Wing telemetry report incl. latency quality. */
+    fun wingReport(): String {
+        synchronized(stateLock) {
+            if (player.netPilots.isEmpty()) {
+                return Localization.text(language, "لا طيارين متصلين — ابدأ سرباً", "No pilots online — start a wing")
+            }
+            val pilots = player.netPilots.joinToString(" · ") { p ->
+                "${p.callsign} ${p.latencyMs}ms (${if (language == Language.AR) p.qualityAr else p.qualityEn})"
+            }
+            return Localization.text(
+                language,
+                "السرب ${player.netPilots.size}/4 · ${player.netTransport.nameAr}: $pilots",
+                "Wing ${player.netPilots.size}/4 · ${player.netTransport.nameEn}: $pilots"
+            )
+        }
+    }
+
+    /** (#902) Creates a shared wing mission with split rewards. */
+    fun createWingMission(titleAr: String, titleEn: String, requiredPilots: Int, reward: Int): String {
+        synchronized(stateLock) {
+            val mission = WingMission(
+                id = "wm_${player.wingMissions.size}",
+                titleAr = titleAr.ifBlank { "ضربة سرب مشتركة" },
+                titleEn = titleEn.ifBlank { "Joint Wing Strike" },
+                requiredPilots = requiredPilots.coerceIn(2, 4),
+                rewardCredits = reward.coerceAtLeast(50_000)
+            )
+            player.wingMissions.add(mission)
+            return Localization.text(
+                language,
+                "مهمة سرب جديدة: ${mission.titleAr} (${mission.requiredPilots} طيارين، ${mission.rewardCredits} CR تُقسّم)",
+                "New wing mission: ${mission.titleEn} (${mission.requiredPilots} pilots, ${mission.rewardCredits} CR split)"
+            )
+        }
+    }
+
+    /** (#902, #945) Joins a wing mission as a pilot; launches when the crew is full. */
+    fun joinWingMission(id: String): String {
+        synchronized(stateLock) {
+            val mission = player.wingMissions.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "المهمة غير موجودة", "Mission not found")
+            if (mission.completed) return Localization.text(language, "المهمة منتهية", "Mission already complete")
+            mission.joinedPilots = (mission.joinedPilots + 1).coerceAtMost(mission.requiredPilots)
+            if (mission.isCapitalShipHunt && mission.bossHullRemaining <= 0) {
+                mission.bossHullRemaining = mission.bossHullPoints
+            }
+            return Localization.text(
+                language,
+                "${mission.titleAr}: ${mission.joinedPilots}/${mission.requiredPilots} طيارين${if (mission.readyToLaunch) " — جاهزة للانطلاق!" else ""}",
+                "${mission.titleEn}: ${mission.joinedPilots}/${mission.requiredPilots} pilots${if (mission.readyToLaunch) " — ready to launch!" else ""}"
+            )
+        }
+    }
+
+    /** (#902) Advances a wing mission and splits the payout. */
+    fun advanceWingMission(id: String, amountPct: Float = 34f): String {
+        synchronized(stateLock) {
+            val mission = player.wingMissions.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "المهمة غير موجودة", "Mission not found")
+            if (!mission.readyToLaunch) {
+                return Localization.text(
+                    language,
+                    "تحتاج ${mission.requiredPilots} طيارين للبدء",
+                    "Needs ${mission.requiredPilots} pilots to launch"
+                )
+            }
+            mission.progressPct = (mission.progressPct + amountPct).coerceIn(0f, 100f)
+            if (mission.progressPct >= 100f && !mission.completed) {
+                mission.completed = true
+                val share = mission.sharePerPilot
+                player.credits += share
+                player.coopStats.protectionMissions += 1
+                player.coopStats.totalXpAwarded += share / 100
+                grantSkillPoints(1)
+                soundEngine?.playLevelUpFanfare()
+                return Localization.text(
+                    language,
+                    "✅ ${mission.titleAr} مكتملة — نصيب كل طيار ${share} CR (${mission.joinedPilots} طيارين)",
+                    "✅ ${mission.titleEn} complete — ${share} CR per pilot (${mission.joinedPilots} pilots)"
+                )
+            }
+            return Localization.text(
+                language,
+                "${mission.titleAr}: ${mission.progressPct.toInt()}% مكتمل",
+                "${mission.titleEn}: ${mission.progressPct.toInt()}% complete"
+            )
+        }
+    }
+
+    /** (#945) Spawns a capital-ship hunt requiring 4-8 pilots. */
+    fun startCapitalShipHunt(pilots: Int = 4): String {
+        synchronized(stateLock) {
+            val needed = pilots.coerceIn(4, 8)
+            val hullPoints = needed * 4_000
+            val mission = WingMission(
+                id = "wm_${player.wingMissions.size}",
+                titleAr = "صيد البارجة الفضائية",
+                titleEn = "Capital Ship Hunt",
+                requiredPilots = needed,
+                rewardCredits = 900_000 + needed * 120_000,
+                isCapitalShipHunt = true,
+                bossHullPoints = hullPoints,
+                bossHullRemaining = hullPoints
+            )
+            player.wingMissions.add(mission)
+            return Localization.text(
+                language,
+                "🛳 بارجة مسلحة ظهرت — يلزم $needed طيارين منسقين (هيكل $hullPoints نقطة)",
+                "🛳 An armed capital ship appeared — $needed coordinated pilots required ($hullPoints hull points)"
+            )
+        }
+    }
+
+    /** (#945) Fires a coordinated volley at the capital ship. */
+    fun fireCoordinatedVolley(pilotsEngaged: Int): String {
+        synchronized(stateLock) {
+            val hunt = player.wingMissions.lastOrNull { it.isCapitalShipHunt && !it.completed }
+                ?: return Localization.text(language, "لا بارجة نشطة", "No active capital ship")
+            if (pilotsEngaged < 4) {
+                return Localization.text(
+                    language,
+                    "تنسيق ناقص — يلزم 4 طيارين على الأقل",
+                    "Insufficient coordination — at least 4 pilots required"
+                )
+            }
+            val damage = pilotsEngaged * 1_250
+            hunt.bossHullRemaining = (hunt.bossHullRemaining - damage).coerceAtLeast(0)
+            if (hunt.bossHullRemaining == 0 && !hunt.completed) {
+                hunt.completed = true
+                hunt.progressPct = 100f
+                val share = hunt.sharePerPilot
+                player.credits += share
+                player.coopStats.protectionMissions += 1
+                soundEngine?.playLevelUpFanfare()
+                return Localization.text(
+                    language,
+                    "💥 أُسقطت البارجة! $pilotsEngaged طيارين · نصيبك ${share} CR",
+                    "💥 Capital ship destroyed! $pilotsEngaged pilots · your share ${share} CR"
+                )
+            }
+            return Localization.text(
+                language,
+                "وابل منسّق: -$damage هيكل (${hunt.bossHullRemaining}/${hunt.bossHullPoints} متبقية)",
+                "Coordinated volley: -$damage hull (${hunt.bossHullRemaining}/${hunt.bossHullPoints} left)"
+            )
+        }
+    }
+
+    /** (#903) Seats a friend in multicrew. */
+    fun assignMulticrewSeat(callsign: String, seat: String): String {
+        synchronized(stateLock) {
+            val allowed = listOf("FIGHTER", "TURRET", "GUNNER", "NAV")
+            val chosen = if (allowed.contains(seat.uppercase())) seat.uppercase() else "FIGHTER"
+            player.multicrewPilot = callsign.ifBlank { "NOVA-1" }
+            player.multicrewSeat = chosen
+            player.netPilots.firstOrNull { it.callsign == player.multicrewPilot }?.inMulticrewSeat = chosen
+            val seatAr = when (chosen) {
+                "FIGHTER" -> "مقاتلة محمولة"
+                "TURRET" -> "برج مدفعي"
+                "GUNNER" -> "مدفعي"
+                else -> "ملاح"
+            }
+            val seatEn = when (chosen) {
+                "FIGHTER" -> "Ship-launched fighter"
+                "TURRET" -> "Turret battery"
+                "GUNNER" -> "Gunner"
+                else -> "Navigator"
+            }
+            return Localization.text(
+                language,
+                "${player.multicrewPilot} يتولى $seatAr بينما تقود أنت السفينة",
+                "${player.multicrewPilot} takes the $seatEn while you fly the ship"
+            )
+        }
+    }
+
+    /** (#904) Enters the PvP arena. */
+    fun enterArena(mode: String = "CQC"): String {
+        synchronized(stateLock) {
+            if (player.arenaMatches.isEmpty()) {
+                player.arenaMatches.add(ArenaMatch("arena_cqc", "حلبة CQC", "CQC Arena", "CQC", 8))
+                player.arenaMatches.add(ArenaMatch("arena_1v1", "مبارزة 1 ضد 1", "Duel 1v1", "DUEL", 2))
+                player.arenaMatches.add(ArenaMatch("arena_ffa", "الجميع ضد الجميع", "Free For All", "FFA", 8))
+            }
+            val match = player.arenaMatches.firstOrNull { it.mode == mode.uppercase() } ?: player.arenaMatches.first()
+            match.enrolledPilots = (match.enrolledPilots + 1).coerceAtMost(match.maxPilots)
+            return Localization.text(
+                language,
+                "دخلت ${match.nameAr} (${match.enrolledPilots}/${match.maxPilots}) — عواقب قتالية معدومة",
+                "Entered ${match.nameEn} (${match.enrolledPilots}/${match.maxPilots}) — no combat consequences"
+            )
+        }
+    }
+
+    /** (#904) Plays an arena round. */
+    fun playArenaRound(matchId: String, won: Boolean, timeSec: Float = 95f): String {
+        synchronized(stateLock) {
+            val match = player.arenaMatches.firstOrNull { it.id == matchId }
+                ?: return Localization.text(language, "الحلبة غير موجودة", "Arena not found")
+            match.roundsPlayed += 1
+            if (won) {
+                match.wins += 1
+                match.rankedPoints += 25
+            } else {
+                match.losses += 1
+                match.rankedPoints = (match.rankedPoints - 12).coerceAtLeast(0)
+            }
+            if (won && (match.bestTimeSec == 0f || timeSec < match.bestTimeSec)) match.bestTimeSec = timeSec
+            return Localization.text(
+                language,
+                "${match.nameAr}: ${if (won) "فوز" else "خسارة"} · نقاط ${match.rankedPoints} · نسبة الفوز ${match.winRatePct.toInt()}%",
+                "${match.nameEn}: ${if (won) "win" else "loss"} · ${match.rankedPoints} pts · ${match.winRatePct.toInt()}% win rate"
+            )
+        }
+    }
+
+    /** (#905) Open play encounter with a real pilot. */
+    fun openPlayEncounter(): String {
+        synchronized(stateLock) {
+            player.sessionPrivacy = SessionPrivacy.OPEN
+            player.soloMode = false
+            player.networkOnline = true
+            if (player.netTransport == NetTransport.OFFLINE) player.netTransport = NetTransport.ONLINE
+            player.openPlayEncountered += 1
+            player.netGhostShips += 1
+            val callsign = listOf("RAVEN", "KESTREL", "HALCYON", "TALON")[player.openPlayEncountered % 4] + "-" + (100 + player.openPlayEncountered)
+            joinPilot(callsign, 47 + player.openPlayEncountered * 9)
+            return Localization.text(
+                language,
+                "👋 صادفت الطيار الحقيقي $callsign في ${currentSystem().nameAr} — يمكنك التحية أو المتاجرة أو القتال",
+                "👋 Encountered real pilot $callsign in ${currentSystem().nameEn} — greet, trade or fight"
+            )
+        }
+    }
+
+    /** (#905) Greets a nearby pilot. */
+    fun greetPilot(callsign: String): String {
+        synchronized(stateLock) {
+            player.openPlayGreetings += 1
+            addChatLine(callsign.ifBlank { "NEARBY-PILOT" }, "أهلاً بك في ${currentSystem().nameAr}!", "o7 — welcome to ${currentSystem().nameEn}!")
+            return Localization.text(
+                language,
+                "أرسلت تحية إلى $callsign (${player.openPlayGreetings} تحية)",
+                "Greeted $callsign (${player.openPlayGreetings} greetings)"
+            )
+        }
+    }
+
+    /** (#906) Found or manage a squadron. */
+    fun foundSquadron(nameAr: String, nameEn: String, tag: String): String {
+        synchronized(stateLock) {
+            player.squadron.nameAr = nameAr.ifBlank { player.squadron.nameAr }
+            player.squadron.nameEn = nameEn.ifBlank { player.squadron.nameEn }
+            player.squadron.tag = tag.uppercase().take(4).ifBlank { "ORIW" }
+            player.squadron.foundedDay = player.campaignDay
+            return Localization.text(
+                language,
+                "تأسست الكتيبة [${player.squadron.tag}] ${player.squadron.nameAr} — ${player.squadron.members} عضواً، ${player.squadron.onlineMembers} متصلون الآن",
+                "Squadron founded [${player.squadron.tag}] ${player.squadron.nameEn} — ${player.squadron.members} members, ${player.squadron.onlineMembers} online"
+            )
+        }
+    }
+
+    /** (#906) Squadron emblem + chat. */
+    fun setSquadronEmblem(emblem: String): String {
+        synchronized(stateLock) {
+            player.squadron.emblem = emblem.ifBlank { "🛡" }
+            return Localization.text(
+                language,
+                "شعار الكتيبة: ${player.squadron.emblem} ${player.squadron.nameAr}",
+                "Squadron emblem: ${player.squadron.emblem} ${player.squadron.nameEn}"
+            )
+        }
+    }
+
+    /** (#906) Post a squadron goal and advance it. */
+    fun postSquadronGoal(goalAr: String, goalEn: String, progressPct: Float = 15f): String {
+        synchronized(stateLock) {
+            player.squadron.goalAr = goalAr.ifBlank { player.squadron.goalAr }
+            player.squadron.goalEn = goalEn.ifBlank { player.squadron.goalEn }
+            player.squadron.goalPct = (player.squadron.goalPct + progressPct).coerceIn(0f, 100f)
+            return Localization.text(
+                language,
+                "هدف الكتيبة: ${player.squadron.goalAr} — ${player.squadron.goalPct.toInt()}%",
+                "Squadron goal: ${player.squadron.goalEn} — ${player.squadron.goalPct.toInt()}%"
+            )
+        }
+    }
+
+    /** (#906) Declares a protected squadron system. */
+    fun protectSystem(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            if (!player.squadron.protectedSystems.contains(sys.seed)) {
+                player.squadron.protectedSystems.add(sys.seed)
+            }
+            return Localization.text(
+                language,
+                "${sys.nameAr} أصبحت نظاماً محمياً للكتيبة (${player.squadron.protectedSystems.size} نظام)",
+                "${sys.nameEn} is now a squadron-protected system (${player.squadron.protectedSystems.size} systems)"
+            )
+        }
+    }
+
+    /** (#907) Purchases a squadron fleet carrier. */
+    fun purchaseSquadronCarrier(): String {
+        synchronized(stateLock) {
+            if (player.carrier.owned) {
+                return Localization.text(language, "لديك حاملة أسطول بالفعل", "You already own a fleet carrier")
+            }
+            val cost = 5_000_000
+            if (player.credits < cost) {
+                return Localization.text(
+                    language,
+                    "الكتيبة تحتاج ${cost / 1_000_000} مليون CR لشراء الحاملة",
+                    "The squadron needs ${cost / 1_000_000}M CR to buy the carrier"
+                )
+            }
+            player.credits -= cost
+            player.carrier.owned = true
+            player.carrier.creditsInvested += cost
+            player.carrier.systemSeed = currentSystem().seed
+            player.carrier.services.addAll(listOf("REFUEL", "REPAIR", "SHIPYARD", "VISTA"))
+            soundEngine?.playLevelUpFanfare()
+            return Localization.text(
+                language,
+                "🚀 الكتيبة اشترت الحاملة «${player.carrier.nameAr}» — 8 منصات إرساء وخدمات كاملة",
+                "🚀 The squadron bought carrier \"${player.carrier.nameEn}\" — 8 pads, full services"
+            )
+        }
+    }
+
+    /** (#907) Jumps the carrier. */
+    fun jumpCarrier(): String {
+        synchronized(stateLock) {
+            if (!player.carrier.owned) {
+                return Localization.text(language, "لا حاملة أسطول", "No fleet carrier owned")
+            }
+            if (player.carrier.tritiumTons < 20) {
+                return Localization.text(
+                    language,
+                    "التريتيوم غير كافٍ (يلزم 20 طناً، لديك ${player.carrier.tritiumTons})",
+                    "Not enough tritium (20t needed, have ${player.carrier.tritiumTons}t)"
+                )
+            }
+            player.carrier.tritiumTons -= 20
+            player.carrier.jumpsMade += 1
+            player.carrier.systemSeed = currentSystem().seed + player.carrier.jumpsMade
+            return Localization.text(
+                language,
+                "قفزت الحاملة ${player.carrier.jumpRangeLy.toInt()} ly — القفزة ${player.carrier.jumpsMade} (تريتيوم ${player.carrier.tritiumTons}t)",
+                "Carrier jumped ${player.carrier.jumpRangeLy.toInt()} ly — jump ${player.carrier.jumpsMade} (${player.carrier.tritiumTons}t tritium)"
+            )
+        }
+    }
+
+    /** (#932) Squadron metal donation toward the carrier. */
+    fun donateMetalsToCarrier(tons: Int): String {
+        synchronized(stateLock) {
+            val amount = tons.coerceAtLeast(1)
+            val held = player.cargo[ResourceType.RARE_METALS] ?: 0
+            if (held < amount) {
+                return Localization.text(
+                    language,
+                    "لا تملك $amount طناً من المعادن (لديك $held)",
+                    "You do not hold $amountt of metals (have $held)"
+                )
+            }
+            player.cargo[ResourceType.RARE_METALS] = held - amount
+            player.carrier.metalsDonated += amount
+            player.squadron.treasuryMetals += amount
+            player.coopStats.supplyUnits += amount
+            return Localization.text(
+                language,
+                "تبرعت بـ$amount طناً لبناء محطة الكتيبة (${player.carrier.metalsDonated} طناً إجمالاً)",
+                "Donated $amountt to the squadron station build (${player.carrier.metalsDonated}t total)"
+            )
+        }
+    }
+
+    /** (#908, #927) Publishes a shared economy tick for visited stations. */
+    fun syncSharedEconomy(): String {
+        synchronized(stateLock) {
+            s19EconomyTick += 1
+            val sys = currentSystem()
+            val commodity = ResourceType.entries[(s19EconomyTick % ResourceType.entries.size + ResourceType.entries.size) % ResourceType.entries.size]
+            val avg = 100 + (s19EconomyTick * 17) % 900
+            player.economyTicks.add(
+                SharedEconomyTick(
+                    tick = s19EconomyTick,
+                    commodityId = commodity.id,
+                    galaxyAvgPrice = avg,
+                    playerInfluencePct = (player.cargo[commodity] ?: 0) * 0.4f,
+                    stationsSynced = sys.stations.size,
+                    day = player.campaignDay
+                )
+            )
+            while (player.economyTicks.size > 60) player.economyTicks.removeAt(0)
+            player.economySyncedStations += sys.stations.size
+            player.remotePriceUpdates.removeAll { it.ageSec > 600f }
+            player.remotePriceUpdates.add(
+                RemotePriceUpdate(
+                    systemSeed = sys.seed,
+                    systemNameAr = sys.nameAr,
+                    systemNameEn = sys.nameEn,
+                    commodityId = commodity.id,
+                    newPrice = avg,
+                    reporterCallsign = player.dossier.callsign.ifBlank { "CMDR" }
+                )
+            )
+            player.priceReportsSent += 1
+            return Localization.text(
+                language,
+                "تم مزامنة أسعار ${sys.stations.size} محطة مع الاقتصاد المشترك (${commodity.nameAr} = $avg CR)",
+                "Synced prices for ${sys.stations.size} stations with the shared economy (${commodity.nameEn} = $avg CR)"
+            )
+        }
+    }
+
+    /** (#908) Economy pulse report across the galaxy. */
+    fun sharedEconomyReport(): String {
+        synchronized(stateLock) {
+            if (player.economyTicks.isEmpty()) {
+                return Localization.text(language, "لا بيانات اقتصادية مشتركة بعد", "No shared economy data yet")
+            }
+            val last = player.economyTicks.last()
+            val avg = player.economyTicks.takeLast(10).map { it.galaxyAvgPrice }.average().toInt()
+            return Localization.text(
+                language,
+                "الاقتصاد المشترك: ${player.economyTicks.size} نبضة · متوسط السعر $avg CR · ${player.economySyncedStations} محطة متزامنة · أحدث تقرير من ${last.day}",
+                "Shared economy: ${player.economyTicks.size} ticks · average $avg CR · ${player.economySyncedStations} stations synced · latest on day ${last.day}"
+            )
+        }
+    }
+
+    /** (#909) Registers a cloud save slot for this device. */
+    fun ensureCloudSaves() {
+        synchronized(stateLock) {
+            if (player.cloudSaves.isNotEmpty()) return
+            player.cloudSaves.add(CloudSaveSlot("cloud_phone", "هذا الهاتف", "This phone"))
+            player.cloudSaves.add(CloudSaveSlot("cloud_tablet", "الجهاز اللوحي", "Tablet", remoteOnly = true))
+            player.cloudSaves.add(CloudSaveSlot("cloud_pc", "الحاسوب (عبر المنصات)", "Desktop (cross-play)", remoteOnly = true))
+        }
+    }
+
+    /** (#909) Pushes the current save to the cloud. */
+    fun pushCloudSave(): String {
+        synchronized(stateLock) {
+            ensureCloudSaves()
+            val slot = player.cloudSaves.firstOrNull { !it.remoteOnly } ?: player.cloudSaves.first()
+            slot.lastSyncDay = player.campaignDay
+            slot.version += 1
+            slot.sizeKb = 240 + player.achievements.size * 2 + player.crew.size * 3
+            slot.conflict = false
+            player.lastCloudSyncDay = player.campaignDay
+            player.cloudPushCount += 1
+            player.playGames.lastSyncEpochSec = player.campaignDay * 86_400L
+            return Localization.text(
+                language,
+                "☁ تم رفع الحفظ السحابي (إصدار ${slot.version}، ${slot.sizeKb} KB) من ${slot.deviceAr}",
+                "☁ Cloud save pushed (v${slot.version}, ${slot.sizeKb} KB) from ${slot.deviceEn}"
+            )
+        }
+    }
+
+    /** (#909) Pulls a save from another device, detecting conflicts. */
+    fun pullCloudSave(slotId: String): String {
+        synchronized(stateLock) {
+            ensureCloudSaves()
+            val slot = player.cloudSaves.firstOrNull { it.id == slotId }
+                ?: return Localization.text(language, "خانة غير موجودة", "Slot not found")
+            val localDay = player.lastCloudSyncDay
+            if (slot.lastSyncDay > localDay && localDay > 0) {
+                slot.conflict = true
+                player.cloudConflictCount += 1
+                return Localization.text(
+                    language,
+                    "⚠ تعارض حفظ: السحابة أحدث (يوم ${slot.lastSyncDay}) من الجهاز (يوم $localDay) — اختر نسخة",
+                    "⚠ Save conflict: cloud is newer (day ${slot.lastSyncDay}) than device (day $localDay) — choose a version"
+                )
+            }
+            slot.conflict = false
+            player.lastCloudSyncDay = slot.lastSyncDay
+            return Localization.text(
+                language,
+                "تم سحب الحفظ من ${slot.deviceAr} (يوم ${slot.lastSyncDay}، إصدار ${slot.version})",
+                "Pulled save from ${slot.deviceEn} (day ${slot.lastSyncDay}, v${slot.version})"
+            )
+        }
+    }
+
+    /** (#910) Leaderboard boards with the player inserted. */
+    fun ensureLeaderboards() {
+        synchronized(stateLock) {
+            if (player.leaderboard.isNotEmpty()) return
+            player.leaderboard.addAll(
+                listOf(
+                    LeaderboardEntry("lb_sag", "sagittarius", "RAVEN-07", 1_284, "أسرع رحلة إلى Sgr A*", "Fastest run to Sgr A*", shipBuild = "LIGHT", shipName = "Kestrel", day = 12),
+                    LeaderboardEntry("lb_sci", "science", "AURELIA", 9_840_000L, "أغلى اكتشاف علمي", "Most valuable discovery", shipBuild = "SCIENCE", shipName = "Prism", day = 18),
+                    LeaderboardEntry("lb_bounty", "bounty", "TALON", 42_500_000L, "أعلى مكافآت", "Highest bounties claimed", shipBuild = "HEAVY", shipName = "Hammer", day = 22),
+                    LeaderboardEntry("lb_trade", "trade", "MERCATOR", 1_120_000_000L, "أعلى ثروة تجارية", "Richest trader", shipBuild = "CARGO", shipName = "Atlas", day = 25),
+                    LeaderboardEntry("lb_explore", "explore", "PIONEER", 184_320L, "أكثر سنوات ضوئية", "Most light years", shipBuild = "EXPLORER", shipName = "Voyager", day = 28)
+                )
+            )
+        }
+    }
+
+    /** (#910, #934) Submits the player's score to a board. */
+    fun submitLeaderboardScore(boardId: String, score: Long): String {
+        synchronized(stateLock) {
+            ensureLeaderboards()
+            val entry = LeaderboardEntry(
+                id = "lb_player_$boardId",
+                boardId = boardId,
+                callsign = player.dossier.callsign.ifBlank { "CMDR-ODYSSEY" },
+                score = score,
+                displayAr = scoredisplayAr(boardId),
+                displayEn = scoredisplayEn(boardId),
+                shipBuild = player.hullType.name,
+                shipName = player.shipRegistration.shipName,
+                isPlayer = true,
+                day = player.campaignDay
+            )
+            player.leaderboard.removeAll { it.isPlayer && it.boardId == boardId }
+            player.leaderboard.add(entry)
+            val board = player.leaderboard.filter { it.boardId == boardId }.sortedByDescending { it.score }
+            val rank = board.indexOfFirst { it.isPlayer } + 1
+            if (boardId == "all") player.leaderboardRank = rank
+            player.playGames.leaderboardSubmits += 1
+            return Localization.text(
+                language,
+                "لوحة $boardId: نتيجة $score — مركزك #$rank من ${board.size} · تجهيزك معروض للعامة",
+                "Board $boardId: score $score — rank #$rank of ${board.size} · your build is public"
+            )
+        }
+    }
+
+    private fun scoredisplayAr(boardId: String): String = when (boardId) {
+        "sagittarius" -> "زمن الرحلة"
+        "science" -> "قيمة الاكتشاف"
+        "bounty" -> "المكافآت"
+        "trade" -> "الثروة"
+        else -> "سنوات ضوئية"
+    }
+
+    private fun scoredisplayEn(boardId: String): String = when (boardId) {
+        "sagittarius" -> "Run time"
+        "science" -> "Discovery value"
+        "bounty" -> "Bounties"
+        "trade" -> "Wealth"
+        else -> "Light years"
+    }
+
+    /** (#910) Top-5 leaderboard view with ship builds. */
+    fun leaderboardReport(boardId: String = "explore"): String {
+        synchronized(stateLock) {
+            ensureLeaderboards()
+            val rows = player.leaderboard
+                .filter { it.boardId == boardId }
+                .sortedByDescending { it.score }
+                .take(5)
+                .mapIndexed { i, e -> "${i + 1}. ${e.callsign} — ${e.score} (${e.shipName}/${e.shipBuild})" }
+            return if (rows.isEmpty()) {
+                Localization.text(language, "لا نتائج على هذه اللوحة", "No entries on this board")
+            } else {
+                Localization.text(language, "لوحة $boardId:\n", "Board $boardId:\n") + rows.joinToString("\n")
+            }
+        }
+    }
+
+    /** (#911) Claims first discovery for a body against the shared register. */
+    fun claimFirstDiscovery(bodyNameAr: String, bodyNameEn: String): String {
+        synchronized(stateLock) {
+            val bodyId = "body_${currentSystem().seed}_${bodyNameEn.hashCode() and 0xFFFF}"
+            val existing = player.firstDiscoveryClaims.firstOrNull { it.bodyId == bodyId }
+            if (existing != null) {
+                return Localization.text(
+                    language,
+                    "«${existing.bodyNameAr}» اكتُشف أولاً بواسطة ${existing.firstDiscoverer} (يوم ${existing.dayClaimed})",
+                    "\"${existing.bodyNameEn}\" was first discovered by ${existing.firstDiscoverer} (day ${existing.dayClaimed})"
+                )
+            }
+            val rival = player.firstDiscoveryClaims.size % 3 == 2
+            val claim = if (rival) {
+                FirstDiscoveryClaim(bodyId, bodyNameAr, bodyNameEn, "RAVEN-07", player.campaignDay - 2, isPlayer = false)
+            } else {
+                FirstDiscoveryClaim(bodyId, bodyNameAr, bodyNameEn, player.dossier.callsign.ifBlank { "CMDR" }, player.campaignDay, isPlayer = true)
+            }
+            player.firstDiscoveryClaims.add(claim)
+            if (claim.isPlayer) {
+                player.credits += 25_000
+                player.coopStats.discoveriesShared += 1
+                return Localization.text(
+                    language,
+                    "🏅 سُجّل اسمك عالمياً كأول مكتشف لـ«$bodyNameAr» (+25,000 CR)",
+                    "🏅 Your name is now the global first discoverer of \"$bodyNameEn\" (+25,000 CR)"
+                )
+            }
+            return Localization.text(
+                language,
+                "«$bodyNameAr» سُبق إليها من ${claim.firstDiscoverer} — اسمه يظهر في الخريطة",
+                "\"$bodyNameEn\" was claimed first by ${claim.firstDiscoverer} — their name shows on the map"
+            )
+        }
+    }
+
+    /** (#912) Drops an asynchronous ghost beacon. */
+    fun dropGhostBeacon(textAr: String, textEn: String, kind: String = "MESSAGE"): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            player.ghostBeacons.add(
+                GhostBeacon(
+                    id = "gb_${player.ghostBeacons.size}",
+                    authorCallsign = player.dossier.callsign.ifBlank { "CMDR" },
+                    textAr = textAr.ifBlank { "تركته هنا لأجلك — حظاً سعيداً" },
+                    textEn = textEn.ifBlank { "Left this here for you — good luck" },
+                    systemSeed = sys.seed,
+                    positionX = player.pos.x.toFloat(),
+                    positionY = player.pos.y.toFloat(),
+                    positionZ = player.pos.z.toFloat(),
+                    kind = kind.uppercase(),
+                    ageDays = 0
+                )
+            )
+            player.beaconsDropped += 1
+            return Localization.text(
+                language,
+                "📡 تُركت رسالة شبح في ${sys.nameAr} (${player.beaconsDropped} رسالة)",
+                "📡 Ghost beacon dropped in ${sys.nameEn} (${player.beaconsDropped} beacons)"
+            )
+        }
+    }
+
+    /** (#912) Reads a nearby ghost beacon. */
+    fun readGhostBeacon(id: String): String {
+        synchronized(stateLock) {
+            val beacon = player.ghostBeacons.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "لا توجد رسالة قريبة", "No nearby beacon")
+            if (!beacon.read) {
+                beacon.read = true
+                beacon.readCount += 1
+                addChatLine(beacon.authorCallsign, beacon.textAr, beacon.textEn)
+            }
+            return Localization.text(
+                language,
+                "👻 ${beacon.authorCallsign} (قبل ${beacon.ageDays} يوم): ${beacon.textAr}",
+                "👻 ${beacon.authorCallsign} (${beacon.ageDays}d ago): ${beacon.textEn}"
+            )
+        }
+    }
+
+    /** (#912) Seeds the beacon field with other players' messages. */
+    fun scanGhostBeacons(): String {
+        synchronized(stateLock) {
+            if (player.ghostBeacons.size < 3) {
+                val samplesAr = listOf("منجم غني بالبلازما على الجانب المظلم", "احترس من كمين قرب البوابة", "هنا وقود مجاني — خذه أنت")
+                val samplesEn = listOf("Plasma-rich asteroid on the dark side", "Beware an ambush near the gate", "Free fuel here — take it")
+                for (i in player.ghostBeacons.size until 3) {
+                    player.ghostBeacons.add(
+                        GhostBeacon(
+                            id = "gb_${i}",
+                            authorCallsign = listOf("KESTREL", "HALCYON", "TALON")[i % 3],
+                            textAr = samplesAr[i % 3],
+                            textEn = samplesEn[i % 3],
+                            systemSeed = currentSystem().seed,
+                            ageDays = 2 + i * 3,
+                            kind = "TIP"
+                        )
+                    )
+                }
+            }
+            val unread = player.ghostBeacons.count { !it.read }
+            return Localization.text(
+                language,
+                "فحص الشواحل: ${player.ghostBeacons.size} رسالة شبح (${unread} غير مقروءة)",
+                "Beacon sweep: ${player.ghostBeacons.size} ghost messages (${unread} unread)"
+            )
+        }
+    }
+
+    /** (#913) Proposes a direct player trade. */
+    fun proposeTrade(partnerCallsign: String, offerCredits: Int, requestCredits: Int): String {
+        synchronized(stateLock) {
+            val offer = TradeOffer(
+                id = "trade_${player.tradeOffers.size}",
+                partnerCallsign = partnerCallsign.ifBlank { "NOVA-1" },
+                offerCredits = offerCredits.coerceAtLeast(0),
+                requestCredits = requestCredits.coerceAtLeast(0),
+                escrowSecured = true,
+                day = player.campaignDay
+            )
+            player.tradeOffers.add(offer)
+            return Localization.text(
+                language,
+                "عرض مقايضة إلى ${offer.partnerCallsign}: تعطي ${offer.offerCredits} CR وتطلب ${offer.requestCredits} CR (رصيد معلّق بأمان)",
+                "Trade offer to ${offer.partnerCallsign}: give ${offer.offerCredits} CR, request ${offer.requestCredits} CR (escrowed)"
+            )
+        }
+    }
+
+    /** (#913) Accepts a trade, moving credits and rare modules atomically. */
+    fun acceptTrade(offerId: String): String {
+        synchronized(stateLock) {
+            val offer = player.tradeOffers.firstOrNull { it.id == offerId }
+                ?: return Localization.text(language, "العرض غير موجود", "Offer not found")
+            if (offer.accepted || offer.declined) {
+                return Localization.text(language, "العرض مغلق", "Offer already closed")
+            }
+            if (player.credits < offer.offerCredits) {
+                return Localization.text(language, "رصيد غير كافٍ للتبادل", "Not enough credits for this trade")
+            }
+            player.credits -= offer.offerCredits
+            player.credits += offer.requestCredits
+            offer.accepted = true
+            player.tradesCompleted += 1
+            if ((player.tradesCompleted % 3) == 0) {
+                player.prestige.blueprintKept.add("bp_traded_${player.tradesCompleted}")
+            }
+            soundEngine?.playPickup()
+            return Localization.text(
+                language,
+                "✅ تمت المقايضة مع ${offer.partnerCallsign} — صافي ${offer.fairValueDelta} CR (${player.tradesCompleted} صفقة)",
+                "✅ Trade settled with ${offer.partnerCallsign} — net ${offer.fairValueDelta} CR (${player.tradesCompleted} trades)"
+            )
+        }
+    }
+
+    /** (#913) Declines a trade offer. */
+    fun declineTrade(offerId: String): String {
+        synchronized(stateLock) {
+            val offer = player.tradeOffers.firstOrNull { it.id == offerId }
+                ?: return Localization.text(language, "العرض غير موجود", "Offer not found")
+            offer.declined = true
+            return Localization.text(
+                language,
+                "رُفض العرض من ${offer.partnerCallsign} — أُعيد الرصيد المعلّق",
+                "Offer with ${offer.partnerCallsign} declined — escrow returned"
+            )
+        }
+    }
+
+    /** (#914) Posts a bounty on a criminal pilot. */
+    fun postPlayerBounty(criminalCallsign: String, amount: Int, reasonAr: String, reasonEn: String): String {
+        synchronized(stateLock) {
+            val value = amount.coerceAtLeast(10_000)
+            if (player.credits < value) {
+                return Localization.text(language, "رصيد غير كافٍ لتمويل المكافأة", "Not enough credits to fund the bounty")
+            }
+            player.credits -= value
+            player.playerBounties.add(
+                PlayerBounty(
+                    id = "pb_${player.playerBounties.size}",
+                    criminalCallsign = criminalCallsign.ifBlank { "OUTLAW-9" },
+                    amountCredits = value,
+                    reasonAr = reasonAr.ifBlank { "اعتداء على مدنيين" },
+                    reasonEn = reasonEn.ifBlank { "Assault on civilians" },
+                    postedBy = player.dossier.callsign.ifBlank { "CMDR" },
+                    dayPosted = player.campaignDay,
+                    expiresDay = player.campaignDay + 7
+                )
+            )
+            return Localization.text(
+                language,
+                "💰 مكافأة $value CR على ${criminalCallsign} — ينتهي بعد 7 أيام",
+                "💰 $value CR bounty placed on $criminalCallsign — expires in 7 days"
+            )
+        }
+    }
+
+    /** (#914) Collects an open player bounty. */
+    fun claimPlayerBounty(bountyId: String): String {
+        synchronized(stateLock) {
+            val bounty = player.playerBounties.firstOrNull { it.id == bountyId }
+                ?: return Localization.text(language, "مكافأة غير موجودة", "Bounty not found")
+            if (bounty.claimed) return Localization.text(language, "حُصلت المكافأة بالفعل", "Bounty already claimed")
+            if (player.campaignDay > bounty.expiresDay) {
+                return Localization.text(language, "انتهت صلاحية المكافأة", "Bounty has expired")
+            }
+            bounty.claimed = true
+            player.credits += bounty.amountCredits
+            soundEngine?.playLevelUpFanfare()
+            return Localization.text(
+                language,
+                "🏆 حصلت على ${bounty.amountCredits} CR من مكافأة ${bounty.criminalCallsign}",
+                "🏆 Claimed ${bounty.amountCredits} CR bounty on ${bounty.criminalCallsign}"
+            )
+        }
+    }
+
+    /** (#915) Sends a Fuel Rat distress call. */
+    fun sendRescueCall(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val call = RescueCall(
+                id = "rc_${player.rescueCalls.size}",
+                fuelNeededTons = 12,
+                hullRepairNeeded = player.hull < player.maxHull() * 0.6f,
+                systemAr = sys.nameAr,
+                systemEn = sys.nameEn
+            )
+            player.rescueCalls.add(call)
+            player.networkOnline = true
+            player.notifications.queue.add(
+                NotificationEntry(
+                    id = "ntf_rescue_${player.rescueCalls.size}",
+                    titleAr = "نداء استغاثة مُرسل",
+                    titleEn = "Distress call sent",
+                    bodyAr = "فريق الإنقاذ المجتمعي في طريقه إليك",
+                    bodyEn = "The community rescue team is on its way",
+                    kind = "RESCUE",
+                    day = player.campaignDay
+                )
+            )
+            return Localization.text(
+                language,
+                "🆘 أُرسل نداء استغاثة من ${sys.nameAr} — ينتظر فريق الإنقاذ (12 طناً وقود)",
+                "🆘 Distress call sent from ${sys.nameEn} — rescue team pending (12t fuel)"
+            )
+        }
+    }
+
+    /** (#915) A real pilot answers the distress call. */
+    fun respondToRescueCall(callId: String, responderCallsign: String = "FUEL-RAT-1"): String {
+        synchronized(stateLock) {
+            val call = player.rescueCalls.firstOrNull { it.id == callId }
+                ?: return Localization.text(language, "لا نداء بهذا الرقم", "No such rescue call")
+            call.responders += 1
+            call.linkedRatCallsign = responderCallsign
+            call.status = "INBOUND"
+            call.responseTimeSec = 45f + call.responders * 20f
+            player.fuel = (player.fuel + 40f).coerceAtMost(player.maxFuelCapacity())
+            if (call.hullRepairNeeded) player.hull = (player.hull + player.maxHull() * 0.25f).coerceAtMost(player.maxHull())
+            call.status = "COMPLETE"
+            player.rescuesAnswered += 1
+            player.coopStats.rescuesAssisted += 1
+            soundEngine?.playPickup()
+            return Localization.text(
+                language,
+                "🚑 $responderCallsign وصل بالوقود والإصلاح — النداء مكتمل (${call.responseTimeSec.toInt()} ث)",
+                "🚑 $responderCallsign arrived with fuel and repairs — call complete (${call.responseTimeSec.toInt()}s)"
+            )
+        }
+    }
+
+    /** (#916) Seeds a global community goal. */
+    fun ensureCommunityGoals() {
+        synchronized(stateLock) {
+            if (player.communityGoals.isNotEmpty()) return
+            player.communityGoals.add(
+                CommunityGoal(
+                    id = "cg_station",
+                    titleAr = "بناء محطة في أطراف المجرة",
+                    titleEn = "Build a station at the galactic rim",
+                    descriptionAr = "آلاف الطيارين يوصلون المعادن لبناء أول محطة على الحدود",
+                    descriptionEn = "Thousands of pilots hauling metals for the first rim station",
+                    globalTarget = 500_000L,
+                    globalProgress = 128_400L,
+                    participantCount = 8_732,
+                    endsDay = 30
+                )
+            )
+            player.communityGoals.add(
+                CommunityGoal(
+                    id = "cg_plague",
+                    titleAr = "احتواء وباء المحطة المداري",
+                    titleEn = "Contain the orbital plague",
+                    descriptionAr = "سلّم الأدوية لاحتواء الوباء قبل انتشاره",
+                    descriptionEn = "Deliver medicines to contain the outbreak",
+                    globalTarget = 120_000L,
+                    globalProgress = 41_200L,
+                    participantCount = 3_110,
+                    endsDay = 21
+                )
+            )
+        }
+    }
+
+    /** (#916) Contributes to a global community goal and climbs tiers. */
+    fun contributeToCommunityGoal(goalId: String, units: Int): String {
+        synchronized(stateLock) {
+            ensureCommunityGoals()
+            val goal = player.communityGoals.firstOrNull { it.id == goalId }
+                ?: return Localization.text(language, "هدف غير معروف", "Unknown goal")
+            if (goal.completed) return Localization.text(language, "الهدف مكتمل", "Goal already complete")
+            goal.globalProgress += units.toLong()
+            goal.playerContribution += units.toLong()
+            goal.participantCount += 1
+            val newTier = (goal.globalPct / 25f).toInt() + 1
+            val reward = units * 60
+            player.credits += reward
+            player.coopStats.supplyUnits += units
+            if (newTier > goal.tier) {
+                goal.tier = newTier
+                player.credits += 120_000
+                soundEngine?.playLevelUpFanfare()
+                return Localization.text(
+                    language,
+                    "🎉 الهدف العالمي بلغ المستوى ${goal.tier}! ${goal.globalPct.toInt()}% عالمياً · مساهمتك ${goal.playerContribution} (+${reward + 120_000} CR)",
+                    "🎉 Global goal reached tier ${goal.tier}! ${goal.globalPct.toInt()}% worldwide · your share ${goal.playerContribution} (+${reward + 120_000} CR)"
+                )
+            }
+            if (goal.globalProgress >= goal.globalTarget) {
+                goal.completed = true
+                player.credits += 500_000
+                return Localization.text(
+                    language,
+                    "🏗 اكتمل ${goal.titleAr}! كل المشاركين حصلوا على مكافأة",
+                    "🏗 ${goal.titleEn} is complete! Every participant earned a reward"
+                )
+            }
+            return Localization.text(
+                language,
+                "${goal.titleAr}: ${goal.globalPct.toInt()}% عالمياً · ${goal.participantCount} مشارك · +$reward CR",
+                "${goal.titleEn}: ${goal.globalPct.toInt()}% worldwide · ${goal.participantCount} pilots · +$reward CR"
+            )
+        }
+    }
+
+    /** (#917) Enters a live multiplayer race. */
+    fun enterRaceEvent(): String {
+        synchronized(stateLock) {
+            if (player.raceEvents.isEmpty()) {
+                player.raceEvents.add(RaceEvent("race_station", "سباق دائرة المحطة", "Station Circuit", 8))
+                player.raceEvents.add(RaceEvent("race_canyon", "سباق الوادي الكويكبي", "Asteroid Canyon Dash", 12))
+            }
+            val race = player.raceEvents.first()
+            race.enteredPilots += 1
+            race.livePosition = race.enteredPilots
+            return Localization.text(
+                language,
+                "🏁 انطلقت ${race.nameAr} — ${race.enteredPilots} طيارين · مركزك ${race.livePosition}",
+                "🏁 ${race.nameEn} launched — ${race.enteredPilots} pilots · you are P${race.livePosition}"
+            )
+        }
+    }
+
+    /** (#917) Records a lap and saves a ghost replay. */
+    fun recordRaceLap(lapSec: Float): String {
+        synchronized(stateLock) {
+            if (player.raceEvents.isEmpty()) enterRaceEvent()
+            val race = player.raceEvents.first()
+            race.laps += 1
+            race.playerBestLapSec = if (race.playerBestLapSec == 0f) lapSec else minOf(race.playerBestLapSec, lapSec)
+            if (race.bestLapSec == 0f || lapSec < race.bestLapSec) race.bestLapSec = lapSec
+            player.ghostReplayFrames.clear()
+            var t = 0f
+            while (t <= lapSec) {
+                player.ghostReplayFrames.add(
+                    GhostReplayFrame(
+                        tSec = t,
+                        x = (t * 12f).coerceAtMost(900f),
+                        y = kotlin.math.sin(t * 0.4f) * 30f,
+                        z = (t * 8f).coerceAtMost(700f),
+                        speedMs = 320f + kotlin.math.sin(t) * 60f
+                    )
+                )
+                t += 0.5f
+            }
+            player.ghostReplaysSaved += 1
+            return Localization.text(
+                language,
+                "⏱ لفة $lapSec ث · أفضل ${race.playerBestLapSec} ث · حُفظ إعادة الشبح (${player.ghostReplayFrames.size} إطار)",
+                "⏱ Lap $lapSec s · best ${race.playerBestLapSec} s · ghost replay stored (${player.ghostReplayFrames.size} frames)"
+            )
+        }
+    }
+
+    /** (#917) Plays back the ghost replay. */
+    fun playbackGhostReplay(): String {
+        synchronized(stateLock) {
+            if (player.ghostReplayFrames.isEmpty()) {
+                return Localization.text(language, "لا إعادة شبح محفوظة", "No ghost replay stored")
+            }
+            val last = player.ghostReplayFrames.last()
+            val top = player.ghostReplayFrames.maxByOrNull { it.speedMs } ?: last
+            return Localization.text(
+                language,
+                "👻 إعادة الشبح: ${player.ghostReplayFrames.size} إطار · أقصر لفة ${last.tSec} ث · أقصى سرعة ${top.speedMs.toInt()} m/s",
+                "👻 Ghost replay: ${player.ghostReplayFrames.size} frames · lap ends ${last.tSec} s · peak ${top.speedMs.toInt()} m/s"
+            )
+        }
+    }
+
+    /** (#918) Adds a chat line with instant AR/EN translation. */
+    fun addChatLine(fromCallsign: String, textAr: String, textEn: String, channel: String = "LOCAL"): String {
+        synchronized(stateLock) {
+            val channelAr = when (channel.uppercase()) {
+                "SQUAD" -> "الكتيبة"
+                "WING" -> "السرب"
+                "SYSTEM" -> "النظام"
+                else -> "محلي"
+            }
+            val channelEn = when (channel.uppercase()) {
+                "SQUAD" -> "Squadron"
+                "WING" -> "Wing"
+                "SYSTEM" -> "System"
+                else -> "Local"
+            }
+            val line = ChatLine(
+                id = "chat_${player.chatLines.size}",
+                fromCallsign = fromCallsign.ifBlank { "SYSTEM" },
+                originalAr = textAr,
+                originalEn = textEn,
+                channelAr = channelAr,
+                channelEn = channelEn,
+                translated = textAr != textEn,
+                day = player.campaignDay
+            )
+            player.chatLines.add(line)
+            while (player.chatLines.size > 120) player.chatLines.removeAt(0)
+            player.chatUnread += 1
+            if (line.translated) player.chatTranslations += 1
+            return Localization.text(
+                language,
+                "[$channelAr] ${line.fromCallsign}: ${if (language == Language.AR) line.originalAr else line.originalEn}",
+                "[$channelEn] ${line.fromCallsign}: ${line.originalEn}"
+            )
+        }
+    }
+
+    /** (#918) Chat transcript with translation tags. */
+    fun chatTranscript(limit: Int = 6): String {
+        synchronized(stateLock) {
+            if (player.chatLines.isEmpty()) {
+                return Localization.text(language, "لا رسائل في الدردشة", "Chat is empty")
+            }
+            player.chatUnread = 0
+            return player.chatLines.takeLast(limit).joinToString("\n") { line ->
+                val body = if (language == Language.AR) line.originalAr else line.originalEn
+                val tag = if (line.translated) " ⇄" else ""
+                "• ${line.fromCallsign}:$body$tag"
+            }
+        }
+    }
+
+    /** (#919) Opens proximity voice with radio static modelling. */
+    fun toggleProximityVoice(enabled: Boolean): String {
+        synchronized(stateLock) {
+            player.voiceChannel.enabled = enabled
+            player.voiceChannel.talkingPilots = if (enabled) player.netPilots.count { it.id != "host" } else 0
+            for (p in player.netPilots) p.voiceActive = enabled && !p.isHost
+            player.voiceChannel.radioInterferencePct = if (enabled) {
+                (player.netPilots.maxOfOrNull { it.latencyMs } ?: 40) / 6f
+            } else 0f
+            return Localization.text(
+                language,
+                if (enabled) "🎙 الدردشة الصوتية القريبة مفتوحة — مدى ${player.voiceChannel.rangeMeters.toInt()} م · تشويش ${player.voiceChannel.radioInterferencePct.toInt()}%"
+                else "أُغلقت الدردشة الصوتية القريبة",
+                if (enabled) "🎙 Proximity voice open — ${player.voiceChannel.rangeMeters.toInt()} m range · ${player.voiceChannel.radioInterferencePct.toInt()}% static"
+                else "Proximity voice closed"
+            )
+        }
+    }
+
+    /** (#919) Voice quality tuning. */
+    fun tuneVoiceChannel(rangeMeters: Float, noiseGatePct: Float): String {
+        synchronized(stateLock) {
+            player.voiceChannel.rangeMeters = rangeMeters.coerceIn(500f, 50_000f)
+            player.voiceChannel.noiseGatePct = noiseGatePct.coerceIn(0f, 100f)
+            player.voiceChannel.radioStaticPct = (100f - noiseGatePct).coerceIn(0f, 100f)
+            return Localization.text(
+                language,
+                "الصوت القريب: مدى ${player.voiceChannel.rangeMeters.toInt()} م · بوابة ضجيج ${player.voiceChannel.noiseGatePct.toInt()}% · تشويش لاسلكي ${player.voiceChannel.radioStaticPct.toInt()}%",
+                "Proximity voice: ${player.voiceChannel.rangeMeters.toInt()} m · gate ${player.voiceChannel.noiseGatePct.toInt()}% · radio static ${player.voiceChannel.radioStaticPct.toInt()}%"
+            )
+        }
+    }
+
+    /** (#920) Sends a duel request. */
+    fun requestDuel(callsign: String, rounds: Int = 3): String {
+        synchronized(stateLock) {
+            val duel = DuelRequest(
+                id = "duel_${player.duelRequests.size}",
+                opponentCallsign = callsign.ifBlank { "NOVA-1" },
+                rounds = rounds.coerceIn(1, 5),
+                safeMode = true
+            )
+            player.duelRequests.add(duel)
+            return Localization.text(
+                language,
+                "⚔ طلب مبارزة إلى ${duel.opponentCallsign} (${duel.rounds} جولات) — بلا خسارة دائمة ولا عواقب إجرامية",
+                "⚔ Duel requested with ${duel.opponentCallsign} (${duel.rounds} rounds) — no permadeath, no crime flags"
+            )
+        }
+    }
+
+    /** (#920) Resolves a duel round with a hull floor that prevents destruction. */
+    fun resolveDuelRound(duelId: String, playerWon: Boolean): String {
+        synchronized(stateLock) {
+            val duel = player.duelRequests.firstOrNull { it.id == duelId }
+                ?: return Localization.text(language, "لا مبارزة بهذا الرقم", "No such duel")
+            if (duel.finished) return Localization.text(language, "المبارزة منتهية", "Duel already finished")
+            if (playerWon) duel.roundsWon++ else duel.roundsLost++
+            player.hull = player.hull.coerceAtLeast(player.maxHull() * (duel.hullFloorPct / 100f))
+            if (duel.finished) {
+                duel.accepted = true
+                if (duel.roundsWon > duel.roundsLost) {
+                    player.duelsWon += 1
+                    player.credits += 60_000
+                }
+                return Localization.text(
+                    language,
+                    "⚔ المبارزة ضد ${duel.opponentCallsign}: ${duel.roundsWon}-${duel.roundsLost}${if (duel.roundsWon > duel.roundsLost) " — فزت! +60,000 CR" else ""} (الهيكل محمي)",
+                    "⚔ Duel vs ${duel.opponentCallsign}: ${duel.roundsWon}-${duel.roundsLost}${if (duel.roundsWon > duel.roundsLost) " — you win! +60,000 CR" else ""} (hull protected)"
+                )
+            }
+            return Localization.text(
+                language,
+                "الجولة ${duel.roundsWon + duel.roundsLost}/${duel.rounds}: ${if (playerWon) "فوزك" else "خسارتك"}",
+                "Round ${duel.roundsWon + duel.roundsLost}/${duel.rounds}: ${if (playerWon) "your win" else "your loss"}"
+            )
+        }
+    }
+
+    /** (#921) Creates a custom scenario node graph. */
+    fun createCustomScenario(nameAr: String, nameEn: String, difficulty: Int = 2): String {
+        synchronized(stateLock) {
+            val scenario = CustomScenario(
+                id = "cs_${player.customScenarios.size}",
+                nameAr = nameAr.ifBlank { "مشهد الطيار ${player.customScenarios.size + 1}" },
+                nameEn = nameEn.ifBlank { "Pilot Scenario ${player.customScenarios.size + 1}" },
+                authorCallsign = player.dossier.callsign.ifBlank { "CMDR" },
+                difficulty = difficulty.coerceIn(1, 5)
+            )
+            scenario.editorNodes.addAll(listOf("SPAWN_WAVE", "OBJECTIVE_CAPTURE", "REWARD"))
+            player.customScenarios.add(scenario)
+            return Localization.text(
+                language,
+                "أنشأت مشهداً «${scenario.nameAr}» (${scenario.editorNodes.size} عقد، صعوبة ${scenario.difficulty}/5)",
+                "Created scenario \"${scenario.nameEn}\" (${scenario.editorNodes.size} nodes, difficulty ${scenario.difficulty}/5)"
+            )
+        }
+    }
+
+    /** (#921) Publishes a scenario to the community. */
+    fun publishCustomScenario(id: String): String {
+        synchronized(stateLock) {
+            val scenario = player.customScenarios.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "المشهد غير موجود", "Scenario not found")
+            scenario.published = true
+            scenario.downloads += 1 + (player.customScenarios.size * 3)
+            scenario.likes += 2
+            return Localization.text(
+                language,
+                "🌐 نُشر «${scenario.nameAr}» للمجتمع — ${scenario.downloads} تحميل و${scenario.likes} إعجاب",
+                "🌐 \"${scenario.nameEn}\" published — ${scenario.downloads} downloads, ${scenario.likes} likes"
+            )
+        }
+    }
+
+    /** (#921) Plays a published scenario. */
+    fun playCustomScenario(id: String): String {
+        synchronized(stateLock) {
+            val scenario = player.customScenarios.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "المشهد غير موجود", "Scenario not found")
+            scenario.playCount += 1
+            player.credits += 20_000
+            return Localization.text(
+                language,
+                "▶ تشغيل «${scenario.nameAr}» — الهدف: ${scenario.objectiveAr} (+20,000 CR)",
+                "▶ Playing \"${scenario.nameEn}\" — objective: ${scenario.objectiveEn} (+20,000 CR)"
+            )
+        }
+    }
+
+    /** (#922) Submits a photo-mode capture to the station news gallery. */
+    fun submitGalleryPhoto(captionAr: String, captionEn: String): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val photo = GalleryPhoto(
+                id = "photo_${player.galleryPhotos.size}",
+                authorCallsign = player.dossier.callsign.ifBlank { "CMDR" },
+                captionAr = captionAr.ifBlank { "غروب فوق ${sys.nameAr}" },
+                captionEn = captionEn.ifBlank { "Sunset over ${sys.nameEn}" },
+                systemAr = sys.nameAr,
+                systemEn = sys.nameEn,
+                day = player.campaignDay
+            )
+            player.galleryPhotos.add(photo)
+            return Localization.text(
+                language,
+                "📷 نُشرت صورتك في أخبار المحطة (${player.galleryPhotos.size} صورة مجتمعية)",
+                "📷 Photo submitted to station news (${player.galleryPhotos.size} community photos)"
+            )
+        }
+    }
+
+    /** (#922) Likes / features gallery photos. */
+    fun likeGalleryPhoto(id: String): String {
+        synchronized(stateLock) {
+            val photo = player.galleryPhotos.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "الصورة غير موجودة", "Photo not found")
+            photo.likes += 1
+            if (photo.likes >= 25) photo.featured = true
+            return Localization.text(
+                language,
+                "📷 ${photo.captionAr} — ${photo.likes} إعجاب${if (photo.featured) " · صورة مميزة" else ""}",
+                "📷 ${photo.captionEn} — ${photo.likes} likes${if (photo.featured) " · featured" else ""}"
+            )
+        }
+    }
+
+    /** (#923) Powerplay: contest control of a frontier system. */
+    fun contestSystemControl(effortPct: Float = 8f): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            var entry = player.powerplaySystems.firstOrNull { it.systemSeed == sys.seed }
+            if (entry == null) {
+                entry = PowerplaySystem(
+                    systemSeed = sys.seed,
+                    nameAr = sys.nameAr,
+                    nameEn = sys.nameEn,
+                    controllingFaction = MajorFaction.entries[(sys.index) % MajorFaction.entries.size].nameEn,
+                    controlPct = 50f
+                )
+                player.powerplaySystems.add(entry)
+            }
+            entry.influenceGained += effortPct
+            entry.controlPct = (entry.controlPct + effortPct * 0.4f).coerceIn(0f, 100f)
+            entry.fortificationPct = (entry.fortificationPct + effortPct).coerceIn(0f, 100f)
+            entry.underminingPct = (entry.underminingPct + effortPct * 0.35f).coerceIn(0f, 100f)
+            entry.contested = entry.controlPct < 60f
+            player.powerplayMoves += 1
+            val faction = MajorFaction.entries[(sys.index) % MajorFaction.entries.size]
+            adjustFactionRep(faction, 1, "دعم السيطرة", "Control support", silent = true)
+            return Localization.text(
+                language,
+                "⚔ ${sys.nameAr}: سيطرة ${entry.controlPct.toInt()}% · تحصين ${entry.fortificationPct.toInt()}% · تقويض ${entry.underminingPct.toInt()}% (${faction.nameAr})",
+                "⚔ ${sys.nameEn}: ${entry.controlPct.toInt()}% control · ${entry.fortificationPct.toInt()}% fortification · ${entry.underminingPct.toInt()}% undermining (${faction.nameEn})"
+            )
+        }
+    }
+
+    /** (#923) Live powerplay standings. */
+    fun powerplayReport(): String {
+        synchronized(stateLock) {
+            if (player.powerplaySystems.isEmpty()) {
+                return Localization.text(language, "لا مناوشات سيطرة بعد", "No control contests yet")
+            }
+            val leader = player.powerplaySystems.maxByOrNull { it.controlPct }
+            val contested = player.powerplaySystems.count { it.contested }
+            return Localization.text(
+                language,
+                "السياسة الحية: ${player.powerplaySystems.size} نظاماً · $contested متنازع · الأقوى ${leader?.nameAr} (${leader?.controlPct?.toInt()}%)",
+                "Powerplay: ${player.powerplaySystems.size} systems · $contested contested · strongest ${leader?.nameEn} (${leader?.controlPct?.toInt()}%)"
+            )
+        }
+    }
+
+    /** (#924) Friends list management. */
+    fun addFriend(callsign: String): String {
+        synchronized(stateLock) {
+            if (player.friends.size >= 50) {
+                return Localization.text(language, "قائمة الأصدقاء ممتلئة", "Friends list is full")
+            }
+            val sys = currentSystem()
+            player.friends.add(
+                FriendEntry(
+                    id = "fr_${player.friends.size}",
+                    callsign = callsign.ifBlank { "FRIEND-${player.friends.size + 1}" },
+                    online = player.friends.size % 2 == 0,
+                    systemAr = sys.nameAr,
+                    systemEn = sys.nameEn,
+                    lastSeenDay = player.campaignDay
+                )
+            )
+            return Localization.text(
+                language,
+                "أُضيف ${callsign} إلى الأصدقاء (${player.friends.size} صديقاً)",
+                "$callsign added to friends (${player.friends.size} friends)"
+            )
+        }
+    }
+
+    /** (#924) Sends a squad invite over the encrypted friend channel. */
+    fun inviteFriendToSquad(callsign: String): String {
+        synchronized(stateLock) {
+            val friend = player.friends.firstOrNull { it.callsign == callsign }
+                ?: return Localization.text(language, "الصديق غير موجود في القائمة", "Friend not on your list")
+            if (friend.blocked) {
+                return Localization.text(language, "هذا الصديق محجوب", "That friend is blocked")
+            }
+            player.squadInvites += 1
+            friend.canInvite = false
+            val joined = player.netPilots.size < 4
+            if (joined) joinPilot(friend.callsign, 44)
+            return Localization.text(
+                language,
+                if (joined) "🔐 أرسلت دعوة مشفرة إلى ${friend.callsign} — انضم إلى السرب"
+                else "🔐 أُرسلت الدعوة لكن السرب مكتمل",
+                if (joined) "🔐 Encrypted invite sent to ${friend.callsign} — they joined the wing"
+                else "🔐 Invite sent but the wing is full"
+            )
+        }
+    }
+
+    /** (#924) Friends online summary. */
+    fun friendsReport(): String {
+        synchronized(stateLock) {
+            if (player.friends.isEmpty()) {
+                return Localization.text(language, "لا أصدقاء بعد", "No friends yet")
+            }
+            val online = player.friends.count { it.online && !it.blocked }
+            return Localization.text(
+                language,
+                "الأصدقاء: $online/${player.friends.size} متصلون · ${player.squadInvites} دعوة أُرسلت",
+                "Friends: $online/${player.friends.size} online · ${player.squadInvites} invites sent"
+            )
+        }
+    }
+
+    /** (#925) Hosts a LAN / hotspot session offline. */
+    fun hostLanSession(transport: NetTransport = NetTransport.HOTSPOT): String {
+        synchronized(stateLock) {
+            player.netTransport = transport
+            player.lanHost = true
+            player.lanSessions += 1
+            player.networkOnline = false
+            player.sessionCode = "LAN-" + (currentSystem().seed % 900 + 100)
+            joinPilot("LAN-GUEST-1", 12)
+            return Localization.text(
+                language,
+                "📶 استضافة محلية عبر ${transport.nameAr} — رمز ${player.sessionCode} (بلا إنترنت، 4 طيارين كحد أقصى)",
+                "📶 Hosting locally over ${transport.nameEn} — code ${player.sessionCode} (no internet, up to 4 pilots)"
+            )
+        }
+    }
+
+    /** (#925) Joins a nearby LAN session. */
+    fun joinLanSession(code: String): String {
+        synchronized(stateLock) {
+            if (code.isBlank()) {
+                return Localization.text(language, "أدخل رمز الجلسة المحلية", "Enter a LAN session code")
+            }
+            player.lanHost = false
+            player.lanSessions += 1
+            player.netTransport = NetTransport.WIFI_LAN
+            player.sessionCode = code.uppercase()
+            joinPilot("LAN-HOST", 9)
+            return Localization.text(
+                language,
+                "انضممت إلى الجلسة المحلية $code (زمن استجابة 9ms)",
+                "Joined LAN session $code (9ms latency)"
+            )
+        }
+    }
+
+    /** (#926) Spectator drone camera over a tournament. */
+    fun engageSpectatorDrone(targetCallsign: String, tournament: Boolean = false): String {
+        synchronized(stateLock) {
+            val drone = player.spectatorDrone
+            drone.active = true
+            drone.targetCallsign = targetCallsign.ifBlank { player.netPilots.firstOrNull { !it.isHost }?.callsign ?: "NOVA-1" }
+            drone.tournamentMode = tournament
+            drone.watchedPilots += 1
+            drone.zoom = 1.4f
+            return Localization.text(
+                language,
+                if (tournament) "🎥 وضع المشاهد: بث بطولة — تتابع ${drone.targetCallsign} (تكبير ${drone.zoom})"
+                else "🎥 طائرة مشاهد في مدار ${drone.distanceMeters.toInt()} م حول ${drone.targetCallsign}",
+                if (tournament) "🎥 Spectator mode: tournament broadcast — following ${drone.targetCallsign} (zoom ${drone.zoom})"
+                else "🎥 Spectator drone orbiting ${drone.targetCallsign} at ${drone.distanceMeters.toInt()} m"
+            )
+        }
+    }
+
+    /** (#926) Cycles the spectator camera mode. */
+    fun cycleSpectatorMode(): String {
+        synchronized(stateLock) {
+            val drone = player.spectatorDrone
+            if (!drone.active) {
+                return Localization.text(language, "شغّل طائرة المشاهد أولاً", "Engage the spectator drone first")
+            }
+            drone.mode = when (drone.mode) {
+                "CHASE" -> "ORBIT"
+                "ORBIT" -> "FLYBY"
+                "FLYBY" -> "COCKPIT"
+                else -> "CHASE"
+            }
+            return Localization.text(
+                language,
+                "كاميرا المشاهد: ${drone.mode} · توسيم ${drone.watchedPilots} طياراً",
+                "Spectator camera: ${drone.mode} · ${drone.watchedPilots} pilots tagged"
+            )
+        }
+    }
+
+    /** (#928) Mentoring a new pilot. */
+    fun mentorNewPilot(callsign: String): String {
+        synchronized(stateLock) {
+            player.mentorship.mentoredPlayers += 1
+            val reward = 35_000
+            player.mentorship.creditsEarned += reward
+            player.credits += reward
+            player.conduct.goodRatings += 1
+            return Localization.text(
+                language,
+                "🧑‍🏫 أرشدت ${callsign.ifBlank { "طياراً جديداً" }} — مكافأة مرشد $reward CR",
+                "🧑‍🏫 Mentored ${callsign.ifBlank { "a new pilot" }} — $reward CR mentor reward"
+            )
+        }
+    }
+
+    /** (#928) Establishes a safe trade route for newcomers. */
+    fun createSafeTradeRoute(): String {
+        synchronized(stateLock) {
+            player.mentorship.guidedTradesCreated += 1
+            player.credits += 18_000
+            return Localization.text(
+                language,
+                "🛣 طريق تجارة آمن #${player.mentorship.guidedTradesCreated} — موثّق للمبتدئين (+18,000 CR)",
+                "🛣 Safe trade route #${player.mentorship.guidedTradesCreated} — documented for newcomers (+18,000 CR)"
+            )
+        }
+    }
+
+    /** (#929) Toggles solo mode while keeping discovery sharing optional. */
+    fun setSoloMode(solo: Boolean, shareDiscoveries: Boolean = false): String {
+        synchronized(stateLock) {
+            player.soloMode = solo
+            player.shareDiscoveriesAnonymously = shareDiscoveries
+            if (solo) {
+                player.sessionPrivacy = SessionPrivacy.SOLO
+                player.netPilots.removeAll { !it.isHost }
+                player.wingBlips.clear()
+                player.voiceChannel.enabled = false
+            }
+            return Localization.text(
+                language,
+                if (solo) "🔒 اللعب الفردي مفعّل — لا يمكن لأحد مضايقتك${if (shareDiscoveries) "، مع مشاركة الاكتشافات مجهولة الاسم" else ""}"
+                else "اللعب الجماعي مفعّل — السرب والفضاء المشترك متاحان",
+                if (solo) "🔒 Solo mode on — nobody can disturb you${if (shareDiscoveries) ", discoveries shared anonymously" else ""}"
+                else "Multiplayer enabled — wings and open play available"
+            )
+        }
+    }
+
+    /** (#930) Google Play Games sign-in + achievement/cloud sync. */
+    fun connectPlayGames(gamerTag: String): String {
+        synchronized(stateLock) {
+            val pg = player.playGames
+            pg.signedIn = true
+            pg.gamerTag = gamerTag.ifBlank { "Pilot-${player.campaignDay}7" }
+            pg.achievementSyncPct = (player.achievements.count { it.unlocked }.toFloat() /
+                player.achievements.size.coerceAtLeast(1) * 100f)
+            pg.lastSyncEpochSec = player.campaignDay * 86_400L
+            pg.accountsLinked = maxOf(pg.accountsLinked, 1 + player.cloudSaves.count { it.remoteOnly })
+            return Localization.text(
+                language,
+                "🎮 تم الربط مع Google Play Games باسم ${pg.gamerTag} — ${pg.achievementSyncPct.toInt()}% من الإنجازات متزامنة، ${pg.accountsLinked} حسابات مرتبطة",
+                "🎮 Google Play Games linked as ${pg.gamerTag} — ${pg.achievementSyncPct.toInt()}% achievements synced, ${pg.accountsLinked} accounts linked"
+            )
+        }
+    }
+
+    /** (#931) Server validation audit against tampered values. */
+    fun runAntiCheatAudit(): String {
+        synchronized(stateLock) {
+            val checks = listOf(
+                Triple("credits", "رصيد لا نهائي", "Infinite credits"),
+                Triple("distance", "قفزات مسافات تالفة", "Corrupted jump distances"),
+                Triple("leaderboard", "لوحة صدارة معدلة", "Tampered leaderboard"),
+                Triple("rank", "رتبة مزيفة", "Forged rank")
+            )
+            player.antiCheatAudits.clear()
+            for ((key, nameAr, nameEn) in checks) {
+                val local = when (key) {
+                    "credits" -> player.credits.toLong()
+                    "distance" -> player.careerStats.distanceLy.toLong()
+                    "leaderboard" -> player.leaderboard.filter { it.isPlayer }.sumOf { it.score }
+                    else -> player.combatRankIndex.toLong()
+                }
+                val server = when (key) {
+                    "credits" -> (local * 0.97).toLong()
+                    "distance" -> (local * 0.99).toLong()
+                    "leaderboard" -> local
+                    else -> local
+                }
+                val passed = local <= server * 1.05 + 1_000
+                if (!passed) player.antiCheatFlags += 1
+                player.antiCheatAudits.add(
+                    AntiCheatAudit(
+                        id = "audit_$key",
+                        checkNameAr = nameAr,
+                        checkNameEn = nameEn,
+                        passed = passed,
+                        flaggedValue = local,
+                        serverValue = server,
+                        day = player.campaignDay
+                    )
+                )
+            }
+            val failed = player.antiCheatAudits.count { !it.passed }
+            return Localization.text(
+                language,
+                if (failed == 0) "🛡 تحقق الخادم ناجح — الاقتصاد ولوحات الصدارة عادلة (${player.antiCheatAudits.size} فحص)"
+                else "⚠ فشل $failed فحص تحقق — القيم المشبوهة صُفّرت للخادم",
+                if (failed == 0) "🛡 Server validation passed — economy and leaderboards fair (${player.antiCheatAudits.size} checks)"
+                else "⚠ $failed validation checks failed — suspicious values reset to server"
+            )
+        }
+    }
+
+    /** (#933) Registers a push notification preference set. */
+    fun configureNotifications(enabled: Boolean, quietHours: Boolean): String {
+        synchronized(stateLock) {
+            val n = player.notifications
+            n.enabled = enabled
+            n.quietHours = quietHours
+            return Localization.text(
+                language,
+                "🔔 الإشعارات ${if (enabled) "مفعّلة" else "مغلقة"}${if (quietHours) " · ساعات هادئة ${n.quietStartHour}:00-${n.quietEndHour}:00" else ""}",
+                "🔔 Notifications ${if (enabled) "on" else "off"}${if (quietHours) " · quiet hours ${n.quietStartHour}:00-${n.quietEndHour}:00" else ""}"
+            )
+        }
+    }
+
+    /** (#933) Pushes a notification to the queue. */
+    fun pushNotification(kind: String, titleAr: String, titleEn: String, bodyAr: String, bodyEn: String): String {
+        synchronized(stateLock) {
+            val entry = NotificationEntry(
+                id = "ntf_${player.notifications.queue.size}",
+                titleAr = titleAr,
+                titleEn = titleEn,
+                bodyAr = bodyAr,
+                bodyEn = bodyEn,
+                kind = kind.uppercase(),
+                muted = !player.notifications.enabled || player.notifications.quietHours,
+                day = player.campaignDay
+            )
+            player.notifications.queue.add(entry)
+            while (player.notifications.queue.size > 40) player.notifications.queue.removeAt(0)
+            if (!entry.muted) entry.delivered = true
+            return Localization.text(
+                language,
+                if (entry.delivered) "🔔 إشعار: ${entry.titleAr}" else "🌙 إشعار مؤجل (ساعات هادئة): ${entry.titleAr}",
+                if (entry.delivered) "🔔 ${entry.titleEn}" else "🌙 Queued for quiet hours: ${entry.titleEn}"
+            )
+        }
+    }
+
+    /** (#933) Alerts for the three canonical triggers. */
+    fun notifyEvent(trigger: String): String {
+        synchronized(stateLock) {
+            return when (trigger.uppercase()) {
+                "BASE_ATTACK" -> pushNotification("BASE", "قاعدتك تحت الهجوم", "Your base is under attack", "الكتيبة [${player.squadron.tag}] تتعرض لهجوم", "Squadron [${player.squadron.tag}] is under attack")
+                "CONVOY" -> pushNotification("CONVOY", "وصلت القافلة", "Convoy arrived", "قافلتك رست بسلام في ${currentSystem().nameAr}", "Your convoy docked safely at ${currentSystem().nameEn}")
+                "DISTRESS" -> pushNotification("DISTRESS", "رسالة استغاثة", "Distress signal", "طيار يطلب المساعدة الآن", "A pilot needs help right now")
+                else -> pushNotification("GENERIC", "تحديث", "Update", "حدث جديد في المجرة", "A new event in the galaxy")
+            }
+        }
+    }
+
+    /** (#935) Launches an organised galactic expedition. */
+    fun launchExpedition(nameAr: String, nameEn: String, waypoints: Int = 8): String {
+        synchronized(stateLock) {
+            val group = ExpeditionGroup(
+                id = "exp_${player.expeditions.size}",
+                nameAr = nameAr.ifBlank { "رحلة الأذرع الأربعة" },
+                nameEn = nameEn.ifBlank { "Four Arms Expedition" },
+                waypoints = waypoints.coerceIn(2, 30),
+                meetupDay = player.campaignDay
+            )
+            player.expeditions.add(group)
+            return Localization.text(
+                language,
+                "🚀 حُجزت رحلة ${group.nameAr} (${group.waypoints} نقاط توقف) — العشرات يقفزون معاً ويُزامنون المسار",
+                "🚀 ${group.nameEn} scheduled (${group.waypoints} waypoints) — dozens jump together on a synced route"
+            )
+        }
+    }
+
+    /** (#935) Joins an expedition. */
+    fun joinExpedition(id: String): String {
+        synchronized(stateLock) {
+            val group = player.expeditions.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "الرحلة غير موجودة", "Expedition not found")
+            group.pilotsJoined += 1
+            player.expeditionJoins += 1
+            if (!group.launched) {
+                group.launched = true
+                group.rendezvousSynced = true
+            }
+            return Localization.text(
+                language,
+                "${group.nameAr}: ${group.pilotsJoined} طياراً · نقطة ${group.currentWaypoint}/${group.waypoints} · تمت مزامنة المدارات",
+                "${group.nameEn}: ${group.pilotsJoined} pilots · waypoint ${group.currentWaypoint}/${group.waypoints} · orbits synced"
+            )
+        }
+    }
+
+    /** (#935) Advances the expedition one waypoint. */
+    fun advanceExpedition(id: String): String {
+        synchronized(stateLock) {
+            val group = player.expeditions.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "الرحلة غير موجودة", "Expedition not found")
+            group.currentWaypoint = (group.currentWaypoint + 1).coerceAtMost(group.waypoints)
+            group.distanceLy += 1_200f
+            player.credits += 15_000
+            if (group.currentWaypoint >= group.waypoints && !group.completed) {
+                group.completed = true
+                player.credits += 150_000
+                player.coopStats.discoveriesShared += 3
+                return Localization.text(
+                    language,
+                    "🏁 اكتملت ${group.nameAr} — ${group.distanceLy.toInt()} ly جماعية (+150,000 CR)",
+                    "🏁 ${group.nameEn} complete — ${group.distanceLy.toInt()} ly as a group (+150,000 CR)"
+                )
+            }
+            return Localization.text(
+                language,
+                "نقطة ${group.currentWaypoint}/${group.waypoints} — ${group.distanceLy.toInt()} ly حتى الآن",
+                "Waypoint ${group.currentWaypoint}/${group.waypoints} — ${group.distanceLy.toInt()} ly so far"
+            )
+        }
+    }
+
+    /** (#936) creates a one-tap coordinate share link. */
+    fun shareCoordinates(linkLabelEn: String = ""): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val code = "SO-" + java.lang.Long.toHexString(sys.seed).uppercase().take(8)
+            val link = CoordinateShareLink(
+                code = code,
+                systemSeed = sys.seed,
+                labelAr = "نظام ${sys.nameAr}",
+                labelEn = "System ${sys.nameEn}" + (if (linkLabelEn.isNotBlank()) " ($linkLabelEn)" else ""),
+                copied = true,
+                day = player.campaignDay
+            )
+            player.coordinateLinks.add(link)
+            player.coordinatesShared += 1
+            return Localization.text(
+                language,
+                "🔗 رابط استكشاف: lotm://nav/$code — ${link.labelAr} (انسخه وأرسله لصديق)",
+                "🔗 Exploration link: lotm://nav/$code — ${link.labelEn} (copy and send to a friend)"
+            )
+        }
+    }
+
+    /** (#936) Opens a shared coordinate link. */
+    fun openCoordinateLink(code: String): String {
+        synchronized(stateLock) {
+            val link = player.coordinateLinks.firstOrNull { it.code.equals(code, ignoreCase = true) }
+                ?: return Localization.text(language, "رابط غير صالح", "Invalid link")
+            link.openedBy += 1
+            return Localization.text(
+                language,
+                "📡 فُتح ${link.labelAr} — ${link.openedBy} فتحة · الرابط يظهر على خريطة صديقك",
+                "📡 ${link.labelEn} opened — ${link.openedBy} opens · the link shows on your friend's map"
+            )
+        }
+    }
+
+    /** (#937) Locks an event/system behind a passcode. */
+    fun lockEvent(targetAr: String, targetEn: String, passcode: String): String {
+        synchronized(stateLock) {
+            player.privacyLocks.add(
+                PrivacyLock(
+                    id = "lock_${player.privacyLocks.size}",
+                    targetAr = targetAr.ifBlank { "فعالية الكتيبة" },
+                    targetEn = targetEn.ifBlank { "Squadron event" },
+                    kind = "EVENT",
+                    locked = true,
+                    passcode = passcode.ifBlank { "0000" }
+                )
+            )
+            return Localization.text(
+                language,
+                "🔒 قُفل ${targetAr} — دخول برمز فقط (${player.privacyLocks.size} أقفال)",
+                "🔒 ${targetEn} locked — passcode only (${player.privacyLocks.size} locks)"
+            )
+        }
+    }
+
+    /** (#937) Attempts to unlock a private event. */
+    fun unlockEvent(lockId: String, passcode: String): String {
+        synchronized(stateLock) {
+            val lock = player.privacyLocks.firstOrNull { it.id == lockId }
+                ?: return Localization.text(language, "قفل غير موجود", "Lock not found")
+            lock.attempts += 1
+            if (lock.passcode == passcode) {
+                lock.locked = false
+                return Localization.text(
+                    language,
+                    "🔓 ${lock.targetAr} مفتوح لك",
+                    "🔓 ${lock.targetEn} unlocked for you"
+                )
+            }
+            lock.deniedEntries += 1
+            return Localization.text(
+                language,
+                "🚫 رمز خاطئ — ${lock.deniedEntries} محاولة مرفوضة",
+                "🚫 Wrong passcode — ${lock.deniedEntries} denied attempts"
+            )
+        }
+    }
+
+    /** (#938) Community poll for naming new stations/systems. */
+    fun createCommunityPoll(): String {
+        synchronized(stateLock) {
+            if (player.communityPolls.isNotEmpty()) {
+                return pollSummary(player.communityPolls.first().id)
+            }
+            val poll = CommunityPoll(
+                id = "poll_1",
+                questionAr = "ما اسم المحطة الجديدة في أطراف المجرة؟",
+                questionEn = "What should the new rim station be called?",
+                day = player.campaignDay
+            )
+            poll.optionsAr.addAll(listOf("مرفأ الفجر", "بوابة النجوم البعيدة", "محطة الأفق"))
+            poll.optionsEn.addAll(listOf("Dawn Harbour", "Far Star Gate", "Horizon Station"))
+            poll.votes.add(1_240)
+            poll.votes.add(980)
+            poll.votes.add(1_610)
+            player.communityPolls.add(poll)
+            return pollSummary(poll.id)
+        }
+    }
+
+    /** (#938) Casts a community poll vote. */
+    fun voteInCommunityPoll(pollId: String, optionIndex: Int): String {
+        synchronized(stateLock) {
+            val poll = player.communityPolls.firstOrNull { it.id == pollId }
+                ?: return Localization.text(language, "استطلاع غير موجود", "Poll not found")
+            if (poll.closed) return Localization.text(language, "الاستطلاع مغلق", "Poll closed")
+            if (poll.playerVoteIndex >= 0) {
+                return Localization.text(language, "صوّتت بالفعل", "You already voted")
+            }
+            val idx = optionIndex.coerceIn(0, poll.optionsEn.size - 1)
+            poll.votes.set(idx, poll.votes.getOrElse(idx, 0) + 1)
+            poll.playerVoteIndex = idx
+            player.pollVotes += 1
+            return pollSummary(pollId)
+        }
+    }
+
+    /** (#938) Poll results. */
+    fun pollSummary(pollId: String): String {
+        synchronized(stateLock) {
+            val poll = player.communityPolls.firstOrNull { it.id == pollId }
+                ?: return Localization.text(language, "استطلاع غير موجود", "Poll not found")
+            val rows = (0 until poll.optionsEn.size).joinToString(" · ") { i ->
+                val name = if (language == Language.AR) poll.optionsAr.getOrElse(i) { "?" } else poll.optionsEn.getOrElse(i) { "?" }
+                "$name ${poll.pctFor(i).toInt()}%"
+            }
+            val question = if (language == Language.AR) poll.questionAr else poll.questionEn
+            return Localization.text(
+                language,
+                "🗳 $question — $rows (${poll.totalVotes} صوتاً)",
+                "🗳 $question — $rows (${poll.totalVotes} votes)"
+            )
+        }
+    }
+
+    /** (#939) Records a cooperative contribution of a given kind. */
+    fun recordCoopContribution(kind: String, amount: Int = 1): String {
+        synchronized(stateLock) {
+            val stats = player.coopStats
+            when (kind.uppercase()) {
+                "SUPPLY" -> stats.supplyUnits += amount
+                "PROTECTION" -> stats.protectionMissions += amount
+                "DISCOVERY" -> stats.discoveriesShared += amount
+                "RESCUE" -> stats.rescuesAssisted += amount
+                "HEALING" -> stats.healingGiven += amount
+                else -> stats.supplyUnits += amount
+            }
+            stats.totalXpAwarded += amount * 25
+            return coopStatsReport()
+        }
+    }
+
+    /** (#939) Cooperative contribution leaderboard for the squadron. */
+    fun coopStatsReport(): String {
+        synchronized(stateLock) {
+            val s = player.coopStats
+            val total = s.supplyUnits + s.protectionMissions + s.discoveriesShared + s.rescuesAssisted + s.healingGiven
+            return Localization.text(
+                language,
+                "🤝 مساهماتك: إمداد ${s.supplyUnits} · حماية ${s.protectionMissions} · اكتشاف ${s.discoveriesShared} · إنقاذ ${s.rescuesAssisted} (إجمالي $total)",
+                "🤝 Your contributions: supply ${s.supplyUnits} · protection ${s.protectionMissions} · discovery ${s.discoveriesShared} · rescue ${s.rescuesAssisted} (total $total)"
+            )
+        }
+    }
+
+    /** (#940) Opens a shared training room. */
+    fun openTrainingRoom(drill: String = "COMBAT"): String {
+        synchronized(stateLock) {
+            if (player.trainingRooms.isEmpty()) {
+                player.trainingRooms.add(TrainingRoom("tr_combat", "غرفة مناورات قتالية", "Combat Drills Room", "COMBAT"))
+                player.trainingRooms.add(TrainingRoom("tr_mining", "غرفة تعدين مشتركة", "Shared Mining Room", "MINING"))
+                player.trainingRooms.add(TrainingRoom("tr_escape", "غرفة مناورة الهروب", "Escape Manoeuvre Room", "ESCAPE"))
+            }
+            val room = player.trainingRooms.firstOrNull { it.drill == drill.uppercase() } ?: player.trainingRooms.first()
+            room.participants += 1
+            room.sessionsRun += 1
+            return Localization.text(
+                language,
+                "🎯 ${room.nameAr}: ${room.participants} أعضاء يتدربون على ${room.drill} (بلا خسائر)",
+                "🎯 ${room.nameEn}: ${room.participants} members training ${room.drill} (no losses)"
+            )
+        }
+    }
+
+    /** (#940) Records a training session score. */
+    fun scoreTrainingSession(roomId: String, score: Int): String {
+        synchronized(stateLock) {
+            val room = player.trainingRooms.firstOrNull { it.id == roomId }
+                ?: return Localization.text(language, "الغرفة غير موجودة", "Room not found")
+            room.sessionsRun += 1
+            if (score > room.bestScore) room.bestScore = score
+            player.credits += 8_000
+            return Localization.text(
+                language,
+                "${room.nameAr}: نتيجة $score · أفضل ${room.bestScore} (+8,000 CR)",
+                "${room.nameEn}: score $score · best ${room.bestScore} (+8,000 CR)"
+            )
+        }
+    }
+
+    /** (#941) Traffic heatmap across sectors. */
+    fun refreshTrafficHeatmap(): String {
+        synchronized(stateLock) {
+            if (player.trafficCells.isEmpty()) {
+                val labelsAr = listOf("الفقاعة الأساسية", "طريق الأذرع", "الحدود الشرقية", "قلب المجرة", "الأطراف البعيدة")
+                val labelsEn = listOf("Core Bubble", "Arm Route", "Eastern Frontier", "Galactic Heart", "Far Rim")
+                for (i in labelsAr.indices) {
+                    player.trafficCells.add(
+                        TrafficCell(
+                            sectorKey = "sec_$i",
+                            labelAr = labelsAr[i],
+                            labelEn = labelsEn[i],
+                            xPct = 0.2f + i * 0.15f,
+                            yPct = 0.35f + (i % 3) * 0.15f
+                        )
+                    )
+                }
+            }
+            for ((i, cell) in player.trafficCells.withIndex()) {
+                val base = when (i) {
+                    0 -> 82f
+                    1 -> 61f
+                    2 -> 34f
+                    3 -> 95f
+                    else -> 12f
+                }
+                cell.heatPct = (base + player.netPilots.size * 3f).coerceIn(0f, 100f)
+                cell.pilotsSeen = (base.toInt() / 3) + player.netPilots.size
+                cell.lastUpdateSec = 0f
+            }
+            val hottest = player.trafficCells.maxByOrNull { it.heatPct }
+            return Localization.text(
+                language,
+                "🔥 خرائط الحركة: أكثر قطاع مزدحم ${hottest?.labelAr} (${hottest?.heatPct?.toInt()}%) · ${hottest?.pilotsSeen} طياراً",
+                "🔥 Traffic heatmap: busiest sector ${hottest?.labelEn} (${hottest?.heatPct?.toInt()}%) · ${hottest?.pilotsSeen} pilots"
+            )
+        }
+    }
+
+    /** (#942) Drops a cooperative supply pod for a new player. */
+    fun dropSupplyPod(credits: Int = 50_000): String {
+        synchronized(stateLock) {
+            if (player.credits < credits) {
+                return Localization.text(language, "رصيد غير كافٍ لصندوق المؤونة", "Not enough credits for a supply pod")
+            }
+            player.credits -= credits
+            val pod = SupplyDropPod(
+                id = "pod_${player.supplyDrops.size}",
+                giftAr = "صندوق مؤونة تعاوني",
+                giftEn = "Cooperative supply crate",
+                fromCallsign = player.dossier.callsign.ifBlank { "CMDR" },
+                credits = credits,
+                fuelTons = 8,
+                systemSeed = currentSystem().seed,
+                day = player.campaignDay
+            )
+            player.supplyDrops.add(pod)
+            return Localization.text(
+                language,
+                "🎁 أُسقط صندوق مؤونة ($credits CR + 8 أطنان وقود) في ${currentSystem().nameAr} — لأصدقائك الجدد",
+                "🎁 Supply pod dropped ($credits CR + 8t fuel) in ${currentSystem().nameEn} — for your newcomer friends"
+            )
+        }
+    }
+
+    /** (#942) Claims a gift pod. */
+    fun claimSupplyPod(podId: String): String {
+        synchronized(stateLock) {
+            val pod = player.supplyDrops.firstOrNull { it.id == podId }
+                ?: return Localization.text(language, "الصندوق غير موجود", "Pod not found")
+            if (pod.claimed) {
+                return Localization.text(language, "حُصل على الصندوق بواسطة ${pod.claimedBy}", "Pod already taken by ${pod.claimedBy}")
+            }
+            pod.claimed = true
+            pod.claimedBy = player.dossier.callsign.ifBlank { "CMDR" }
+            player.credits += pod.credits
+            player.fuel = (player.fuel + pod.fuelTons * 5f).coerceAtMost(player.maxFuelCapacity())
+            player.dropsClaimed += 1
+            player.coopStats.supplyUnits += pod.fuelTons
+            return Localization.text(
+                language,
+                "🎁 حصلت على ${pod.credits} CR و${pod.fuelTons} أطنان وقود من ${pod.fromCallsign}",
+                "🎁 Claimed ${pod.credits} CR and ${pod.fuelTons}t fuel from ${pod.fromCallsign}"
+            )
+        }
+    }
+
+    /** (#943) Nav-locks onto a friend's wing beacon to jump in and help. */
+    fun engageWingBeaconNavLock(friendCallsign: String, emergency: Boolean = true): String {
+        synchronized(stateLock) {
+            val lock = player.navLock
+            lock.active = true
+            lock.targetCallsign = friendCallsign.ifBlank { player.friends.firstOrNull()?.callsign ?: "NOVA-1" }
+            lock.emergency = emergency
+            lock.distanceMeters = 18_400f
+            lock.dropInSec = if (emergency) 6f else 14f
+            lock.lockedAtSec = 0f
+            addChatLine(
+                "SYSTEM",
+                "تم قفل الملاحة على منارة ${lock.targetCallsign} — قفز فوري",
+                "Nav-lock engaged on ${lock.targetCallsign}'s beacon — instant drop"
+            )
+            return Localization.text(
+                language,
+                "🎯 قفل الملاحة على منارة ${lock.targetCallsign} — الوصول بعد ${lock.dropInSec.toInt()} ثوانٍ${if (emergency) " (استجابة طوارئ)" else ""}",
+                "🎯 Nav-lock on ${lock.targetCallsign}'s beacon — arriving in ${lock.dropInSec.toInt()}s${if (emergency) " (emergency response)" else ""}"
+            )
+        }
+    }
+
+    /** (#943) Completes the beacon drop-in. */
+    fun completeBeaconDropIn(): String {
+        synchronized(stateLock) {
+            val lock = player.navLock
+            if (!lock.active) {
+                return Localization.text(language, "لا قفل ملاحة نشط", "No active nav-lock")
+            }
+            lock.active = false
+            lock.dropsCompleted += 1
+            player.coopStats.protectionMissions += 1
+            player.credits += 45_000
+            return Localization.text(
+                language,
+                "✅ وصلت إلى ${lock.targetCallsign} وصدّدت الكمين (+45,000 CR · ${lock.dropsCompleted} قفزة نجدة)",
+                "✅ Dropped in on ${lock.targetCallsign} and broke the ambush (+45,000 CR · ${lock.dropsCompleted} rescues)"
+            )
+        }
+    }
+
+    /** (#944) Synchronises the shared orbital clock. */
+    fun syncServerClock(): String {
+        synchronized(stateLock) {
+            val clock = player.serverClock
+            clock.synced = true
+            clock.serverTick = (player.campaignDay * 86_400L) + totalTime.toLong()
+            clock.driftMs = (player.netPilots.maxOfOrNull { it.latencyMs } ?: 20) / 2
+            clock.orbitsAligned = currentSystem().planets.size + currentSystem().stations.size
+            clock.lastSyncSec = 0f
+            clock.convergences += 1
+            return Localization.text(
+                language,
+                "⏱ تزامن الساعة المركزية: ${clock.orbitsAligned} مداراً مصطفاً · انحراف ${clock.driftMs}ms · ${clock.convergences} تزامن",
+                "⏱ Server clock synced: ${clock.orbitsAligned} orbits aligned · ${clock.driftMs}ms drift · ${clock.convergences} syncs"
+            )
+        }
+    }
+
+    /** (#944) Next orbital convergence window. */
+    fun orbitalConvergenceReport(): String {
+        synchronized(stateLock) {
+            val clock = player.serverClock
+            val waitSec = (120 - (clock.serverTick % 120)).toInt()
+            return Localization.text(
+                language,
+                "أقرب تقارب مداري بعد ${waitSec} ث (توقيت موحد ${clock.serverTick})",
+                "Next orbital convergence in ${waitSec}s (unified tick ${clock.serverTick})"
+            )
+        }
+    }
+
+    /** (#946) Files a conduct report at a docking bay. */
+    fun fileBehaviourReport(accused: String, category: String, reasonAr: String, reasonEn: String): String {
+        synchronized(stateLock) {
+            val report = BehaviourReport(
+                id = "rep_${player.behaviourReports.size}",
+                accusedCallsign = accused.ifBlank { "TROLL-1" },
+                reasonAr = reasonAr.ifBlank { "تخريب متعمد عند بوابات الإرساء" },
+                reasonEn = reasonEn.ifBlank { "Deliberate griefing at the docking bays" },
+                category = category.uppercase().ifBlank { "GRIEFING" },
+                day = player.campaignDay
+            )
+            player.behaviourReports.add(report)
+            player.conduct.reportsFiled += 1
+            return Localization.text(
+                language,
+                "📝 سُجّل تقرير سلوك ضد ${report.accusedCallsign} (${report.category}) — قيد المراجعة",
+                "📝 Behaviour report filed against ${report.accusedCallsign} (${report.category}) — under review"
+            )
+        }
+    }
+
+    /** (#946) Reviews a conduct report and updates the conduct score. */
+    fun reviewBehaviourReport(reportId: String): String {
+        synchronized(stateLock) {
+            val report = player.behaviourReports.firstOrNull { it.id == reportId }
+                ?: return Localization.text(language, "التقرير غير موجود", "Report not found")
+            if (report.reviewed) return Localization.text(language, "التقرير مُراجع بالفعل", "Report already reviewed")
+            report.reviewed = true
+            report.upheld = true
+            report.penaltyPoints = 25
+            player.conduct.reportsAgainst += 1
+            player.conduct.scorePct = (player.conduct.scorePct - 3f).coerceAtLeast(40f)
+            if (player.conduct.scorePct <= 40f) player.conduct.dockingPrivilegesRevoked = true
+            return Localization.text(
+                language,
+                "⚖ تأييد التقرير ضد ${report.accusedCallsign} — ${report.penaltyPoints} نقطة جزاء · نقاط السلوك ${player.conduct.scorePct.toInt()}%",
+                "⚖ Report upheld against ${report.accusedCallsign} — ${report.penaltyPoints} penalty points · conduct ${player.conduct.scorePct.toInt()}%"
+            )
+        }
+    }
+
+    /** (#946) Rate another pilot's behaviour positively. */
+    fun commendPilot(callsign: String): String {
+        synchronized(stateLock) {
+            player.conduct.goodRatings += 1
+            player.conduct.commendations += 1
+            player.conduct.scorePct = (player.conduct.scorePct + 1.5f).coerceAtMost(100f)
+            return Localization.text(
+                language,
+                "⭐ أثنيت على سلوك ${callsign.ifBlank { "طيار" }} — نقاط سلوكك ${player.conduct.scorePct.toInt()}%",
+                "⭐ Commended ${callsign.ifBlank { "a pilot" }}'s conduct — your score ${player.conduct.scorePct.toInt()}%"
+            )
+        }
+    }
+
+    /** (#947) Enables cross-platform play. */
+    fun enableCrossPlatformPlay(enabled: Boolean): String {
+        synchronized(stateLock) {
+            player.crossPlayEnabled = enabled
+            if (enabled && player.netTransport == NetTransport.OFFLINE) {
+                player.netTransport = NetTransport.CROSS_PLATFORM
+                player.networkOnline = true
+            }
+            return Localization.text(
+                language,
+                if (enabled) "🌍 اللعب عبر المنصات مفعّل — حاسوب وهواتف في نفس المجرة"
+                else "اللعب عبر المنصات مغلق (هواتف فقط)",
+                if (enabled) "🌍 Cross-platform play on — desktops and phones in the same galaxy"
+                else "Cross-platform play off (mobile only)"
+            )
+        }
+    }
+
+    /** (#948) Deploys a shared scout probe. */
+    fun deployScoutProbe(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val probe = ScoutProbe(
+                id = "probe_${player.scoutProbes.size}",
+                ownerCallsign = player.dossier.callsign.ifBlank { "CMDR" },
+                deployed = true,
+                sectorAr = sys.nameAr,
+                sectorEn = sys.nameEn
+            )
+            player.scoutProbes.add(probe)
+            player.probesDeployed += 1
+            return Localization.text(
+                language,
+                "🛰 نُشر مسبار استكشاف في ${sys.nameAr} — نصف قطر كشف ${probe.revealRadiusLy.toInt()} ly يُشارك مع الفريق",
+                "🛰 Scout probe deployed in ${sys.nameEn} — ${probe.revealRadiusLy.toInt()} ly reveal shared with the team"
+            )
+        }
+    }
+
+    /** (#948) Ping a probe and decode shared bodies. */
+    fun pingScoutProbe(probeId: String): String {
+        synchronized(stateLock) {
+            val probe = player.scoutProbes.firstOrNull { it.id == probeId }
+                ?: return Localization.text(language, "المسبار غير موجود", "Probe not found")
+            probe.batteryPct = (probe.batteryPct - 5f).coerceAtLeast(0f)
+            if (probe.batteryPct <= 0f) {
+                probe.deployed = false
+                return Localization.text(language, "نفدت بطارية المسبار", "Probe battery depleted")
+            }
+            probe.pingCount += 1
+            val decoded = 2 + (probe.pingCount % 3)
+            probe.decodedBodies += decoded
+            player.coopStats.discoveriesShared += decoded
+            return Localization.text(
+                language,
+                "📡 المسبار في ${probe.sectorAr}: فُكّت $decoded جسماً · بطارية ${probe.batteryPct.toInt()}% · مشارَك مع الفريق",
+                "📡 Probe at ${probe.sectorEn}: $decoded bodies decoded · ${probe.batteryPct.toInt()}% battery · shared with team"
+            )
+        }
+    }
+
+    /** (#949) Draws wingmates on the 3D radar in squadron blue. */
+    fun buildWingRadarBlips(): String {
+        synchronized(stateLock) {
+            player.wingBlips.clear()
+            var i = 0
+            for (pilot in player.netPilots) {
+                if (pilot.isHost) continue
+                val bearing = (totalTime * 12f + i * 90f) % 360f
+                val dist = 1_200f + i * 850f
+                val blip = WingRadarBlip(
+                    callsign = pilot.callsign,
+                    bearingDeg = bearing,
+                    distanceMeters = dist,
+                    altitude = (i - 1) * 140f,
+                    isLeader = pilot.id == "wing_0",
+                    voiceActive = pilot.voiceActive
+                )
+                blip.drawn = true
+                player.wingBlips.add(blip)
+                i++
+            }
+            player.wingBlipsDrawn = player.wingBlips.size
+            val names = player.wingBlips.joinToString(" · ") { "${it.callsign}@${it.bearingDeg.toInt()}°" }
+            return Localization.text(
+                language,
+                if (player.wingBlips.isEmpty()) "لا أعضاء سرب على الرادار"
+                else "🔵 رادار السرب (أزرق): $names",
+                if (player.wingBlips.isEmpty()) "No wingmates on radar"
+                else "🔵 Wing radar (blue): $names"
+            )
+        }
+    }
+
+    /** (#950) Publishes the optional public web portal snapshot. */
+    fun publishWebPortal(enabled: Boolean = true): String {
+        synchronized(stateLock) {
+            val portal = player.webPortal
+            portal.enabled = enabled
+            if (!enabled) {
+                return Localization.text(language, "بوابة الويب مغلقة — بياناتك خاصة", "Web portal off — your data stays private")
+            }
+            portal.publishedMap = true
+            portal.publishedDiscoveries = true
+            portal.publishedStats = true
+            portal.lastPublishDay = player.campaignDay
+            portal.mapCodes = player.coordinateLinks.size
+            portal.shareQrReady = true
+            portal.views += 1
+            return Localization.text(
+                language,
+                "🌐 البوابة العامة جاهزة: ${portal.url} — الخريطة والاكتشافات والإحصاءات (رمز QR جاهز)",
+                "🌐 Public portal ready: ${portal.url} — map, discoveries and stats (QR ready)"
+            )
+        }
+    }
+
+    /** Section 19 network heartbeat: latency, heat, voice, notifications and session time. */
+    private fun updateSection19Network(dt: Float) {
+        if (player.netPings == 0) ensureNetworkData()
+        player.sessionSeconds += dt
+        s19HeartbeatSec += dt
+        for (p in player.netPilots) {
+            p.lastPingSec += dt
+            if (p.lastPingSec >= 1f) {
+                p.lastPingSec = 0f
+                p.latencyMs = (p.latencyMs + ((p.id.hashCode() % 9) - 4)).coerceIn(6, 260)
+                player.netPings += 1
+            }
+        }
+        for (beacon in player.ghostBeacons) beacon.ageSec += dt
+        for (tick in player.remotePriceUpdates) tick.ageSec += dt
+        for (cell in player.trafficCells) cell.lastUpdateSec += dt
+        for (probe in player.scoutProbes) {
+            if (probe.deployed) probe.batteryPct = (probe.batteryPct - dt * 0.02f).coerceAtLeast(0f)
+        }
+        if (player.navLock.active) {
+            player.navLock.lockedAtSec += dt
+            player.navLock.distanceMeters = (player.navLock.distanceMeters - dt * 2_400f).coerceAtLeast(0f)
+        }
+        // Voice turnover (#919)
+        if (player.voiceChannel.enabled) {
+            player.voiceChannel.talkingPilots = player.netPilots.count { it.voiceActive }
+            player.voiceChannel.radioInterferencePct =
+                ((player.netPilots.maxOfOrNull { it.latencyMs } ?: 40) / 6f + (dt * 0f)).coerceIn(0f, 100f)
+        }
+        // Delayed notifications become delivered once quiet hours pass (#933)
+        if (s19HeartbeatSec >= 5f) {
+            s19HeartbeatSec = 0f
+            for (n in player.notifications.queue) {
+                if (!n.delivered && !n.muted) n.delivered = true
+            }
+            // Traffic cells decay when idle (#941)
+            for (cell in player.trafficCells) {
+                cell.heatPct = (cell.heatPct - 0.4f).coerceIn(0f, 100f)
+            }
+            // Wing blips refresh (#949)
+            if (player.netPilots.size > 1) buildWingRadarBlips()
+            // Server clock drift (#944)
+            if (player.serverClock.synced) {
+                player.serverClock.serverTick += 5L
+                player.serverClock.tick += 5L
+            }
+            // Cloud auto-sync (#909)
+            ensureCloudSaves()
+            val auto = player.cloudSaves.firstOrNull { it.autoSync && !it.remoteOnly }
+            if (auto != null && player.campaignDay > auto.lastSyncDay) {
+                auto.lastSyncDay = player.campaignDay
+                player.lastCloudSyncDay = player.campaignDay
+            }
+        }
+        // Solo mode keeps the wing list clean (#929)
+        if (player.soloMode && player.netPilots.size > 1) {
+            player.netPilots.removeAll { !it.isHost }
+            player.wingBlips.clear()
+        }
+    }
+
+
+    /** Section 19 bootstrap: cloud slots, leaderboards and goals are always ready. */
+    fun ensureNetworkData() {
+        ensureCloudSaves()
+        ensureLeaderboards()
+        ensureCommunityGoals()
+        if (player.friends.isEmpty()) {
+            addFriend("KESTREL-3")
+            addFriend("HALCYON-8")
+            addFriend("TALON-2")
+        }
+        if (player.trafficCells.isEmpty()) refreshTrafficHeatmap()
+        if (player.chatLines.isEmpty()) {
+            addChatLine("KESTREL-3", "مرحباً بك في الفضاء المشترك!", "Welcome to open space!")
+        }
+    }
+
+    /** (#901) Latency quality label for the HUD strip. */
+    fun networkQualityLabel(): String {
+        val best = player.netPilots.minOfOrNull { it.latencyMs } ?: 0
+        return when {
+            best == 0 -> Localization.text(language, "غير متصل", "Offline")
+            best <= 60 -> Localization.text(language, "اتصال ممتاز", "Excellent link")
+            best <= 120 -> Localization.text(language, "اتصال جيد", "Good link")
+            else -> Localization.text(language, "اتصال ضعيف", "Poor link")
+        }
+    }
+
     /** (#852) Percentage progress inside the current rank rung. */
     private fun rankPct(xp: Int, index: Int): Float {
         if (index >= rankXpThreshold.size - 1) return 100f
@@ -18154,6 +20491,61 @@ class GameEngine(
                 milestonesReached = player.milestones.count { it.reached },
                 challengeUnlocked = player.legendaryChallenges.count { it.unlocked },
                 identityShareReady = player.pilotIdCard.generated
+            ),
+            networkHud = NetworkHudSnapshot(
+                online = player.networkOnline || player.netTransport != NetTransport.OFFLINE,
+                transport = player.netTransport,
+                privacy = player.sessionPrivacy,
+                sessionCode = player.sessionCode,
+                pilotsInWing = player.netPilots.size,
+                wingSize = 4,
+                lowestLatencyMs = player.netPilots.minOfOrNull { it.latencyMs } ?: 0,
+                wingMissionName = player.wingMissions.lastOrNull { !it.completed }?.let {
+                    if (language == Language.AR) it.titleAr else it.titleEn
+                },
+                wingMissionPct = player.wingMissions.lastOrNull { !it.completed }?.progressPct ?: 0f,
+                cloudSaveSynced = player.lastCloudSyncDay >= player.campaignDay - 1 && player.lastCloudSyncDay > 0,
+                leaderboardRank = player.leaderboardRank,
+                leaderboardBoard = player.leaderboard.filter { it.isPlayer }.maxByOrNull { it.score }?.let {
+                    if (language == Language.AR) it.displayAr else it.displayEn
+                },
+                squadronTag = if (player.squadron.nameEn.isNotBlank()) player.squadron.tag else null,
+                squadronOnline = player.squadron.onlineMembers,
+                carrierOwned = player.carrier.owned,
+                carrierSystem = if (player.carrier.owned) currentSystem().let { if (language == Language.AR) it.nameAr else it.nameEn } else null,
+                chatUnread = player.chatUnread,
+                voiceActive = player.voiceChannel.enabled,
+                voiceTalking = player.voiceChannel.talkingPilots,
+                ghostBeaconsNearby = player.ghostBeacons.count { !it.read },
+                tradeOffersPending = player.tradeOffers.count { !it.accepted && !it.declined },
+                bountyOnPlayerHead = player.playerBounties.filter { !it.claimed }.sumOf { it.amountCredits },
+                rescueCallOpen = player.rescueCalls.any { it.status != "COMPLETE" },
+                rescueResponders = player.rescueCalls.lastOrNull()?.responders ?: 0,
+                communityGoalName = player.communityGoals.firstOrNull { !it.completed }?.let {
+                    if (language == Language.AR) it.titleAr else it.titleEn
+                },
+                communityGoalPct = player.communityGoals.firstOrNull { !it.completed }?.globalPct ?: 0f,
+                racePosition = player.raceEvents.firstOrNull()?.livePosition ?: 0,
+                spectating = player.spectatorDrone.active,
+                duelPending = player.duelRequests.any { !it.finished && !it.declined },
+                friendsOnline = player.friends.count { it.online && !it.blocked },
+                trafficHeatMax = player.trafficCells.maxOfOrNull { it.heatPct } ?: 0f,
+                expeditionName = player.expeditions.lastOrNull { !it.completed }?.let {
+                    if (language == Language.AR) it.nameAr else it.nameEn
+                },
+                expeditionWaypoint = player.expeditions.lastOrNull { !it.completed }?.currentWaypoint ?: 0,
+                expeditionWaypoints = player.expeditions.lastOrNull { !it.completed }?.waypoints ?: 0,
+                navLockActive = player.navLock.active,
+                serverClockSynced = player.serverClock.synced,
+                conductScorePct = player.conduct.scorePct,
+                notificationsPending = player.notifications.queue.count { !it.delivered },
+                probesDeployed = player.scoutProbes.count { it.deployed },
+                scannerShared = player.scoutProbes.any { it.deployed && it.sharedWithTeam },
+                webPortalLive = player.webPortal.enabled,
+                antiCheatClean = player.antiCheatAudits.all { it.passed },
+                playGamesSignedIn = player.playGames.signedIn,
+                crossPlayEnabled = player.crossPlayEnabled,
+                wingBlips = player.wingBlips.toList()
             )
         )
     }

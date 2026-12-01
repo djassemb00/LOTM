@@ -1926,6 +1926,92 @@ class PlayerState {
     var encounterCount: Int = 0
     var ambushesSurvived: Int = 0
     var companionLoyaltyPoints: Int = 0
+    // Section 19: Multiplayer & Cloud Services (901-950)
+    var networkOnline: Boolean = false
+    var netTransport: NetTransport = NetTransport.OFFLINE
+    var sessionPrivacy: SessionPrivacy = SessionPrivacy.SOLO
+    var sessionCode: String = ""
+    var crossPlayEnabled: Boolean = false
+    var netPilots: MutableList<NetPilot> = mutableListOf()
+    var wingMissions: MutableList<WingMission> = mutableListOf()
+    var multicrewSeat: String = ""
+    var multicrewPilot: String = ""
+    var arenaMatches: MutableList<ArenaMatch> = mutableListOf()
+    var openPlayEncountered: Int = 0
+    var openPlayGreetings: Int = 0
+    var squadron: SquadronInfo = SquadronInfo()
+    var carrier: SquadronCarrier = SquadronCarrier()
+    var economyTicks: MutableList<SharedEconomyTick> = mutableListOf()
+    var remotePriceUpdates: MutableList<RemotePriceUpdate> = mutableListOf()
+    var cloudSaves: MutableList<CloudSaveSlot> = mutableListOf()
+    var lastCloudSyncDay: Int = 0
+    var cloudConflictCount: Int = 0
+    var leaderboard: MutableList<LeaderboardEntry> = mutableListOf()
+    var leaderboardRank: Int = 0
+    var firstDiscoveryClaims: MutableList<FirstDiscoveryClaim> = mutableListOf()
+    var ghostBeacons: MutableList<GhostBeacon> = mutableListOf()
+    var beaconsDropped: Int = 0
+    var tradeOffers: MutableList<TradeOffer> = mutableListOf()
+    var tradesCompleted: Int = 0
+    var playerBounties: MutableList<PlayerBounty> = mutableListOf()
+    var bountyPlacedOnPlayer: Int = 0
+    var rescueCalls: MutableList<RescueCall> = mutableListOf()
+    var rescuesAnswered: Int = 0
+    var communityGoals: MutableList<CommunityGoal> = mutableListOf()
+    var raceEvents: MutableList<RaceEvent> = mutableListOf()
+    var ghostReplayFrames: MutableList<GhostReplayFrame> = mutableListOf()
+    var ghostReplaysSaved: Int = 0
+    var chatLines: MutableList<ChatLine> = mutableListOf()
+    var chatUnread: Int = 0
+    var chatTranslations: Int = 0
+    var voiceChannel: VoiceChannel = VoiceChannel()
+    var duelRequests: MutableList<DuelRequest> = mutableListOf()
+    var duelsWon: Int = 0
+    var customScenarios: MutableList<CustomScenario> = mutableListOf()
+    var galleryPhotos: MutableList<GalleryPhoto> = mutableListOf()
+    var powerplaySystems: MutableList<PowerplaySystem> = mutableListOf()
+    var powerplayMoves: Int = 0
+    var friends: MutableList<FriendEntry> = mutableListOf()
+    var squadInvites: Int = 0
+    var lanSessions: Int = 0
+    var lanHost: Boolean = false
+    var spectatorDrone: SpectatorDrone = SpectatorDrone()
+    var economySyncedStations: Int = 0
+    var priceReportsSent: Int = 0
+    var mentorship: MentorshipState = MentorshipState()
+    var soloMode: Boolean = true
+    var shareDiscoveriesAnonymously: Boolean = false
+    var playGames: PlayGamesState = PlayGamesState()
+    var antiCheatAudits: MutableList<AntiCheatAudit> = mutableListOf()
+    var antiCheatFlags: Int = 0
+    var notifications: NotificationPrefs = NotificationPrefs()
+    var spectatorHighlighted: String = ""
+    var expeditions: MutableList<ExpeditionGroup> = mutableListOf()
+    var expeditionJoins: Int = 0
+    var coordinateLinks: MutableList<CoordinateShareLink> = mutableListOf()
+    var coordinatesShared: Int = 0
+    var privacyLocks: MutableList<PrivacyLock> = mutableListOf()
+    var communityPolls: MutableList<CommunityPoll> = mutableListOf()
+    var pollVotes: Int = 0
+    var coopStats: CoopContributionStats = CoopContributionStats()
+    var trainingRooms: MutableList<TrainingRoom> = mutableListOf()
+    var trafficCells: MutableList<TrafficCell> = mutableListOf()
+    var supplyDrops: MutableList<SupplyDropPod> = mutableListOf()
+    var dropsClaimed: Int = 0
+    var navLock: WingBeaconNavLock = WingBeaconNavLock()
+    var serverClock: ServerClockSync = ServerClockSync()
+    var behaviourReports: MutableList<BehaviourReport> = mutableListOf()
+    var conduct: ConductScore = ConductScore()
+    var scoutProbes: MutableList<ScoutProbe> = mutableListOf()
+    var probesDeployed: Int = 0
+    var wingBlips: MutableList<WingRadarBlip> = mutableListOf()
+    var webPortal: WebPortalState = WebPortalState()
+    var netPings: Int = 0
+    var sessionSeconds: Float = 0f
+    var netGhostShips: Int = 0
+    var wingBlipsDrawn: Int = 0
+    var cloudPushCount: Int = 0
+
     // Section 18: Progression, Skills, Reputation & Achievements (851-900)
     var skillPoints: Int = 0
     var skillPointsSpent: Int = 0
@@ -2611,7 +2697,9 @@ data class HudSnapshot(
     // Section 17 HUD Snapshot Fields — UI, Gameplay Flow & Controls (grouped)
     val uiHud: UiHudSnapshot = UiHudSnapshot(),
     // Section 18 HUD Snapshot Fields — Progression, Skills & Achievements (grouped)
-    val progressionHud: ProgressionHudSnapshot = ProgressionHudSnapshot()
+    val progressionHud: ProgressionHudSnapshot = ProgressionHudSnapshot(),
+    // Section 19 HUD Snapshot Fields — Multiplayer & Cloud Services (grouped)
+    val networkHud: NetworkHudSnapshot = NetworkHudSnapshot()
 )
 /** Section 12 HUD group: station docking, megastructures & living-station state. */
 data class StationHudSnapshot(
@@ -5828,4 +5916,704 @@ data class ProgressionHudSnapshot(
     val milestonesReached: Int = 0,
     val challengeUnlocked: Int = 0,
     val identityShareReady: Boolean = false
+)
+
+// =============================================================================
+// Section 19: Multiplayer & Cloud Services (901-950)
+// =============================================================================
+
+/** (#901, #925, #947, #950) Network transport / session topology. */
+enum class NetTransport(val nameAr: String, val nameEn: String) {
+    OFFLINE("بلا اتصال", "Offline"),
+    WIFI_LAN("واي فاي محلي", "Local Wi-Fi"),
+    HOTSPOT("نقطة اتصال", "Hotspot"),
+    ONLINE("إنترنت", "Online"),
+    CROSS_PLATFORM("متعدد المنصات", "Cross-Platform")
+}
+
+/** (#901, #905, #924, #929) Visibility of a session. */
+enum class SessionPrivacy(val nameAr: String, val nameEn: String) {
+    SOLO("فردي", "Solo"),
+    FRIENDS("الأصدقاء فقط", "Friends Only"),
+    SQUADRON("الكتيبة", "Squadron"),
+    OPEN("مفتوح للجميع", "Open Play")
+}
+
+/** (#901) A connected pilot in the wing/session. */
+class NetPilot(
+    val id: String,
+    val callsign: String,
+    var hullAr: String = "فانغارد",
+    var hullEn: String = "Vanguard",
+    var systemSeed: Long = 0L,
+    var latencyMs: Int = 42,
+    var roleAr: String = "جناح",
+    var roleEn: String = "Wing",
+    var isHost: Boolean = false,
+    var isFriend: Boolean = false,
+    var inMulticrewSeat: String = "",
+    var combatRank: String = "Competent",
+    var shipBuild: String = "BALANCED",
+    var contributions: Int = 0,
+    var voiceActive: Boolean = false,
+    var lastPingSec: Float = 0f,
+    var ghost: Boolean = false
+) {
+    val qualityAr: String get() = when {
+        latencyMs <= 60 -> "ممتاز"
+        latencyMs <= 120 -> "جيد"
+        else -> "ضعيف"
+    }
+    val qualityEn: String get() = when {
+        latencyMs <= 60 -> "Excellent"
+        latencyMs <= 120 -> "Good"
+        else -> "Poor"
+    }
+}
+
+/** (#902, #945) Shared wing mission with split rewards. */
+class WingMission(
+    val id: String,
+    val titleAr: String,
+    val titleEn: String,
+    val requiredPilots: Int,
+    var joinedPilots: Int = 0,
+    var progressPct: Float = 0f,
+    val rewardCredits: Int = 500_000,
+    var completed: Boolean = false,
+    val isCapitalShipHunt: Boolean = false,
+    val bossHullPoints: Int = 0,
+    var bossHullRemaining: Int = 0
+) {
+    val readyToLaunch: Boolean get() = joinedPilots >= requiredPilots
+    val sharePerPilot: Int get() = rewardCredits / joinedPilots.coerceAtLeast(1)
+}
+
+/** (#904) PvP arena match. */
+class ArenaMatch(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val mode: String,
+    val maxPilots: Int,
+    var enrolledPilots: Int = 0,
+    var roundsPlayed: Int = 0,
+    var wins: Int = 0,
+    var losses: Int = 0,
+    var bestTimeSec: Float = 0f,
+    var rankedPoints: Int = 0
+) {
+    val winRatePct: Float get() = if (roundsPlayed == 0) 0f else wins.toFloat() / roundsPlayed * 100f
+}
+
+/** (#906, #932) Player squadron / guild. */
+class SquadronInfo(
+    var nameAr: String = "أجنحة أوريون",
+    var nameEn: String = "Orion Wings",
+    var tag: String = "ORIW",
+    var emblem: String = "🛡",
+    var members: Int = 12,
+    var onlineMembers: Int = 3,
+    var maxMembers: Int = 500,
+    var foundedDay: Int = 1,
+    var treasuryCredits: Int = 0,
+    var treasuryMetals: Int = 0,
+    var protectedSystems: MutableList<Long> = mutableListOf(),
+    var goalAr: String = "بناء حاملة أسطول",
+    var goalEn: String = "Build a squadron carrier",
+    var goalPct: Float = 0f,
+    var reputation: Int = 0,
+    var chatLog: MutableList<String> = mutableListOf(),
+    var invitesSent: Int = 0,
+    var invitesAccepted: Int = 0
+)
+
+/** (#907, #932) Squadron fleet carrier. */
+class SquadronCarrier(
+    var owned: Boolean = false,
+    var nameAr: String = "حاملة النسر",
+    var nameEn: String = "Eagle Carrier",
+    var jumpRangeLy: Float = 500f,
+    var tritiumTons: Int = 0,
+    var dockingPads: Int = 8,
+    var services: MutableList<String> = mutableListOf(),
+    var systemSeed: Long = 0L,
+    var jumpsMade: Int = 0,
+    var creditsInvested: Int = 0,
+    var metalsDonated: Int = 0
+)
+
+/** (#908, #927, #931) Shared galaxy economy snapshot. */
+class SharedEconomyTick(
+    val tick: Int,
+    val commodityId: String,
+    val galaxyAvgPrice: Int,
+    val playerInfluencePct: Float,
+    val stationsSynced: Int,
+    val day: Int
+)
+
+/** (#908) A market price update pushed by another pilot. */
+class RemotePriceUpdate(
+    val systemSeed: Long,
+    val systemNameAr: String,
+    val systemNameEn: String,
+    val commodityId: String,
+    val newPrice: Int,
+    val reporterCallsign: String,
+    var ageSec: Float = 0f
+)
+
+/** (#909, #933) Cloud save slot. */
+class CloudSaveSlot(
+    val id: String,
+    val deviceAr: String,
+    val deviceEn: String,
+    var lastSyncDay: Int = 0,
+    var sizeKb: Int = 240,
+    var version: Int = 1,
+    var autoSync: Boolean = true,
+    var conflict: Boolean = false,
+    var remoteOnly: Boolean = false
+)
+
+/** (#910, #934) Global leaderboard. */
+class LeaderboardEntry(
+    val id: String,
+    val boardId: String,
+    val callsign: String,
+    val score: Long,
+    val displayAr: String,
+    val displayEn: String,
+    val shipBuild: String = "",
+    val shipName: String = "",
+    val isPlayer: Boolean = false,
+    val day: Int = 1
+) First-discovery register shared via server. */
+class FirstDiscoveryClaim(
+    val bodyId: String,
+    val bodyNameAr: String,
+    val bodyNameEn: String,
+    val firstDiscoverer: String,
+    val dayClaimed: Int,
+    val isPlayer: Boolean = false,
+    val verified: Boolean = true
+)
+
+/** (#912) Async ghost ship / space beacon message. */
+class GhostBeacon(
+    val id: String,
+    val authorCallsign: String,
+    val textAr: String,
+    val textEn: String,
+    val systemSeed: Long,
+    var positionX: Float = 0f,
+    var positionY: Float = 0f,
+    var positionZ: Float = 0f,
+    val kind: String = "MESSAGE",
+    var read: Boolean = false,
+    val ageDays: Int = 1,
+    var readCount: Int = 0,
+    var helpedCount: Int = 0
+)
+
+/** (#913) Player-to-player trade offer. */
+class TradeOffer(
+    val id: String,
+    val partnerCallsign: String,
+    var offerCredits: Int = 0,
+    var offerGoods: MutableMap<String, Int> = mutableMapOf(),
+    var requestCredits: Int = 0,
+    var requestGoods: MutableMap<String, Int> = mutableMapOf(),
+    var accepted: Boolean = false,
+    var declined: Boolean = false,
+    var escrowSecured: Boolean = true,
+    val day: Int = 1
+) {
+    val fairValueDelta: Int get() = offerCredits - requestCredits
+}
+
+/** (#914) Player bounty. */
+class PlayerBounty(
+    val id: String,
+    val criminalCallsign: String,
+    var amountCredits: Int,
+    val reasonAr: String,
+    val reasonEn: String,
+    val postedBy: String,
+    var claimed: Boolean = false,
+    val dayPosted: Int = 1,
+    var expiresDay: Int = 7
+)
+
+/** (#915) Fuel Rat distress call. */
+class RescueCall(
+    val id: String,
+    var fuelNeededTons: Int = 12,
+    var hullRepairNeeded: Boolean = true,
+    var responders: Int = 0,
+    var status: String = "OPEN",
+    var responseTimeSec: Float = 0f,
+    val systemAr: String = "",
+    val systemEn: String = "",
+    var linkedRatCallsign: String = ""
+)
+
+/** (#916) Global community goal. */
+class CommunityGoal(
+    val id: String,
+    val titleAr: String,
+    val titleEn: String,
+    val descriptionAr: String,
+    val descriptionEn: String,
+    val globalTarget: Long,
+    var globalProgress: Long = 0L,
+    var participantCount: Int = 0,
+    var playerContribution: Long = 0L,
+    var tier: Int = 1,
+    val endsDay: Int = 30,
+    var completed: Boolean = false
+) {
+    val globalPct: Float get() = (globalProgress.toFloat() / globalTarget.coerceAtLeast(1L) * 100f).coerceIn(0f, 100f)
+    val playerPct: Float get() = (playerContribution.toFloat() / globalTarget.coerceAtLeast(1L) * 100f).coerceIn(0f, 100f)
+}
+
+/** (#917) Race event + ghost replay. */
+class RaceEvent(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val checkpoints: Int,
+    var livePosition: Int = 1,
+    var enteredPilots: Int = 0,
+    var bestLapSec: Float = 0f,
+    var playerBestLapSec: Float = 0f,
+    var laps: Int = 0,
+    var finished: Boolean = false
+)
+
+/** (#917) Recorded ghost lap frame. */
+class GhostReplayFrame(
+    val tSec: Float,
+    val x: Float,
+    val y: Float,
+    val z: Float,
+    val speedMs: Float
+)
+
+/** (#918) Chat line with instant AR/EN translation. */
+class ChatLine(
+    val id: String,
+    val fromCallsign: String,
+    val originalAr: String,
+    val originalEn: String,
+    val channelAr: String = "محلي",
+    val channelEn: String = "Local",
+    var translated: Boolean = true,
+    val day: Int = 1,
+    var isSystem: Boolean = false
+)
+
+/** (#919) Proximity voice channel. */
+class VoiceChannel(
+    var enabled: Boolean = false,
+    var rangeMeters: Float = 5_000f,
+    var openMic: Boolean = false,
+    var noiseGatePct: Float = 45f,
+    var radioStaticPct: Float = 30f,
+    var talkingPilots: Int = 0,
+    var radioInterferencePct: Float = 0f
+)
+
+/** (#920) Duel request. */
+class DuelRequest(
+    val id: String,
+    val opponentCallsign: String,
+    var accepted: Boolean = false,
+    var declined: Boolean = false,
+    var rounds: Int = 3,
+    var roundsWon: Int = 0,
+    var roundsLost: Int = 0,
+    var safeMode: Boolean = true,
+    var hullFloorPct: Float = 25f
+) {
+    val finished: Boolean get() = roundsWon > rounds / 2 || roundsLost > rounds / 2
+}
+
+/** (#921) Player-authored scenario. */
+class CustomScenario(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val authorCallsign: String,
+    var objectiveAr: String = "تدمير كل الأعداء",
+    var objectiveEn: String = "Destroy all hostiles",
+    var shipLimit: Int = 4,
+    var difficulty: Int = 2,
+    var likes: Int = 0,
+    var downloads: Int = 0,
+    var published: Boolean = false,
+    var playCount: Int = 0,
+    var editorNodes: MutableList<String> = mutableListOf()
+)
+
+/** (#922) Community photo gallery entry. */
+class GalleryPhoto(
+    val id: String,
+    val authorCallsign: String,
+    val captionAr: String,
+    val captionEn: String,
+    var likes: Int = 0,
+    var featured: Boolean = false,
+    val systemAr: String = "",
+    val systemEn: String = "",
+    val day: Int = 1,
+    var inStationNews: Boolean = true
+)
+
+/** (#923) Powerplay control contest in a system. */
+class PowerplaySystem(
+    val systemSeed: Long,
+    val nameAr: String,
+    val nameEn: String,
+    var controllingFaction: String = "",
+    var controlPct: Float = 50f,
+    var fortificationPct: Float = 0f,
+    var underminingPct: Float = 0f,
+    var contested: Boolean = false,
+    var influenceGained: Float = 0f
+)
+
+/** (#924) Friend entry. */
+class FriendEntry(
+    val id: String,
+    val callsign: String,
+    var online: Boolean = false,
+    var systemAr: String = "",
+    var systemEn: String = "",
+    var lastSeenDay: Int = 1,
+    var canInvite: Boolean = true,
+    var blocked: Boolean = false,
+    var voiceAllowed: Boolean = true
+)
+
+/** (#926) Spectator drone camera. */
+class SpectatorDrone(
+    var active: Boolean = false,
+    var targetCallsign: String = "",
+    var distanceMeters: Float = 120f,
+    var orbitDegPerSec: Float = 14f,
+    var mode: String = "CHASE",
+    var watchedPilots: Int = 0,
+    var zoom: Float = 1f,
+    var tournamentMode: Boolean = false
+)
+
+/** (#928) New-player guidance reward. */
+class MentorshipState(
+    var mentoredPlayers: Int = 0,
+    var guidedTradesCreated: Int = 0,
+    var creditsEarned: Int = 0,
+    var ratingPct: Float = 100f,
+    var mentorTitleAr: String = "مرشد المجرة",
+    var mentorTitleEn: String = "Galactic Mentor"
+)
+
+/** (#930) Google Play Games integration state. */
+class PlayGamesState(
+    var signedIn: Boolean = false,
+    var gamerTag: String = "",
+    var achievementSyncPct: Float = 0f,
+    var cloudSaveEnabled: Boolean = true,
+    var accountsLinked: Int = 1,
+    var lastSyncEpochSec: Long = 0L,
+    var leaderboardSubmits: Int = 0
+)
+
+/** (#933) Push notification preference and queue. */
+class NotificationEntry(
+    val id: String,
+    val titleAr: String,
+    val titleEn: String,
+    val bodyAr: String,
+    val bodyEn: String,
+    val kind: String,
+    var delivered: Boolean = false,
+    var muted: Boolean = false,
+    val day: Int = 1
+)
+
+class NotificationPrefs(
+    var enabled: Boolean = true,
+    var squadronAttackAlerts: Boolean = true,
+    var convoyArrivalAlerts: Boolean = true,
+    var distressAlerts: Boolean = true,
+    var quietHours: Boolean = false,
+    var quietStartHour: Int = 22,
+    var quietEndHour: Int = 7,
+    val queue: MutableList<NotificationEntry> = mutableListOf()
+)
+
+/** (#935) Organised galactic expedition. */
+class ExpeditionGroup(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val waypoints: Int,
+    var pilotsJoined: Int = 0,
+    var currentWaypoint: Int = 0,
+    var launched: Boolean = false,
+    var completed: Boolean = false,
+    val meetupDay: Int = 1,
+    var rendezvousSynced: Boolean = false,
+    var distanceLy: Float = 0f
+)
+
+/** (#936) Shareable exploration coordinate link. */
+class CoordinateShareLink(
+    val code: String,
+    val systemSeed: Long,
+    val labelAr: String,
+    val labelEn: String,
+    var openedBy: Int = 0,
+    var copied: Boolean = false,
+    val day: Int = 1
+)
+
+/** (#937) Event / system privacy lock. */
+class PrivacyLock(
+    val id: String,
+    val targetAr: String,
+    val targetEn: String,
+    val kind: String,
+    var locked: Boolean = true,
+    var passcode: String = "",
+    var attempts: Int = 0,
+    var deniedEntries: Int = 0
+)
+
+/** (#938) Community poll. */
+class CommunityPoll(
+    val id: String,
+    val questionAr: String,
+    val questionEn: String,
+    val optionsAr: MutableList<String> = mutableListOf(),
+    val optionsEn: MutableList<String> = mutableListOf(),
+    val votes: MutableIntList = MutableIntList(),
+    var playerVoteIndex: Int = -1,
+    var closed: Boolean = false,
+    val day: Int = 1
+) {
+    val totalVotes: Int get() = votes.sum()
+    fun pctFor(index: Int): Float {
+        val total = totalVotes
+        if (total <= 0) return 0f
+        return votes.getOrElse(index) { 0 }.toFloat() / total * 100f
+    }
+}
+
+/** Simple growable int array (avoids boxing in mutable lists). */
+class MutableIntList(initial: List<Int> = emptyList()) {
+    private val data = initial.toMutableList()
+    val size: Int get() = data.size
+    fun add(v: Int) { data.add(v) }
+    fun getOrElse(i: Int, def: Int): Int = data.getOrElse(i) { def }
+    fun set(i: Int, v: Int) { if (i in data.indices) data[i] = v else data.add(v) }
+    fun sum(): Int = data.sum()
+    fun toList(): List<Int> = data.toList()
+}
+
+/** (#939) Cooperative contribution statistics. */
+class CoopContributionStats(
+    var supplyUnits: Int = 0,
+    var protectionMissions: Int = 0,
+    var discoveriesShared: Int = 0,
+    var rescuesAssisted: Int = 0,
+    var healingGiven: Int = 0,
+    var topContributorDays: Int = 0,
+    var totalXpAwarded: Int = 0
+)
+
+/** (#940) Shared training room. */
+class TrainingRoom(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val drill: String,
+    var participants: Int = 0,
+    var sessionsRun: Int = 0,
+    var bestScore: Int = 0,
+    var open: Boolean = true
+)
+
+/** (#941) Traffic heatmap cell. */
+class TrafficCell(
+    val sectorKey: String,
+    val labelAr: String,
+    val labelEn: String,
+    var pilotsSeen: Int = 0,
+    var heatPct: Float = 0f,
+    var lastUpdateSec: Float = 0f,
+    var xPct: Float = 0.5f,
+    var yPct: Float = 0.5f
+)
+
+/** (#942) Cooperative supply drop pod. */
+class SupplyDropPod(
+    val id: String,
+    val giftAr: String,
+    val giftEn: String,
+    val fromCallsign: String,
+    var credits: Int = 0,
+    var fuelTons: Int = 0,
+    var claimed: Boolean = false,
+    var claimedBy: String = "",
+    val systemSeed: Long = 0L,
+    val day: Int = 1
+)
+
+/** (#943) Wing beacon nav-lock. */
+class WingBeaconNavLock(
+    var active: Boolean = false,
+    var targetCallsign: String = "",
+    var lockedAtSec: Float = 0f,
+    var distanceMeters: Float = 0f,
+    var dropInSec: Float = 0f,
+    var emergency: Boolean = false,
+    var dropsCompleted: Int = 0
+)
+
+/** (#944) Shared orbital clock sync. */
+class ServerClockSync(
+    var synced: Boolean = false,
+    var serverTick: Long = 0L,
+    var driftMs: Int = 0,
+    var orbitsAligned: Int = 0,
+    var lastSyncSec: Float = 0f,
+    var timeZoneOffsetMinutes: Int = 0,
+    var convergences: Int = 0,
+    var tick: Long = 0L
+)
+
+/** (#946) Behaviour report / anti-griefing. */
+class BehaviourReport(
+    val id: String,
+    val accusedCallsign: String,
+    val reasonAr: String,
+    val reasonEn: String,
+    val category: String,
+    var reviewed: Boolean = false,
+    var upheld: Boolean = false,
+    var penaltyPoints: Int = 0,
+    val day: Int = 1
+)
+
+class ConductScore(
+    var scorePct: Float = 100f,
+    var goodRatings: Int = 0,
+    var badRatings: Int = 0,
+    var reportsFiled: Int = 0,
+    var reportsAgainst: Int = 0,
+    var dockingPrivilegesRevoked: Boolean = false,
+    var commendations: Int = 0
+)
+
+/** (#948) Shared scout probe. */
+class ScoutProbe(
+    val id: String,
+    val ownerCallsign: String,
+    var deployed: Boolean = false,
+    var sectorAr: String = "",
+    var sectorEn: String = "",
+    var revealRadiusLy: Float = 60f,
+    var decodedBodies: Int = 0,
+    var sharedWithTeam: Boolean = true,
+    var batteryPct: Float = 100f,
+    var pingCount: Int = 0
+)
+
+/** (#949) Wingmate marker on the 3D radar. */
+class WingRadarBlip(
+    val callsign: String,
+    val bearingDeg: Float,
+    val distanceMeters: Float,
+    val altitude: Float,
+    val isLeader: Boolean = false,
+    val voiceActive: Boolean = false,
+    var drawn: Boolean = false
+)
+
+/** (#950) Public web portal mirror. */
+class WebPortalState(
+    var enabled: Boolean = false,
+    var url: String = "https://lotm.app/cmdr",
+    var publishedMap: Boolean = false,
+    var publishedDiscoveries: Boolean = false,
+    var publishedStats: Boolean = false,
+    var views: Int = 0,
+    var lastPublishDay: Int = 0,
+    var mapCodes: Int = 0,
+    var shareQrReady: Boolean = false
+)
+
+/** (#931) Server validation / anti-cheat audit row. */
+class AntiCheatAudit(
+    val id: String,
+    val checkNameAr: String,
+    val checkNameEn: String,
+    var passed: Boolean = true,
+    var flaggedValue: Long = 0L,
+    var serverValue: Long = 0L,
+    var tolerancePct: Float = 5f,
+    val day: Int = 1
+)
+
+/** Section 19 HUD group: online session, wing, cloud and social telemetry. */
+data class NetworkHudSnapshot(
+    val online: Boolean = false,
+    val transport: NetTransport = NetTransport.OFFLINE,
+    val privacy: SessionPrivacy = SessionPrivacy.SOLO,
+    val sessionCode: String = "",
+    val pilotsInWing: Int = 0,
+    val wingSize: Int = 4,
+    val lowestLatencyMs: Int = 0,
+    val wingMissionName: String? = null,
+    val wingMissionPct: Float = 0f,
+    val premiumSyncPct: Float = 100f,
+    val cloudSaveSynced: Boolean = false,
+    val leaderboardRank: Int = 0,
+    val leaderboardBoard: String? = null,
+    val squadronTag: String? = null,
+    val squadronOnline: Int = 0,
+    val carrierOwned: Boolean = false,
+    val carrierSystem: String? = null,
+    val chatUnread: Int = 0,
+    val voiceActive: Boolean = false,
+    val voiceTalking: Int = 0,
+    val ghostBeaconsNearby: Int = 0,
+    val tradeOffersPending: Int = 0,
+    val bountyOnPlayerHead: Int = 0,
+    val rescueCallOpen: Boolean = false,
+    val rescueResponders: Int = 0,
+    val communityGoalName: String? = null,
+    val communityGoalPct: Float = 0f,
+    val racePosition: Int = 0,
+    val spectating: Boolean = false,
+    val duelPending: Boolean = false,
+    val friendsOnline: Int = 0,
+    val trafficHeatMax: Float = 0f,
+    val expeditionName: String? = null,
+    val expeditionWaypoint: Int = 0,
+    val expeditionWaypoints: Int = 0,
+    val navLockActive: Boolean = false,
+    val serverClockSynced: Boolean = false,
+    val conductScorePct: Float = 100f,
+    val notificationsPending: Int = 0,
+    val probesDeployed: Int = 0,
+    val scannerShared: Boolean = false,
+    val webPortalLive: Boolean = false,
+    val antiCheatClean: Boolean = true,
+    val playGamesSignedIn: Boolean = false,
+    val crossPlayEnabled: Boolean = false,
+    val wingBlips: List<WingRadarBlip> = emptyList()
 )

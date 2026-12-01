@@ -17,6 +17,7 @@ import com.lotm.spaceodyssey.game.HudSnapshot
 import com.lotm.spaceodyssey.game.Localization
 import com.lotm.spaceodyssey.game.PowerFocus
 import com.lotm.spaceodyssey.game.ProgressionMode
+import com.lotm.spaceodyssey.game.SessionPrivacy
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -37,6 +38,7 @@ interface HudCallbacks {
     fun onAudioClicked()
     fun onUiStudioClicked()
     fun onProgressClicked()
+    fun onNetworkClicked()
     fun onMenuClicked()
 }
 
@@ -167,6 +169,7 @@ class GameHudView(
     private val btnAudio = RectF()
     private val btnUiStudio = RectF()
     private val btnProgress = RectF()
+    private val btnNetwork = RectF()
     private val btnMenu = RectF()
 
     // Context action button
@@ -296,6 +299,7 @@ class GameHudView(
         // Section 17: UI & Controls studio button.
         btnUiStudio.set(btnAudio.left, btnAudio.top - 5f * d - 23f * d, btnAudio.right, btnAudio.top - 5f * d)
         btnProgress.set(btnUiStudio.left, btnUiStudio.top - 5f * d - 23f * d, btnUiStudio.right, btnUiStudio.top - 5f * d)
+        btnNetwork.set(btnProgress.left, btnProgress.top - 5f * d - 23f * d, btnProgress.right, btnProgress.top - 5f * d)
         btnMap.set(btnQuests.left - 6f * d - topBtnW, topY, btnQuests.left - 6f * d, topY + topBtnH)
         btnNav.set(btnMap.left - 6f * d - topBtnW, topY, btnMap.left - 6f * d, topY + topBtnH)
         btnCam.set(btnNav.left - 6f * d - topBtnW, topY, btnNav.left - 6f * d, topY + topBtnH)
@@ -326,6 +330,7 @@ class GameHudView(
         drawTargetHologram(canvas, snap)
         drawUiTelemetry(canvas, snap)
         drawProgressionStrip(canvas, snap)
+        drawNetworkStrip(canvas, snap)
         drawToastFeed(canvas, snap)
         drawTopLeftInfo(canvas, snap)
         drawTacticalPills(canvas, snap)
@@ -907,6 +912,7 @@ class GameHudView(
         drawMiniBtn(btnAudio, Localization.btnAudioDialog(snap.language), snap.audioHud.proximityAlert)
         drawMiniBtn(btnUiStudio, Localization.btnUiDialog(snap.language), snap.uiHud.helpVisible)
         drawMiniBtn(btnProgress, Localization.btnProgressDialog(snap.language), snap.progressionHud.eliteReached)
+        drawMiniBtn(btnNetwork, Localization.btnNetworkDialog(snap.language), snap.networkHud.online)
         drawMiniBtn(btnMenu, Localization.btnPause(snap.language))
         // Section 17 quick-action row
         drawMiniBtn(btnSys, Localization.text(snap.language, "أنظمة", "SYS"), snap.uiHud.powerPreset == com.lotm.spaceodyssey.game.PowerPreset.SYS)
@@ -1345,6 +1351,97 @@ class GameHudView(
         }
     }
 
+    /** Section 19 (#901-#950): session, wing and social telemetry strip + wing radar blips. */
+    private fun drawNetworkStrip(canvas: Canvas, snap: HudSnapshot) {
+        val net = snap.networkHud
+        val d = density
+        val right = w - 12f * d
+        val top = h - 150f * d
+        subTextPaint.textAlign = Paint.Align.RIGHT
+        subTextPaint.color = if (net.online) Color.argb(230, 56, 189, 248) else Color.argb(170, 148, 163, 184)
+        val session = when (net.privacy) {
+            SessionPrivacy.SOLO -> Localization.text(snap.language, "فردي", "Solo")
+            SessionPrivacy.FRIENDS -> Localization.text(snap.language, "أصدقاء", "Friends")
+            SessionPrivacy.SQUADRON -> Localization.text(snap.language, "كتيبة", "Squadron")
+            SessionPrivacy.OPEN -> Localization.text(snap.language, "مفتوح", "Open")
+        }
+        canvas.drawText(
+            Localization.text(
+                snap.language,
+                "${net.transport.nameAr} · $session · سرب ${net.pilotsInWing}/${net.wingSize} · ${net.lowestLatencyMs}ms",
+                "${net.transport.nameEn} · $session · wing ${net.pilotsInWing}/${net.wingSize} · ${net.lowestLatencyMs}ms"
+            ),
+            right, top, subTextPaint
+        )
+        var y = top + 12f * d
+        subTextPaint.color = Color.argb(200, 148, 163, 184)
+        if (net.squadronTag != null) {
+            canvas.drawText(
+                Localization.text(
+                    snap.language,
+                    "[${net.squadronTag}] ${net.squadronOnline} متصل${if (net.carrierOwned) " · حاملة" else ""}",
+                    "[${net.squadronTag}] ${net.squadronOnline} online${if (net.carrierOwned) " · carrier" else ""}"
+                ),
+                right, y, subTextPaint
+            )
+            y += 12f * d
+        }
+        if (net.wingMissionName != null) {
+            subTextPaint.color = Color.argb(220, 250, 204, 21)
+            canvas.drawText("${net.wingMissionName} ${net.wingMissionPct.toInt()}%", right, y, subTextPaint)
+            y += 12f * d
+        }
+        if (net.communityGoalName != null) {
+            subTextPaint.color = Color.argb(210, 52, 211, 153)
+            canvas.drawText(
+                "${net.communityGoalName} ${net.communityGoalPct.toInt()}%",
+                right, y, subTextPaint
+            )
+            y += 12f * d
+        }
+        if (net.chatUnread > 0 || net.voiceActive) {
+            subTextPaint.color = if (net.voiceActive) Color.argb(225, 232, 121, 249) else Color.argb(200, 226, 232, 240)
+            canvas.drawText(
+                Localization.text(
+                    snap.language,
+                    "💬 ${net.chatUnread}${if (net.voiceActive) " · 🎙 ${net.voiceTalking}" else ""}${if (net.ghostBeaconsNearby > 0) " · 👻 ${net.ghostBeaconsNearby}" else ""}",
+                    "💬 ${net.chatUnread}${if (net.voiceActive) " · 🎙 ${net.voiceTalking}" else ""}${if (net.ghostBeaconsNearby > 0) " · 👻 ${net.ghostBeaconsNearby}" else ""}"
+                ),
+                right, y, subTextPaint
+            )
+        }
+        subTextPaint.textAlign = Paint.Align.LEFT
+
+        // (#949) Wingmates drawn in friendly blue around the radar ring.
+        if (net.wingBlips.isNotEmpty()) {
+            val cx = w * 0.5f + 118f * d
+            val cy = h * 0.5f
+            val radius = 46f * d
+            fillPaint.color = Color.argb(70, 14, 116, 144)
+            canvas.drawCircle(cx, cy, radius + 8f * d, fillPaint)
+            for (blip in net.wingBlips) {
+                val rad = Math.toRadians(blip.bearingDeg.toDouble())
+                val r = radius * (blip.distanceMeters / 3_000f).coerceIn(0.25f, 1f)
+                val bx = cx + (kotlin.math.cos(rad) * r).toFloat()
+                val by = cy + (kotlin.math.sin(rad) * r).toFloat()
+                fillPaint.color = if (blip.voiceActive) Color.argb(240, 232, 121, 249) else Color.argb(235, 56, 189, 248)
+                canvas.drawCircle(bx, by, (if (blip.isLeader) 4.2f else 3.2f) * d, fillPaint)
+                if (blip.isLeader) {
+                    arcPaint.style = Paint.Style.STROKE
+                    arcPaint.strokeWidth = 1.2f * d
+                    arcPaint.color = Color.argb(180, 125, 211, 252)
+                    canvas.drawCircle(bx, by, 7f * d, arcPaint)
+                }
+                subTextPaint.color = Color.argb(210, 147, 197, 253)
+                subTextPaint.textSize = 7.5f * d
+                subTextPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText(blip.callsign, bx, by - 6f * d, subTextPaint)
+            }
+            subTextPaint.textSize = 10f * d
+            subTextPaint.textAlign = Paint.Align.LEFT
+        }
+    }
+
     private fun drawWarpEffectOverlay(canvas: Canvas, snap: HudSnapshot) {
         if (snap.warpTimer <= 0f) return
         val intensity = ((1.4f - snap.warpTimer) / 1.4f).coerceIn(0f, 1f)
@@ -1398,6 +1495,7 @@ class GameHudView(
             btnAudio.contains(x, y) -> { callbacks.onAudioClicked(); return }
             btnUiStudio.contains(x, y) -> { callbacks.onUiStudioClicked(); return }
             btnProgress.contains(x, y) -> { callbacks.onProgressClicked(); return }
+            btnNetwork.contains(x, y) -> { callbacks.onNetworkClicked(); return }
             btnMenu.contains(x, y) -> { callbacks.onMenuClicked(); return }
             btnSys.contains(x, y) -> { engine.setPowerPreset(com.lotm.spaceodyssey.game.PowerPreset.SYS); return }
             btnEng.contains(x, y) -> { engine.setPowerPreset(com.lotm.spaceodyssey.game.PowerPreset.ENG); return }

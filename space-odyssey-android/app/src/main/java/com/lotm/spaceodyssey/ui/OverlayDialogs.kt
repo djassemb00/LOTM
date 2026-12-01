@@ -5454,4 +5454,316 @@ object OverlayDialogs {
         dialog.show()
     }
 
+    fun showNetworkDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
+        engine.clearHeldInputs()
+        engine.paused = true
+        val lang = engine.language
+        val player = engine.player
+        engine.ensureNetworkData()
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF070912.toInt())
+            setPadding(24, 18, 24, 14)
+            layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        root.addView(makeText(ctx, Localization.btnNetworkTitle(lang), 16f, 0xFF38BDF8.toInt(), true))
+        val statusTv = makeText(ctx, "", 11.5f, 0xFF94A3B8.toInt())
+        root.addView(statusTv)
+        val infoTv = makeText(ctx, "", 11f, 0xFF34D399.toInt())
+        root.addView(infoTv)
+
+        val scrollH = (ctx.resources.displayMetrics.heightPixels * 0.52f).toInt().coerceAtLeast(240)
+        val scroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, scrollH)
+        }
+        val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(box)
+        root.addView(scroll)
+
+        fun refreshInfo() {
+            val net = engine.createHudSnapshot().networkHud
+            infoTv.text = Localization.text(
+                lang,
+                "${engine.wingReport()}\n${engine.networkQualityLabel()} · حوش ${if (net.cloudSaveSynced) "متزامن" else "بانتظار المزامنة"} · أصدقاء ${net.friendsOnline} · إشعارات ${net.notificationsPending}",
+                "${engine.wingReport()}\n${engine.networkQualityLabel()} · cloud ${if (net.cloudSaveSynced) "synced" else "pending"} · friends ${net.friendsOnline} · notifications ${net.notificationsPending}"
+            )
+        }
+
+        fun section(ar: String, en: String) {
+            box.addView(makeText(ctx, Localization.text(lang, ar, en), 13f, 0xFFE879F9.toInt(), true))
+        }
+
+        fun act(ar: String, en: String, run: () -> String) {
+            box.addView(
+                makeButton(ctx, Localization.text(lang, ar, en), 0xFF0E7490.toInt()) {
+                    statusTv.text = run()
+                    refreshInfo()
+                    onSaved()
+                }
+            )
+        }
+
+        section("السرب المشترك", "CO-OP WING")
+        act("بدء سرب (طياران)", "START WING (2 PILOTS)") { engine.startWingSession(2) }
+        act("بدء سرب كامل (4 طيارين)", "START FULL WING (4)") { engine.startWingSession(4) }
+        act("انضمام طيار جديد", "JOIN A PILOT") { engine.joinPilot("LYRA-9", 63) }
+        act("مسار عشوائي في الفضاء المفتوح (#905)", "OPEN PLAY ENCOUNTER (#905)") { engine.openPlayEncounter() }
+        act("تحية طيار قريب (#905)", "GREET A PILOT (#905)") { engine.greetPilot("KESTREL-3") }
+
+        section("مهام الأسراب", "WING MISSIONS")
+        act("إنشاء مهمة سرب مشتركة (#902)", "CREATE WING MISSION (#902)") {
+            engine.createWingMission("تحرير محطة محاصرة", "Relieve the besieged station", 3, 600_000)
+        }
+        act("الانضمام/تقدم المهمة (#902)", "JOIN/ADVANCE MISSION (#902)") {
+            engine.joinWingMission(engine.player.wingMissions.lastOrNull()?.id ?: "")
+        }
+        act("إطلاق المهمة (#902)", "LAUNCH MISSION (#902)") {
+            engine.advanceWingMission(engine.player.wingMissions.lastOrNull()?.id ?: "", 60f)
+        }
+        act("صيد بارجة (4-8 طيارين) (#945)", "CAPITAL SHIP HUNT (#945)") {
+            engine.startCapitalShipHunt(4)
+        }
+        act("وابل منسّق (#945)", "COORDINATED VOLLEY (#945)") {
+            engine.fireCoordinatedVolley(engine.player.netPilots.size.coerceAtLeast(4))
+        }
+        act("مقعد متعدد الطاقم — مقاتلة (#903)", "MULTICREW — FIGHTER (#903)") {
+            engine.assignMulticrewSeat("NOVA-1", "FIGHTER")
+        }
+        act("مقعد متعدد الطاقم — برج (#903)", "MULTICREW — TURRET (#903)") {
+            engine.assignMulticrewSeat("NOVA-1", "TURRET")
+        }
+
+        section("الساحة التنافسية (#904)", "PVP ARENA (#904)")
+        act("دخول حلبة CQC", "ENTER CQC ARENA") { engine.enterArena("CQC") }
+        act("لعب جولة فائزة", "PLAY A WON ROUND") {
+            engine.playArenaRound(engine.player.arenaMatches.firstOrNull()?.id ?: "arena_cqc", true, 88f)
+        }
+
+        section("الكتيبة والحاملة", "SQUADRON & CARRIER")
+        act("تأسيس الكتيبة (#906)", "FOUND SQUADRON (#906)") {
+            engine.foundSquadron("أجنحة أوريون", "Orion Wings", "ORIW")
+        }
+        act("تغيير الشعار (#906)", "SET EMBLEM (#906)") { engine.setSquadronEmblem("🦅") }
+        act("هدف جماعي للكتيبة (#906)", "POST SQUADRON GOAL (#906)") {
+            engine.postSquadronGoal("بناء حاملة أسطول", "Build a squadron carrier", 20f)
+        }
+        act("حماية النظام الحالي (#906)", "PROTECT CURRENT SYSTEM (#906)") { engine.protectSystem() }
+        act("شراء حاملة الأسطول (#907)", "BUY FLEET CARRIER (#907)") { engine.purchaseSquadronCarrier() }
+        act("قفز الحاملة (#907)", "JUMP THE CARRIER (#907)") { engine.jumpCarrier() }
+        act("تبرع معادن للمحطة (#932)", "DONATE METALS (#932)") { engine.donateMetalsToCarrier(5) }
+
+        section("الاقتصاد المشترك", "SHARED ECONOMY")
+        act("مزامنة أسعار المحطات (#908/#927)", "SYNC STATION PRICES (#908/#927)") { engine.syncSharedEconomy() }
+        act("تقرير الاقتصاد العالمي (#908)", "SHARED ECONOMY REPORT (#908)") { engine.sharedEconomyReport() }
+        act("تدقيق مكافحة الغش (#931)", "ANTI-CHEAT AUDIT (#931)") { engine.runAntiCheatAudit() }
+
+        section("الحفظ السحابي", "CLOUD SAVE")
+        act("رفع الحفظ للسحابة (#909)", "PUSH CLOUD SAVE (#909)") { engine.pushCloudSave() }
+        act("سحب حفظ من الحاسوب (#909)", "PULL DESKTOP SAVE (#909)") { engine.pullCloudSave("cloud_pc") }
+        act("ربط Google Play Games (#930)", "LINK PLAY GAMES (#930)") { engine.connectPlayGames("OdysseyPilot") }
+
+        section("لوحات الصدارة", "LEADERBOARDS")
+        act("إرسال أفضل رحلة (#910)", "SUBMIT RACE SCORE (#910)") {
+            engine.submitLeaderboardScore("sagittarius", 1_190L)
+        }
+        act("إرسال الثروة التجارية (#910)", "SUBMIT WEALTH (#910)") {
+            engine.submitLeaderboardScore("trade", engine.player.credits.toLong())
+        }
+        act("عرض أفضل 5 — استكشاف (#910/#934)", "TOP 5 — EXPLORATION (#910/#934)") {
+            engine.leaderboardReport("explore")
+        }
+        act("تسجيل أول مكتشف عالمي (#911)", "CLAIM FIRST DISCOVERY (#911)") {
+            engine.claimFirstDiscovery("عالم المرجان", "Coral World")
+        }
+
+        section("الرسائل والفضاء المشترك", "BEACONS & OPEN PLAY")
+        act("إسقاط رسالة شبح (#912)", "DROP GHOST BEACON (#912)") {
+            engine.dropGhostBeacon("حظاً سعيداً أيها الطيار", "Godspeed, commander", "TIP")
+        }
+        act("مسح الشواحل (#912)", "SWEEP BEACONS (#912)") { engine.scanGhostBeacons() }
+        act("قراءة رسالة شبح (#912)", "READ A BEACON (#912)") {
+            engine.readGhostBeacon(engine.player.ghostBeacons.firstOrNull()?.id ?: "")
+        }
+        act("دردشة مترجمة فورية (#918)", "INSTANT-TRANSLATE CHAT (#918)") {
+            engine.addChatLine("HALCYON-8", "هل تحتاج مساعدة يا صديقي؟", "Do you need help, friend?", "SYSTEM")
+        }
+        act("سجل الدردشة (#918)", "CHAT TRANSCRIPT (#918)") { engine.chatTranscript(6) }
+        act("فتح الدردشة الصوتية القريبة (#919)", "OPEN PROXIMITY VOICE (#919)") {
+            engine.toggleProximityVoice(true)
+        }
+        act("ضبط مدى الصوت (#919)", "TUNE VOICE RANGE (#919)") { engine.tuneVoiceChannel(3_500f, 60f) }
+
+        section("التجارة والمكافآت والمبارزات", "TRADE, BOUNTIES & DUELS")
+        act("عرض مقايضة بين اللاعبين (#913)", "PROPOSE PLAYER TRADE (#913)") {
+            engine.proposeTrade("KESTREL-3", 25_000, 42_000)
+        }
+        act("قبول المقايضة (#913)", "ACCEPT TRADE (#913)") {
+            engine.acceptTrade(engine.player.tradeOffers.lastOrNull()?.id ?: "")
+        }
+        act("نشر مكافأة على قرصان (#914)", "POST PLAYER BOUNTY (#914)") {
+            engine.postPlayerBounty("OUTLAW-9", 60_000, "اعتداء على مدنيين", "Assault on civilians")
+        }
+        act("تحصيل المكافأة (#914)", "CLAIM BOUNTY (#914)") {
+            engine.claimPlayerBounty(engine.player.playerBounties.lastOrNull()?.id ?: "")
+        }
+        act("طلب مبارزة سلمية (#920)", "REQUEST SAFE DUEL (#920)") { engine.requestDuel("NOVA-1", 3) }
+        act("خوض جولة مبارزة (#920)", "PLAY DUEL ROUND (#920)") {
+            engine.resolveDuelRound(engine.player.duelRequests.lastOrNull()?.id ?: "", true)
+        }
+
+        section("الإنقاذ المجتمعي", "COMMUNITY RESCUE")
+        act("نداء استغاثة (Fuel Rats) (#915)", "SEND DISTRESS CALL (#915)") { engine.sendRescueCall() }
+        act("استجابة منقذ حقيقي (#915)", "A RESCUER RESPONDS (#915)") {
+            engine.respondToRescueCall(engine.player.rescueCalls.lastOrNull()?.id ?: "", "FUEL-RAT-7")
+        }
+        act("قفل الملاحة على منارة صديق (#943)", "WING BEACON NAV-LOCK (#943)") {
+            engine.engageWingBeaconNavLock("KESTREL-3", true)
+        }
+        act("إكمال قفزة النجدة (#943)", "COMPLETE RESCUE DROP (#943)") { engine.completeBeaconDropIn() }
+        act("إسقاط صندوق مؤونة (#942)", "DROP SUPPLY POD (#942)") { engine.dropSupplyPod(40_000) }
+        act("استلام صندوق مؤونة (#942)", "CLAIM SUPPLY POD (#942)") {
+            engine.claimSupplyPod(engine.player.supplyDrops.lastOrNull()?.id ?: "")
+        }
+
+        section("الأهداف المجتمعية", "COMMUNITY GOALS")
+        act("المساهمة ببناء المحطة (#916)", "CONTRIBUTE TO STATION GOAL (#916)") {
+            engine.contributeToCommunityGoal("cg_station", 4_000)
+        }
+        act("المساهمة بأدوية الوباء (#916)", "CONTRIBUTE TO PLAGUE GOAL (#916)") {
+            engine.contributeToCommunityGoal("cg_plague", 2_500)
+        }
+        act("استطلاع رأي مجتمعي (#938)", "COMMUNITY POLL (#938)") { engine.createCommunityPoll() }
+        act("التصويت على اسم المحطة (#938)", "VOTE ON STATION NAME (#938)") {
+            val poll = engine.player.communityPolls.firstOrNull()
+            engine.voteInCommunityPoll(poll?.id ?: "poll_1", 2)
+        }
+
+        section("السباقات والمشاهد", "RACES & SPECTATING")
+        act("دخول سباق جماعي (#917)", "ENTER A LIVE RACE (#917)") { engine.enterRaceEvent() }
+        act("تسجيل لفة + شبح (#917)", "RECORD LAP + GHOST (#917)") { engine.recordRaceLap(58.4f) }
+        act("إعادة الشبح (#917)", "GHOST REPLAY (#917)") { engine.playbackGhostReplay() }
+        act("طائرة المشاهد (#926)", "SPECTATOR DRONE (#926)") {
+            engine.engageSpectatorDrone("NOVA-1", true)
+        }
+        act("تبديل كاميرا المشاهد (#926)", "CYCLE SPECTATOR CAM (#926)") { engine.cycleSpectatorMode() }
+
+        section("محتوى المجتمع", "COMMUNITY CONTENT")
+        act("إنشاء مشهد مخصص (#921)", "CREATE SCENARIO (#921)") {
+            engine.createCustomScenario("كمين السديم", "Nebula Ambush", 3)
+        }
+        act("نشر المشهد (#921)", "PUBLISH SCENARIO (#921)") {
+            engine.publishCustomScenario(engine.player.customScenarios.lastOrNull()?.id ?: "")
+        }
+        act("تشغيل المشهد (#921)", "PLAY SCENARIO (#921)") {
+            engine.playCustomScenario(engine.player.customScenarios.lastOrNull()?.id ?: "")
+        }
+        act("نشر صورة في أخبار المحطة (#922)", "SUBMIT PHOTO TO NEWS (#922)") {
+            engine.submitGalleryPhoto("شروق فوق المحطة", "Sunrise over the station")
+        }
+        act("الإعجاب بصورة (#922)", "LIKE A PHOTO (#922)") {
+            engine.likeGalleryPhoto(engine.player.galleryPhotos.lastOrNull()?.id ?: "")
+        }
+
+        section("السياسة الحية", "POWERPLAY")
+        act("منافسة على سيطرة النظام (#923)", "CONTEST SYSTEM CONTROL (#923)") {
+            engine.contestSystemControl(9f)
+        }
+        act("تقرير المناوشات (#923)", "POWERPLAY REPORT (#923)") { engine.powerplayReport() }
+
+        section("الأصدقاء والجلسات المحلية", "FRIENDS & LAN")
+        act("إضافة صديق (#924)", "ADD FRIEND (#924)") { engine.addFriend("VEGA-5") }
+        act("دعوة صديق للسرب (#924)", "INVITE FRIEND TO WING (#924)") {
+            engine.inviteFriendToSquad(engine.player.friends.lastOrNull()?.callsign ?: "VEGA-5")
+        }
+        act("قائمة الأصدقاء (#924)", "FRIENDS REPORT (#924)") { engine.friendsReport() }
+        act("استضافة جلسة محلية (#925)", "HOST LAN SESSION (#925)") { engine.hostLanSession() }
+        act("الانضمام لجلسة محلية (#925)", "JOIN LAN SESSION (#925)") { engine.joinLanSession("LAN-441") }
+
+        section("الخصوصية والإرشاد", "PRIVACY & MENTORSHIP")
+        act("تفعيل اللعب الفردي (#929)", "ENABLE SOLO MODE (#929)") { engine.setSoloMode(true, true) }
+        act("تفعيل الفضاء المشترك (#905)", "ENABLE OPEN PLAY (#905)") { engine.setSoloMode(false, false) }
+        act("إرشاد طيار جديد (#928)", "MENTOR A NEW PILOT (#928)") { engine.mentorNewPilot("ROOKIE-1") }
+        act("طريق تجارة آمن (#928)", "CREATE SAFE TRADE ROUTE (#928)") { engine.createSafeTradeRoute() }
+        act("قفل فعالية برمز (#937)", "LOCK AN EVENT (#937)") {
+            engine.lockEvent("سباق الكتيبة", "Squadron race", "4821")
+        }
+        act("فتح الفعالية بالرمز (#937)", "UNLOCK THE EVENT (#937)") {
+            engine.unlockEvent(engine.player.privacyLocks.lastOrNull()?.id ?: "", "4821")
+        }
+
+        section("الرحلات والمساهمات", "EXPEDITIONS & CONTRIBUTIONS")
+        act("إطلاق رحلة مجرية (#935)", "LAUNCH EXPEDITION (#935)") {
+            engine.launchExpedition("رحلة الأذرع الأربعة", "Four Arms Expedition", 6)
+        }
+        act("الانضمام للرحلة (#935)", "JOIN EXPEDITION (#935)") {
+            engine.joinExpedition(engine.player.expeditions.lastOrNull()?.id ?: "")
+        }
+        act("التقدم لنقطة تالية (#935)", "ADVANCE WAYPOINT (#935)") {
+            engine.advanceExpedition(engine.player.expeditions.lastOrNull()?.id ?: "")
+        }
+        act("تسجيل مساهمة إمداد (#939)", "LOG SUPPLY CONTRIBUTION (#939)") {
+            engine.recordCoopContribution("SUPPLY", 25)
+        }
+        act("غرفة تدريب مشتركة (#940)", "SHARED TRAINING ROOM (#940)") {
+            engine.openTrainingRoom("COMBAT")
+        }
+        act("تسجيل نتيجة تدريب (#940)", "SCORE TRAINING (#940)") {
+            engine.scoreTrainingSession("tr_combat", 2_450)
+        }
+        act("مشاركة إحداثيات (#936)", "SHARE COORDINATES (#936)") { engine.shareCoordinates("rare world") }
+        act("فتح رابط إحداثيات (#936)", "OPEN A COORDINATE LINK (#936)") {
+            engine.openCoordinateLink(engine.player.coordinateLinks.lastOrNull()?.code ?: "SO-1")
+        }
+
+        section("الخرائط والمسبارات", "HEATMAP & PROBES")
+        act("تحديث خريطة الحركة (#941)", "REFRESH TRAFFIC HEATMAP (#941)") {
+            engine.refreshTrafficHeatmap()
+        }
+        act("نشر مسبار استكشاف (#948)", "DEPLOY SCOUT PROBE (#948)") { engine.deployScoutProbe() }
+        act("استقبال بيانات المسبار (#948)", "PING SCOUT PROBE (#948)") {
+            engine.pingScoutProbe(engine.player.scoutProbes.lastOrNull()?.id ?: "")
+        }
+        act("رادار السرب الأزرق (#949)", "WING RADAR BLIPS (#949)") { engine.buildWingRadarBlips() }
+        act("تزامن الساعة المركزية (#944)", "SYNC SERVER CLOCK (#944)") { engine.syncServerClock() }
+        act("نافذة التقارب المداري (#944)", "ORBITAL CONVERGENCE (#944)") {
+            engine.orbitalConvergenceReport()
+        }
+        act("تفعيل اللعب عبر المنصات (#947)", "ENABLE CROSS-PLAY (#947)") {
+            engine.enableCrossPlatformPlay(true)
+        }
+        act("بوابة الويب العامة (#950)", "PUBLISH WEB PORTAL (#950)") { engine.publishWebPortal(true) }
+
+        section("الإشعارات والسلوك", "NOTIFICATIONS & CONDUCT")
+        act("تفعيل الإشعارات (#933)", "ENABLE NOTIFICATIONS (#933)") {
+            engine.configureNotifications(true, false)
+        }
+        act("تنبيه هجوم على القاعدة (#933)", "BASE ATTACK ALERT (#933)") { engine.notifyEvent("BASE_ATTACK") }
+        act("تنبيه وصول قافلة (#933)", "CONVOY ALERT (#933)") { engine.notifyEvent("CONVOY") }
+        act("تقرير سلوك ضد مخرب (#946)", "FILE CONDUCT REPORT (#946)") {
+            engine.fileBehaviourReport("TROLL-1", "GRIEFING", "تخريب عند بوابة الإرساء", "Griefing at the docking bay")
+        }
+        act("مراجعة التقرير (#946)", "REVIEW REPORT (#946)") {
+            engine.reviewBehaviourReport(engine.player.behaviourReports.lastOrNull()?.id ?: "")
+        }
+        act("إثناء على طيار (#946)", "COMMEND A PILOT (#946)") { engine.commendPilot("KESTREL-3") }
+
+        refreshInfo()
+        statusTv.text = Localization.text(
+            lang,
+            "كل شيء هنا مرتبط بمحرك اللعبة ويُحفظ تلقائياً: السرب، الكتيبة، الحاملة، الحفظ السحابي، لوحات الصدارة، الدردشة والحماية.",
+            "Everything here is wired to the live engine and saved automatically: wings, squadron, carrier, cloud saves, leaderboards, chat and conduct."
+        )
+
+        val dialog = AlertDialog.Builder(ctx)
+            .setView(root)
+            .setPositiveButton(Localization.text(lang, "إغلاق", "CLOSE"), null)
+            .create()
+        dialog.setOnDismissListener {
+            engine.paused = false
+            onSaved()
+        }
+        dialog.show()
+    }
+
 }

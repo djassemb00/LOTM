@@ -213,6 +213,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         }
     }
 
+    override fun onNetworkClicked() {
+        runOnUiThread {
+            OverlayDialogs.showNetworkDialog(this, engine) { saveProgress() }
+        }
+    }
+
     override fun onMenuClicked() {
         runOnUiThread {
             OverlayDialogs.showPauseMenu(

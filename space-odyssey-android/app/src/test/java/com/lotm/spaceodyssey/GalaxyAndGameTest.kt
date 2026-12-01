@@ -7,6 +7,7 @@ import com.lotm.spaceodyssey.audio.AudioSynth
 import com.lotm.spaceodyssey.audio.MusicMood
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.game.CameraRigMode
+import com.lotm.spaceodyssey.game.NetTransport
 import com.lotm.spaceodyssey.game.AlignmentAxis
 import com.lotm.spaceodyssey.game.CrewRole
 import com.lotm.spaceodyssey.game.PerformanceGrade
@@ -3197,6 +3198,446 @@ class GalaxyAndGameTest {
         assertEquals(engine.player.cockpitTrophies.size, restored.player.cockpitTrophies.size)
         assertEquals(engine.player.starterPack, restored.player.starterPack)
         assertEquals(engine.player.eliteHorizonCelebrated, restored.player.eliteHorizonCelebrated)
+    }
+
+    @Test
+    fun testSection19MultiplayerAndCloud() {
+        val engine = GameEngine(soundEngine = null)
+        engine.language = Language.EN
+
+        // 1. Co-op wing session (#901)
+        engine.ensureNetworkData()
+        val wingMsg = engine.startWingSession(3, NetTransport.ONLINE)
+        assertTrue(wingMsg.isNotEmpty())
+        assertEquals(3, engine.player.netPilots.size)
+        assertTrue(engine.player.networkOnline)
+        assertTrue(engine.player.sessionCode.startsWith("WING-"))
+        assertTrue(engine.wingReport().isNotEmpty())
+        assertTrue(engine.joinPilot("LYRA-9", 95).isNotEmpty())
+        assertEquals(4, engine.player.netPilots.size)
+        assertTrue(engine.joinPilot("EXTRA", 50).contains("full"))
+        val toLeave = engine.player.netPilots.last().id
+        assertTrue(engine.leavePilot(toLeave).isNotEmpty())
+        assertEquals(3, engine.player.netPilots.size)
+        assertTrue(engine.networkQualityLabel().isNotEmpty())
+
+        // 2. Wing missions with split rewards (#902)
+        assertTrue(engine.createWingMission("Joint strike", "Joint strike", 3, 600_000).isNotEmpty())
+        val wm = engine.player.wingMissions.last()
+        assertTrue(engine.joinWingMission(wm.id).isNotEmpty())
+        assertEquals(1, wm.joinedPilots)
+        engine.joinWingMission(wm.id)
+        engine.joinWingMission(wm.id)
+        assertTrue(wm.readyToLaunch)
+        val creditsBeforeMission = engine.player.credits
+        assertTrue(engine.advanceWingMission(wm.id, 100f).isNotEmpty())
+        assertTrue(wm.completed)
+        assertTrue(engine.player.credits > creditsBeforeMission)
+        assertEquals(600_000 / 3, wm.sharePerPilot)
+
+        // 3. Multicrew seats (#903)
+        assertTrue(engine.assignMulticrewSeat("NOVA-1", "TURRET").isNotEmpty())
+        assertEquals("TURRET", engine.player.multicrewSeat)
+        assertEquals("NOVA-1", engine.player.multicrewPilot)
+
+        // 4. PvP arena (#904)
+        assertTrue(engine.enterArena("CQC").isNotEmpty())
+        val arena = engine.player.arenaMatches.first()
+        assertTrue(engine.playArenaRound(arena.id, true, 88f).isNotEmpty())
+        assertEquals(1, arena.wins)
+        assertEquals(25, arena.rankedPoints)
+        assertEquals(88f, arena.bestTimeSec, 0.01f)
+        engine.playArenaRound(arena.id, false)
+        assertEquals(1, arena.losses)
+
+        // 5. Open play + greet (#905)
+        val encountersBefore = engine.player.openPlayEncountered
+        assertTrue(engine.openPlayEncounter().isNotEmpty())
+        assertEquals(encountersBefore + 1, engine.player.openPlayEncountered)
+        assertTrue(engine.greetPilot("KESTREL-3").isNotEmpty())
+        assertTrue(engine.player.chatLines.any { it.fromCallsign == "KESTREL-3" })
+
+        // 6. Squadron (#906)
+        assertTrue(engine.foundSquadron("Orion Wings", "Orion Wings", "oriw").isNotEmpty())
+        assertEquals("ORIW", engine.player.squadron.tag)
+        assertTrue(engine.setSquadronEmblem("🦅").isNotEmpty())
+        assertEquals("🦅", engine.player.squadron.emblem)
+        assertTrue(engine.postSquadronGoal("Build carrier", "Build carrier", 25f).isNotEmpty())
+        assertTrue(engine.player.squadron.goalPct >= 25f)
+        assertTrue(engine.protectSystem().isNotEmpty())
+        assertEquals(1, engine.player.squadron.protectedSystems.size)
+
+        // 7. Squadron carrier (#907, #932)
+        engine.player.credits = 8_000_000
+        engine.player.carrier.tritiumTons = 60
+        assertTrue(engine.purchaseSquadronCarrier().isNotEmpty())
+        assertTrue(engine.player.carrier.owned)
+        assertTrue(engine.jumpCarrier().isNotEmpty())
+        assertEquals(1, engine.player.carrier.jumpsMade)
+        assertEquals(40, engine.player.carrier.tritiumTons)
+        engine.player.cargo[ResourceType.RARE_METALS] = 40
+        assertTrue(engine.donateMetalsToCarrier(10).isNotEmpty())
+        assertEquals(10, engine.player.carrier.metalsDonated)
+
+        // 8. Shared economy (#908, #927)
+        assertTrue(engine.syncSharedEconomy().isNotEmpty())
+        assertEquals(1, engine.player.economyTicks.size)
+        assertTrue(engine.player.economyTicks.first().stationsSynced >= 0)
+        assertTrue(engine.sharedEconomyReport().isNotEmpty())
+        assertEquals(1, engine.player.remotePriceUpdates.size)
+
+        // 9. Cloud saves (#909)
+        engine.ensureCloudSaves()
+        assertEquals(3, engine.player.cloudSaves.size)
+        assertTrue(engine.pushCloudSave().isNotEmpty())
+        assertTrue(engine.player.cloudSaves.first { !it.remoteOnly }.version >= 1)
+        assertTrue(engine.pullCloudSave("cloud_tablet").isNotEmpty())
+
+        // 10. Leaderboards (#910, #934)
+        engine.ensureLeaderboards()
+        assertTrue(engine.player.leaderboard.size >= 5)
+        assertTrue(engine.submitLeaderboardScore("explore", 220_000L).isNotEmpty())
+        assertTrue(engine.player.leaderboard.any { it.isPlayer && it.boardId == "explore" })
+        assertTrue(engine.leaderboardReport("explore").isNotEmpty())
+        assertTrue(engine.player.playGames.leaderboardSubmits >= 1)
+
+        // 11. Global first discovery register (#911)
+        assertTrue(engine.claimFirstDiscovery("Coral World", "Coral World").isNotEmpty())
+        assertEquals(1, engine.player.firstDiscoveryClaims.size)
+        assertTrue(engine.claimFirstDiscovery("Coral World", "Coral World").isNotEmpty())
+
+        // 12. Ghost beacons (#912)
+        assertTrue(engine.dropGhostBeacon("Tip: rich ring", "Tip: rich ring", "TIP").isNotEmpty())
+        assertEquals(1, engine.player.ghostBeacons.size)
+        assertTrue(engine.scanGhostBeacons().isNotEmpty())
+        assertTrue(engine.player.ghostBeacons.size >= 3)
+        val beaconId = engine.player.ghostBeacons.first().id
+        assertTrue(engine.readGhostBeacon(beaconId).isNotEmpty())
+
+        // 13. Player-to-player trade (#913)
+        assertTrue(engine.proposeTrade("KESTREL-3", 10_000, 25_000).isNotEmpty())
+        val trade = engine.player.tradeOffers.last()
+        val beforeTrade = engine.player.credits
+        assertTrue(engine.acceptTrade(trade.id).isNotEmpty())
+        assertTrue(trade.accepted)
+        assertEquals(beforeTrade + 15_000, engine.player.credits)
+        engine.proposeTrade("NOVA-1", 1_000, 0)
+        assertTrue(engine.declineTrade(engine.player.tradeOffers.last().id).isNotEmpty())
+
+        // 14. Player bounties (#914)
+        engine.player.credits = 500_000
+        assertTrue(engine.postPlayerBounty("OUTLAW-9", 50_000, "Raiding", "Raiding").isNotEmpty())
+        val bounty = engine.player.playerBounties.last()
+        val beforeBounty = engine.player.credits
+        assertTrue(engine.claimPlayerBounty(bounty.id).isNotEmpty())
+        assertEquals(beforeBounty + 50_000, engine.player.credits)
+        assertTrue(bounty.claimed)
+
+        // 15. Fuel-Rat distress call (#915)
+        engine.player.fuel = 5f
+        assertTrue(engine.sendRescueCall().isNotEmpty())
+        val call = engine.player.rescueCalls.last()
+        assertEquals("OPEN", call.status)
+        assertTrue(engine.respondToRescueCall(call.id, "FUEL-RAT-7").isNotEmpty())
+        assertEquals("COMPLETE", call.status)
+        assertEquals(1, call.responders)
+        assertTrue(engine.player.fuel > 5f)
+        assertEquals(1, engine.player.rescuesAnswered)
+
+        // 16. Community goals (#916)
+        engine.ensureCommunityGoals()
+        assertTrue(engine.player.communityGoals.size >= 2)
+        val goal = engine.player.communityGoals.first()
+        val progressBefore = goal.globalProgress
+        assertTrue(engine.contributeToCommunityGoal(goal.id, 5_000).isNotEmpty())
+        assertEquals(progressBefore + 5_000, goal.globalProgress)
+        assertTrue(goal.playerContribution >= 5_000)
+
+        // 17. Races + ghost replay (#917)
+        assertTrue(engine.enterRaceEvent().isNotEmpty())
+        val race = engine.player.raceEvents.first()
+        assertTrue(engine.recordRaceLap(58.4f).isNotEmpty())
+        assertEquals(1, race.laps)
+        assertTrue(engine.player.ghostReplayFrames.isNotEmpty())
+        assertTrue(engine.playbackGhostReplay().isNotEmpty())
+
+        // 18. Chat with instant translation (#918)
+        assertTrue(engine.addChatLine("HALCYON-8", "مرحباً", "Hello", "SYSTEM").isNotEmpty())
+        assertTrue(engine.player.chatLines.isNotEmpty())
+        assertTrue(engine.player.chatTranslations >= 1)
+        assertTrue(engine.chatTranscript(5).isNotEmpty())
+
+        // 19. Proximity voice (#919)
+        assertTrue(engine.toggleProximityVoice(true).isNotEmpty())
+        assertTrue(engine.player.voiceChannel.enabled)
+        assertTrue(engine.tuneVoiceChannel(3_000f, 70f).isNotEmpty())
+        assertEquals(3_000f, engine.player.voiceChannel.rangeMeters, 0.1f)
+        assertTrue(engine.toggleProximityVoice(false).isNotEmpty())
+        assertFalse(engine.player.voiceChannel.enabled)
+
+        // 20. Safe duels (#920)
+        assertTrue(engine.requestDuel("NOVA-1", 3).isNotEmpty())
+        val duel = engine.player.duelRequests.last()
+        assertTrue(duel.safeMode)
+        engine.resolveDuelRound(duel.id, true)
+        engine.resolveDuelRound(duel.id, true)
+        assertTrue(duel.finished)
+        assertEquals(2, duel.roundsWon)
+        assertEquals(1, engine.player.duelsWon)
+
+        // 21. Custom scenarios (#921)
+        assertTrue(engine.createCustomScenario("Nebula Ambush", "Nebula Ambush", 3).isNotEmpty())
+        val scenario = engine.player.customScenarios.last()
+        assertTrue(scenario.editorNodes.isNotEmpty())
+        assertTrue(engine.publishCustomScenario(scenario.id).isNotEmpty())
+        assertTrue(scenario.published)
+        assertTrue(engine.playCustomScenario(scenario.id).isNotEmpty())
+        assertEquals(1, scenario.playCount)
+
+        // 22. Gallery photos (#922)
+        assertTrue(engine.submitGalleryPhoto("Sunrise", "Sunrise").isNotEmpty())
+        val photo = engine.player.galleryPhotos.last()
+        assertTrue(engine.likeGalleryPhoto(photo.id).isNotEmpty())
+        assertEquals(1, photo.likes)
+
+        // 23. Powerplay (#923)
+        assertTrue(engine.contestSystemControl(9f).isNotEmpty())
+        assertEquals(1, engine.player.powerplaySystems.size)
+        assertTrue(engine.powerplayReport().isNotEmpty())
+
+        // 24. Friends + encrypted invites (#924)
+        val friendsBefore = engine.player.friends.size
+        assertTrue(engine.addFriend("VEGA-5").isNotEmpty())
+        assertEquals(friendsBefore + 1, engine.player.friends.size)
+        assertTrue(engine.inviteFriendToSquad("VEGA-5").isNotEmpty())
+        assertTrue(engine.player.squadInvites >= 1)
+        assertTrue(engine.friendsReport().isNotEmpty())
+
+        // 25. LAN / hotspot sessions (#925)
+        assertTrue(engine.hostLanSession(NetTransport.HOTSPOT).isNotEmpty())
+        assertTrue(engine.player.lanHost)
+        assertTrue(engine.player.sessionCode.startsWith("LAN-"))
+        assertTrue(engine.joinLanSession("LAN-778").isNotEmpty())
+        assertEquals(2, engine.player.lanSessions)
+
+        // 26. Spectator drone (#926)
+        assertTrue(engine.engageSpectatorDrone("NOVA-1", true).isNotEmpty())
+        assertTrue(engine.player.spectatorDrone.active)
+        assertTrue(engine.cycleSpectatorMode().isNotEmpty())
+        assertEquals("ORBIT", engine.player.spectatorDrone.mode)
+
+        // 27. Mentorship (#928)
+        assertTrue(engine.mentorNewPilot("ROOKIE-1").isNotEmpty())
+        assertEquals(1, engine.player.mentorship.mentoredPlayers)
+        assertTrue(engine.createSafeTradeRoute().isNotEmpty())
+        assertEquals(1, engine.player.mentorship.guidedTradesCreated)
+
+        // 28. Solo mode privacy (#929)
+        engine.startWingSession(3)
+        assertTrue(engine.setSoloMode(true, true).isNotEmpty())
+        assertTrue(engine.player.soloMode)
+        assertTrue(engine.player.shareDiscoveriesAnonymously)
+        assertEquals(1, engine.player.netPilots.size)
+        assertTrue(engine.setSoloMode(false, false).isNotEmpty())
+
+        // 29. Play Games (#930)
+        assertTrue(engine.connectPlayGames("OdysseyPilot").isNotEmpty())
+        assertTrue(engine.player.playGames.signedIn)
+        assertEquals("OdysseyPilot", engine.player.playGames.gamerTag)
+
+        // 30. Anti-cheat validation (#931)
+        assertTrue(engine.runAntiCheatAudit().isNotEmpty())
+        assertEquals(4, engine.player.antiCheatAudits.size)
+        assertTrue(engine.player.antiCheatAudits.any { it.passed })
+
+        // 31. Notifications (#933)
+        assertTrue(engine.configureNotifications(true, false).isNotEmpty())
+        assertTrue(engine.player.notifications.enabled)
+        assertTrue(engine.notifyEvent("BASE_ATTACK").isNotEmpty())
+        assertTrue(engine.notifyEvent("CONVOY").isNotEmpty())
+        assertTrue(engine.player.notifications.queue.isNotEmpty())
+        assertTrue(engine.configureNotifications(true, true).isNotEmpty())
+        assertTrue(engine.player.notifications.quietHours)
+
+        // 32. Expeditions (#935)
+        assertTrue(engine.launchExpedition("Four Arms", "Four Arms", 4).isNotEmpty())
+        val exp = engine.player.expeditions.last()
+        assertTrue(engine.joinExpedition(exp.id).isNotEmpty())
+        assertEquals(1, exp.pilotsJoined)
+        assertTrue(exp.launched)
+        assertTrue(engine.advanceExpedition(exp.id).isNotEmpty())
+        assertEquals(1, exp.currentWaypoint)
+
+        // 33. Coordinate share links (#936)
+        assertTrue(engine.shareCoordinates("rare").isNotEmpty())
+        val link = engine.player.coordinateLinks.last()
+        assertTrue(link.code.startsWith("SO-"))
+        assertTrue(engine.openCoordinateLink(link.code).isNotEmpty())
+        assertEquals(1, link.openedBy)
+
+        // 34. Privacy locks (#937)
+        assertTrue(engine.lockEvent("Squadron race", "Squadron race", "4821").isNotEmpty())
+        val lock = engine.player.privacyLocks.last()
+        assertTrue(engine.unlockEvent(lock.id, "0000").contains("Wrong"))
+        assertTrue(engine.unlockEvent(lock.id, "4821").isNotEmpty())
+        assertFalse(lock.locked)
+
+        // 35. Community polls (#938)
+        assertTrue(engine.createCommunityPoll().isNotEmpty())
+        val poll = engine.player.communityPolls.first()
+        assertTrue(engine.voteInCommunityPoll(poll.id, 2).isNotEmpty())
+        assertEquals(2, poll.playerVoteIndex)
+        assertEquals(1, engine.player.pollVotes)
+        assertTrue(poll.totalVotes > 3_000)
+
+        // 36. Cooperative contribution stats (#939)
+        val supplyBefore = engine.player.coopStats.supplyUnits
+        val rescueBefore = engine.player.coopStats.rescuesAssisted
+        assertTrue(engine.recordCoopContribution("SUPPLY", 20).isNotEmpty())
+        assertEquals(supplyBefore + 20, engine.player.coopStats.supplyUnits)
+        assertTrue(engine.recordCoopContribution("RESCUE", 2).isNotEmpty())
+        assertEquals(rescueBefore + 2, engine.player.coopStats.rescuesAssisted)
+        assertTrue(engine.coopStatsReport().isNotEmpty())
+
+        // 37. Training rooms (#940)
+        assertTrue(engine.openTrainingRoom("COMBAT").isNotEmpty())
+        assertTrue(engine.player.trainingRooms.isNotEmpty())
+        assertTrue(engine.scoreTrainingSession("tr_combat", 2_100).isNotEmpty())
+        assertEquals(2_100, engine.player.trainingRooms.first().bestScore)
+
+        // 38. Traffic heatmap (#941)
+        assertTrue(engine.refreshTrafficHeatmap().isNotEmpty())
+        assertEquals(5, engine.player.trafficCells.size)
+        assertTrue(engine.player.trafficCells.maxOf { it.heatPct } > 0f)
+
+        // 39. Supply pods (#942)
+        engine.player.credits = 400_000
+        assertTrue(engine.dropSupplyPod(30_000).isNotEmpty())
+        val pod = engine.player.supplyDrops.last()
+        val beforePod = engine.player.credits
+        assertTrue(engine.claimSupplyPod(pod.id).isNotEmpty())
+        assertEquals(beforePod + 30_000, engine.player.credits)
+        assertEquals(1, engine.player.dropsClaimed)
+
+        // 40. Nav-lock beacon drop (#943)
+        assertTrue(engine.engageWingBeaconNavLock("KESTREL-3", true).isNotEmpty())
+        assertTrue(engine.player.navLock.active)
+        assertTrue(engine.completeBeaconDropIn().isNotEmpty())
+        assertFalse(engine.player.navLock.active)
+        assertEquals(1, engine.player.navLock.dropsCompleted)
+
+        // 41. Server clock sync (#944)
+        assertTrue(engine.syncServerClock().isNotEmpty())
+        assertTrue(engine.player.serverClock.synced)
+        assertTrue(engine.player.serverClock.orbitsAligned > 0)
+        assertTrue(engine.orbitalConvergenceReport().isNotEmpty())
+
+        // 42. Capital ship hunt (#945)
+        assertTrue(engine.startCapitalShipHunt(4).isNotEmpty())
+        val hunt = engine.player.wingMissions.last()
+        assertTrue(hunt.isCapitalShipHunt)
+        assertEquals(16_000, hunt.bossHullRemaining)
+        assertTrue(engine.fireCoordinatedVolley(2).contains("Insufficient"))
+        assertTrue(engine.fireCoordinatedVolley(4).isNotEmpty())
+        assertEquals(11_000, hunt.bossHullRemaining)
+        engine.fireCoordinatedVolley(8)
+        engine.fireCoordinatedVolley(8)
+        assertTrue(hunt.completed)
+
+        // 43. Conduct reports (#946)
+        assertTrue(engine.fileBehaviourReport("TROLL-1", "GRIEFING", "Grief", "Grief").isNotEmpty())
+        val report = engine.player.behaviourReports.last()
+        assertTrue(engine.reviewBehaviourReport(report.id).isNotEmpty())
+        assertTrue(report.upheld)
+        assertEquals(25, report.penaltyPoints)
+        val scoreBefore = engine.player.conduct.scorePct
+        assertTrue(engine.commendPilot("KESTREL-3").isNotEmpty())
+        assertTrue(engine.player.conduct.scorePct >= scoreBefore)
+
+        // 44. Cross-platform play (#947)
+        assertTrue(engine.enableCrossPlatformPlay(true).isNotEmpty())
+        assertTrue(engine.player.crossPlayEnabled)
+        engine.enableCrossPlatformPlay(false)
+        assertFalse(engine.player.crossPlayEnabled)
+
+        // 45. Scout probes (#948)
+        assertTrue(engine.deployScoutProbe().isNotEmpty())
+        val probe = engine.player.scoutProbes.last()
+        assertTrue(probe.deployed)
+        assertTrue(engine.pingScoutProbe(probe.id).isNotEmpty())
+        assertTrue(probe.decodedBodies > 0)
+        assertTrue(probe.batteryPct < 100f)
+
+        // 46. Wing radar blips (#949)
+        engine.setSoloMode(false, false)
+        engine.startWingSession(3)
+        assertTrue(engine.buildWingRadarBlips().isNotEmpty())
+        assertEquals(2, engine.player.wingBlips.size)
+        assertEquals(2, engine.player.wingBlipsDrawn)
+        assertTrue(engine.player.wingBlips.all { it.callsign.isNotBlank() })
+
+        // 47. Web portal (#950)
+        assertTrue(engine.publishWebPortal(true).isNotEmpty())
+        assertTrue(engine.player.webPortal.enabled)
+        assertTrue(engine.player.webPortal.publishedMap)
+        assertTrue(engine.publishWebPortal(false).isNotEmpty())
+        assertFalse(engine.player.webPortal.enabled)
+
+        // 48. Heartbeat keeps the session alive
+        repeat(12) { engine.update(0.05f) }
+        assertTrue(engine.player.netPings > 0)
+        assertTrue(engine.player.sessionSeconds > 0f)
+
+        // 49. HUD snapshot group populated
+        val snap = engine.createHudSnapshot()
+        assertTrue(snap.networkHud.pilotsInWing >= 1)
+        assertTrue(snap.networkHud.wingSize == 4)
+        assertEquals(engine.player.netTransport, snap.networkHud.transport)
+        assertTrue(snap.networkHud.wingSize == 4)
+        assertTrue(snap.networkHud.friendsOnline >= 0)
+
+        // 50. Save/load round-trip keeps the whole network surface
+        val json = SaveManager.serializeState(
+            engine.player,
+            engine.missions,
+            engine.storySystems,
+            engine.currentSystem(),
+            engine.wingman,
+            LoadedSettings(Language.EN, gyroEnabled = false, flightAssist = true, muted = true)
+        )
+        val restored = GameEngine(soundEngine = null)
+        SaveManager.deserializeState(json, restored)
+        assertEquals(engine.player.netTransport, restored.player.netTransport)
+        assertEquals(engine.player.sessionPrivacy, restored.player.sessionPrivacy)
+        assertEquals(engine.player.sessionCode, restored.player.sessionCode)
+        assertEquals(engine.player.netPilots.size, restored.player.netPilots.size)
+        assertEquals(engine.player.squadron.tag, restored.player.squadron.tag)
+        assertEquals(engine.player.squadron.protectedSystems.size, restored.player.squadron.protectedSystems.size)
+        assertEquals(engine.player.carrier.owned, restored.player.carrier.owned)
+        assertEquals(engine.player.carrier.tritiumTons, restored.player.carrier.tritiumTons)
+        assertEquals(engine.player.wingMissions.size, restored.player.wingMissions.size)
+        assertEquals(engine.player.arenaMatches.size, restored.player.arenaMatches.size)
+        assertEquals(engine.player.cloudSaves.size, restored.player.cloudSaves.size)
+        assertEquals(
+            engine.player.leaderboard.count { it.isPlayer },
+            restored.player.leaderboard.count { it.isPlayer }
+        )
+        assertEquals(engine.player.ghostBeacons.size, restored.player.ghostBeacons.size)
+        assertEquals(engine.player.firstDiscoveryClaims.size, restored.player.firstDiscoveryClaims.size)
+        assertEquals(engine.player.tradeOffers.size, restored.player.tradeOffers.size)
+        assertEquals(engine.player.playerBounties.size, restored.player.playerBounties.size)
+        assertEquals(engine.player.communityGoals.size, restored.player.communityGoals.size)
+        assertEquals(engine.player.expeditions.size, restored.player.expeditions.size)
+        assertEquals(engine.player.scoutProbes.size, restored.player.scoutProbes.size)
+        assertEquals(engine.player.customScenarios.size, restored.player.customScenarios.size)
+        assertEquals(engine.player.coopStats.supplyUnits, restored.player.coopStats.supplyUnits)
+        assertEquals(engine.player.conduct.reportsFiled, restored.player.conduct.reportsFiled)
+        assertEquals(engine.player.friends.size, restored.player.friends.size)
+        assertEquals(engine.player.notifications.enabled, restored.player.notifications.enabled)
+        assertEquals(engine.player.voiceChannel.rangeMeters, restored.player.voiceChannel.rangeMeters, 0.1f)
+        assertEquals(engine.player.webPortal.enabled, restored.player.webPortal.enabled)
+        assertEquals(engine.player.playGames.gamerTag, restored.player.playGames.gamerTag)
+        assertEquals(engine.player.crossPlayEnabled, restored.player.crossPlayEnabled)
     }
 
 }

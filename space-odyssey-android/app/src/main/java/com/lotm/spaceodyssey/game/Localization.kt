@@ -550,6 +550,8 @@ object Localization {
     fun btnUiDialog(lang: Language) = text(lang, "الواجهة", "INTERFACE")
     fun btnProgressDialog(lang: Language) = text(lang, "التقدم", "PROGRESS")
     fun btnProgressTitle(lang: Language) = text(lang, "التقدّم والمهارات والسمعة", "PROGRESSION, SKILLS & REPUTATION")
+    fun btnNetworkDialog(lang: Language) = text(lang, "الشبكة", "NETWORK")
+    fun btnNetworkTitle(lang: Language) = text(lang, "اللعب الجماعي والخدمات السحابية", "MULTIPLAYER & CLOUD SERVICES")
     fun storyDialogTitle(lang: Language) = text(lang, "القصة والسرد والمهام المتشعبة", "Story, Narrative & Branching Missions")
     fun storyTabChapters(lang: Language) = text(lang, "الفصول", "Chapters")
     fun storyTabContracts(lang: Language) = text(lang, "العقود", "Contracts")

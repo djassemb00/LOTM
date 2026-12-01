@@ -892,6 +892,330 @@ object SaveManager {
         root.put("trfRivals", trfRivalArr)
 
         // ------------------------------------------------------------------
+        // Section 19: Multiplayer & Cloud Services (901-950)
+        // ------------------------------------------------------------------
+        root.put("netOnline", player.networkOnline)
+        root.put("netTransport", player.netTransport.name)
+        root.put("netPrivacy", player.sessionPrivacy.name)
+        root.put("netSessionCode", player.sessionCode)
+        root.put("netCrossPlay", player.crossPlayEnabled)
+        root.put("netSolo", player.soloMode)
+        root.put("netShareDisc", player.shareDiscoveriesAnonymously)
+        root.put("netBeaconsDropped", player.beaconsDropped)
+        root.put("netTradesCompleted", player.tradesCompleted)
+        root.put("netRescuesAnswered", player.rescuesAnswered)
+        root.put("netChatUnread", player.chatUnread)
+        root.put("netChatTranslations", player.chatTranslations)
+        root.put("netDuelsWon", player.duelsWon)
+        root.put("netLanSessions", player.lanSessions)
+        root.put("netLanHost", player.lanHost)
+        root.put("netEconomyStations", player.economySyncedStations)
+        root.put("netPriceReports", player.priceReportsSent)
+        root.put("netExpeditionJoins", player.expeditionJoins)
+        root.put("netCoordinatesShared", player.coordinatesShared)
+        root.put("netPollVotes", player.pollVotes)
+        root.put("netDropsClaimed", player.dropsClaimed)
+        root.put("netProbesDeployed", player.probesDeployed)
+        root.put("netSquadInvites", player.squadInvites)
+        root.put("netOpenPlayCount", player.openPlayEncountered)
+        root.put("netOpenPlayGreetings", player.openPlayGreetings)
+        root.put("netGhostShips", player.netGhostShips)
+        root.put("netGhostReplays", player.ghostReplaysSaved)
+        root.put("netPowerplayMoves", player.powerplayMoves)
+        root.put("netCloudPush", player.cloudPushCount)
+        root.put("netCloudLastSync", player.lastCloudSyncDay)
+        root.put("netCloudConflicts", player.cloudConflictCount)
+        root.put("netLeaderboardRank", player.leaderboardRank)
+        root.put("netSessionSeconds", player.sessionSeconds.toDouble())
+        root.put("netAntiCheatFlags", player.antiCheatFlags)
+        root.put("netMulticrewSeat", player.multicrewSeat)
+        root.put("netMulticrewPilot", player.multicrewPilot)
+
+        val netSquad = JSONObject().apply {
+            put("nameAr", player.squadron.nameAr)
+            put("nameEn", player.squadron.nameEn)
+            put("tag", player.squadron.tag)
+            put("emblem", player.squadron.emblem)
+            put("members", player.squadron.members)
+            put("online", player.squadron.onlineMembers)
+            put("foundedDay", player.squadron.foundedDay)
+            put("treasury", player.squadron.treasuryCredits)
+            put("treasuryMetals", player.squadron.treasuryMetals)
+            put("goalAr", player.squadron.goalAr)
+            put("goalEn", player.squadron.goalEn)
+            put("goalPct", player.squadron.goalPct.toDouble())
+            put("reputation", player.squadron.reputation)
+            put("invitesSent", player.squadron.invitesSent)
+            put("invitesAccepted", player.squadron.invitesAccepted)
+        }
+        root.put("netSquadron", netSquad)
+
+        val netSquadSystems = JSONArray()
+        for (s in player.squadron.protectedSystems) netSquadSystems.put(s)
+        root.put("netProtectedSystems", netSquadSystems)
+
+        root.put("netCarrierOwned", player.carrier.owned)
+        root.put("netCarrierNameAr", player.carrier.nameAr)
+        root.put("netCarrierNameEn", player.carrier.nameEn)
+        root.put("netCarrierTritium", player.carrier.tritiumTons)
+        root.put("netCarrierJumps", player.carrier.jumpsMade)
+        root.put("netCarrierCredits", player.carrier.creditsInvested)
+        root.put("netCarrierMetals", player.carrier.metalsDonated)
+
+        val netPilotsArr = JSONArray()
+        for (p in player.netPilots) {
+            netPilotsArr.put(JSONObject().apply {
+                put("id", p.id)
+                put("callsign", p.callsign)
+                put("hullAr", p.hullAr)
+                put("hullEn", p.hullEn)
+                put("latency", p.latencyMs)
+                put("roleAr", p.roleAr)
+                put("roleEn", p.roleEn)
+                put("host", p.isHost)
+                put("friend", p.isFriend)
+                put("seat", p.inMulticrewSeat)
+            })
+        }
+        root.put("netPilots", netPilotsArr)
+
+        val netFriendsArr = JSONArray()
+        for (f in player.friends) {
+            netFriendsArr.put(JSONObject().apply {
+                put("id", f.id)
+                put("callsign", f.callsign)
+                put("online", f.online)
+                put("blocked", f.blocked)
+                put("lastSeen", f.lastSeenDay)
+            })
+        }
+        root.put("netFriends", netFriendsArr)
+
+        val netWingMissionsArr = JSONArray()
+        for (m in player.wingMissions) {
+            netWingMissionsArr.put(JSONObject().apply {
+                put("id", m.id)
+                put("titleAr", m.titleAr)
+                put("titleEn", m.titleEn)
+                put("required", m.requiredPilots)
+                put("joined", m.joinedPilots)
+                put("progress", m.progressPct.toDouble())
+                put("reward", m.rewardCredits)
+                put("completed", m.completed)
+                put("capital", m.isCapitalShipHunt)
+                put("bossHull", m.bossHullRemaining)
+            })
+        }
+        root.put("netWingMissions", netWingMissionsArr)
+
+        val netArenaArr = JSONArray()
+        for (a in player.arenaMatches) {
+            netArenaArr.put(JSONObject().apply {
+                put("id", a.id)
+                put("nameAr", a.nameAr)
+                put("nameEn", a.nameEn)
+                put("mode", a.mode)
+                put("max", a.maxPilots)
+                put("rounds", a.roundsPlayed)
+                put("wins", a.wins)
+                put("losses", a.losses)
+                put("best", a.bestTimeSec.toDouble())
+                put("points", a.rankedPoints)
+            })
+        }
+        root.put("netArena", netArenaArr)
+
+        val netCloudArr = JSONArray()
+        for (c in player.cloudSaves) {
+            netCloudArr.put(JSONObject().apply {
+                put("id", c.id)
+                put("deviceAr", c.deviceAr)
+                put("deviceEn", c.deviceEn)
+                put("day", c.lastSyncDay)
+                put("size", c.sizeKb)
+                put("version", c.version)
+                put("auto", c.autoSync)
+                put("conflict", c.conflict)
+                put("remote", c.remoteOnly)
+            })
+        }
+        root.put("netCloudSaves", netCloudArr)
+
+        val netLeaderboardArr = JSONArray()
+        for (e in player.leaderboard) {
+            netLeaderboardArr.put(JSONObject().apply {
+                put("id", e.id)
+                put("board", e.boardId)
+                put("callsign", e.callsign)
+                put("score", e.score)
+                put("displayAr", e.displayAr)
+                put("displayEn", e.displayEn)
+                put("build", e.shipBuild)
+                put("ship", e.shipName)
+                put("player", e.isPlayer)
+                put("day", e.day)
+            })
+        }
+        root.put("netLeaderboard", netLeaderboardArr)
+
+        val netClaimsArr = JSONArray()
+        for (c in player.firstDiscoveryClaims) {
+            netClaimsArr.put(JSONObject().apply {
+                put("bodyId", c.bodyId)
+                put("bodyAr", c.bodyNameAr)
+                put("bodyEn", c.bodyNameEn)
+                put("discoverer", c.firstDiscoverer)
+                put("day", c.dayClaimed)
+                put("player", c.isPlayer)
+            })
+        }
+        root.put("netClaims", netClaimsArr)
+
+        val netBeaconsArr = JSONArray()
+        for (b in player.ghostBeacons) {
+            netBeaconsArr.put(JSONObject().apply {
+                put("id", b.id)
+                put("author", b.authorCallsign)
+                put("textAr", b.textAr)
+                put("textEn", b.textEn)
+                put("seed", b.systemSeed)
+                put("kind", b.kind)
+                put("read", b.read)
+                put("age", b.ageDays)
+            })
+        }
+        root.put("netBeacons", netBeaconsArr)
+
+        val netTradesArr = JSONArray()
+        for (t in player.tradeOffers) {
+            netTradesArr.put(JSONObject().apply {
+                put("id", t.id)
+                put("partner", t.partnerCallsign)
+                put("offer", t.offerCredits)
+                put("request", t.requestCredits)
+                put("accepted", t.accepted)
+                put("declined", t.declined)
+                put("day", t.day)
+            })
+        }
+        root.put("netTrades", netTradesArr)
+
+        val netBountiesArr = JSONArray()
+        for (b in player.playerBounties) {
+            netBountiesArr.put(JSONObject().apply {
+                put("id", b.id)
+                put("criminal", b.criminalCallsign)
+                put("amount", b.amountCredits)
+                put("reasonAr", b.reasonAr)
+                put("reasonEn", b.reasonEn)
+                put("postedBy", b.postedBy)
+                put("claimed", b.claimed)
+                put("day", b.dayPosted)
+                put("expires", b.expiresDay)
+            })
+        }
+        root.put("netBounties", netBountiesArr)
+
+        val netGoalsArr = JSONArray()
+        for (g in player.communityGoals) {
+            netGoalsArr.put(JSONObject().apply {
+                put("id", g.id)
+                put("titleAr", g.titleAr)
+                put("titleEn", g.titleEn)
+                put("target", g.globalTarget)
+                put("progress", g.globalProgress)
+                put("participants", g.participantCount)
+                put("mine", g.playerContribution)
+                put("tier", g.tier)
+                put("completed", g.completed)
+            })
+        }
+        root.put("netGoals", netGoalsArr)
+
+        val netExpeditionsArr = JSONArray()
+        for (e in player.expeditions) {
+            netExpeditionsArr.put(JSONObject().apply {
+                put("id", e.id)
+                put("nameAr", e.nameAr)
+                put("nameEn", e.nameEn)
+                put("waypoints", e.waypoints)
+                put("joined", e.pilotsJoined)
+                put("current", e.currentWaypoint)
+                put("launched", e.launched)
+                put("completed", e.completed)
+                put("distance", e.distanceLy.toDouble())
+            })
+        }
+        root.put("netExpeditions", netExpeditionsArr)
+
+        val netProbesArr = JSONArray()
+        for (p in player.scoutProbes) {
+            netProbesArr.put(JSONObject().apply {
+                put("id", p.id)
+                put("owner", p.ownerCallsign)
+                put("deployed", p.deployed)
+                put("sectorAr", p.sectorAr)
+                put("sectorEn", p.sectorEn)
+                put("decoded", p.decodedBodies)
+                put("battery", p.batteryPct.toDouble())
+                put("shared", p.sharedWithTeam)
+            })
+        }
+        root.put("netProbes", netProbesArr)
+
+        val netScenariosArr = JSONArray()
+        for (c in player.customScenarios) {
+            netScenariosArr.put(JSONObject().apply {
+                put("id", c.id)
+                put("nameAr", c.nameAr)
+                put("nameEn", c.nameEn)
+                put("author", c.authorCallsign)
+                put("difficulty", c.difficulty)
+                put("likes", c.likes)
+                put("downloads", c.downloads)
+                put("published", c.published)
+                put("plays", c.playCount)
+            })
+        }
+        root.put("netScenarios", netScenariosArr)
+
+        val netCoop = JSONObject().apply {
+            put("supply", player.coopStats.supplyUnits)
+            put("protection", player.coopStats.protectionMissions)
+            put("discovery", player.coopStats.discoveriesShared)
+            put("rescue", player.coopStats.rescuesAssisted)
+            put("healing", player.coopStats.healingGiven)
+            put("xp", player.coopStats.totalXpAwarded)
+        }
+        root.put("netCoop", netCoop)
+
+        val netConduct = JSONObject().apply {
+            put("score", player.conduct.scorePct.toDouble())
+            put("good", player.conduct.goodRatings)
+            put("bad", player.conduct.badRatings)
+            put("filed", player.conduct.reportsFiled)
+            put("against", player.conduct.reportsAgainst)
+            put("revoked", player.conduct.dockingPrivilegesRevoked)
+            put("commendations", player.conduct.commendations)
+        }
+        root.put("netConduct", netConduct)
+
+        root.put("netNotifyEnabled", player.notifications.enabled)
+        root.put("netNotifyQuiet", player.notifications.quietHours)
+        root.put("netVoiceEnabled", player.voiceChannel.enabled)
+        root.put("netVoiceRange", player.voiceChannel.rangeMeters.toDouble())
+        root.put("netVoiceGate", player.voiceChannel.noiseGatePct.toDouble())
+        root.put("netPortalEnabled", player.webPortal.enabled)
+        root.put("netPortalUrl", player.webPortal.url)
+        root.put("netPortalViews", player.webPortal.views)
+        root.put("netPlayGamesSigned", player.playGames.signedIn)
+        root.put("netPlayGamesTag", player.playGames.gamerTag)
+        root.put("netPlayGamesSync", player.playGames.achievementSyncPct.toDouble())
+        root.put("netSpectatorActive", player.spectatorDrone.active)
+        root.put("netSpectatorTarget", player.spectatorDrone.targetCallsign)
+        root.put("netSpectatorMode", player.spectatorDrone.mode)
+
+        // ------------------------------------------------------------------
         // Section 18: Progression, Skills, Reputation & Achievements (851-900)
         // ------------------------------------------------------------------
         root.put("prgSkillPoints", player.skillPoints)
@@ -2564,6 +2888,374 @@ object SaveManager {
                 )
             }
         }
+
+        // ------------------------------------------------------------------
+        // Section 19: Multiplayer & Cloud Services (901-950)
+        // ------------------------------------------------------------------
+        engine.ensureCloudSaves()
+        engine.ensureLeaderboards()
+        engine.ensureCommunityGoals()
+        player.networkOnline = root.optBoolean("netOnline", false)
+        player.netTransport = NetTransport.entries.firstOrNull { it.name == root.optString("netTransport", "OFFLINE") }
+            ?: NetTransport.OFFLINE
+        player.sessionPrivacy = SessionPrivacy.entries.firstOrNull { it.name == root.optString("netPrivacy", "SOLO") }
+            ?: SessionPrivacy.SOLO
+        player.sessionCode = root.optString("netSessionCode", "")
+        player.crossPlayEnabled = root.optBoolean("netCrossPlay", false)
+        player.soloMode = root.optBoolean("netSolo", true)
+        player.shareDiscoveriesAnonymously = root.optBoolean("netShareDisc", false)
+        player.beaconsDropped = root.optInt("netBeaconsDropped", 0)
+        player.tradesCompleted = root.optInt("netTradesCompleted", 0)
+        player.rescuesAnswered = root.optInt("netRescuesAnswered", 0)
+        player.chatUnread = root.optInt("netChatUnread", 0)
+        player.chatTranslations = root.optInt("netChatTranslations", 0)
+        player.duelsWon = root.optInt("netDuelsWon", 0)
+        player.lanSessions = root.optInt("netLanSessions", 0)
+        player.lanHost = root.optBoolean("netLanHost", false)
+        player.economySyncedStations = root.optInt("netEconomyStations", 0)
+        player.priceReportsSent = root.optInt("netPriceReports", 0)
+        player.expeditionJoins = root.optInt("netExpeditionJoins", 0)
+        player.coordinatesShared = root.optInt("netCoordinatesShared", 0)
+        player.pollVotes = root.optInt("netPollVotes", 0)
+        player.dropsClaimed = root.optInt("netDropsClaimed", 0)
+        player.probesDeployed = root.optInt("netProbesDeployed", 0)
+        player.squadInvites = root.optInt("netSquadInvites", 0)
+        player.openPlayEncountered = root.optInt("netOpenPlayCount", 0)
+        player.openPlayGreetings = root.optInt("netOpenPlayGreetings", 0)
+        player.netGhostShips = root.optInt("netGhostShips", 0)
+        player.ghostReplaysSaved = root.optInt("netGhostReplays", 0)
+        player.powerplayMoves = root.optInt("netPowerplayMoves", 0)
+        player.cloudPushCount = root.optInt("netCloudPush", 0)
+        player.lastCloudSyncDay = root.optInt("netCloudLastSync", 0)
+        player.cloudConflictCount = root.optInt("netCloudConflicts", 0)
+        player.leaderboardRank = root.optInt("netLeaderboardRank", 0)
+        player.sessionSeconds = root.optDouble("netSessionSeconds", 0.0).toFloat()
+        player.antiCheatFlags = root.optInt("netAntiCheatFlags", 0)
+        player.multicrewSeat = root.optString("netMulticrewSeat", "")
+        player.multicrewPilot = root.optString("netMulticrewPilot", "")
+
+        root.optJSONObject("netSquadron")?.let { o ->
+            player.squadron.nameAr = o.optString("nameAr", player.squadron.nameAr)
+            player.squadron.nameEn = o.optString("nameEn", player.squadron.nameEn)
+            player.squadron.tag = o.optString("tag", player.squadron.tag)
+            player.squadron.emblem = o.optString("emblem", player.squadron.emblem)
+            player.squadron.members = o.optInt("members", player.squadron.members)
+            player.squadron.onlineMembers = o.optInt("online", player.squadron.onlineMembers)
+            player.squadron.foundedDay = o.optInt("foundedDay", player.squadron.foundedDay)
+            player.squadron.treasuryCredits = o.optInt("treasury", 0)
+            player.squadron.treasuryMetals = o.optInt("treasuryMetals", 0)
+            player.squadron.goalAr = o.optString("goalAr", player.squadron.goalAr)
+            player.squadron.goalEn = o.optString("goalEn", player.squadron.goalEn)
+            player.squadron.goalPct = o.optDouble("goalPct", 0.0).toFloat()
+            player.squadron.reputation = o.optInt("reputation", 0)
+            player.squadron.invitesSent = o.optInt("invitesSent", 0)
+            player.squadron.invitesAccepted = o.optInt("invitesAccepted", 0)
+        }
+        root.optJSONArray("netProtectedSystems")?.let { arr ->
+            player.squadron.protectedSystems.clear()
+            for (i in 0 until arr.length()) player.squadron.protectedSystems.add(arr.optLong(i))
+        }
+        player.carrier.owned = root.optBoolean("netCarrierOwned", false)
+        player.carrier.nameAr = root.optString("netCarrierNameAr", player.carrier.nameAr)
+        player.carrier.nameEn = root.optString("netCarrierNameEn", player.carrier.nameEn)
+        player.carrier.tritiumTons = root.optInt("netCarrierTritium", 0)
+        player.carrier.jumpsMade = root.optInt("netCarrierJumps", 0)
+        player.carrier.creditsInvested = root.optInt("netCarrierCredits", 0)
+        player.carrier.metalsDonated = root.optInt("netCarrierMetals", 0)
+
+        root.optJSONArray("netPilots")?.let { arr ->
+            player.netPilots.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.netPilots.add(
+                    NetPilot(
+                        id = o.optString("id"),
+                        callsign = o.optString("callsign"),
+                        hullAr = o.optString("hullAr"),
+                        hullEn = o.optString("hullEn"),
+                        latencyMs = o.optInt("latency", 50),
+                        roleAr = o.optString("roleAr"),
+                        roleEn = o.optString("roleEn"),
+                        isHost = o.optBoolean("host", false),
+                        isFriend = o.optBoolean("friend", false),
+                        inMulticrewSeat = o.optString("seat", "")
+                    )
+                )
+            }
+        }
+        root.optJSONArray("netFriends")?.let { arr ->
+            player.friends.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.friends.add(
+                    FriendEntry(
+                        id = o.optString("id"),
+                        callsign = o.optString("callsign"),
+                        online = o.optBoolean("online", false),
+                        blocked = o.optBoolean("blocked", false),
+                        lastSeenDay = o.optInt("lastSeen", 1)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("netWingMissions")?.let { arr ->
+            player.wingMissions.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.wingMissions.add(
+                    WingMission(
+                        id = o.optString("id"),
+                        titleAr = o.optString("titleAr"),
+                        titleEn = o.optString("titleEn"),
+                        requiredPilots = o.optInt("required", 2),
+                        joinedPilots = o.optInt("joined", 0),
+                        progressPct = o.optDouble("progress", 0.0).toFloat(),
+                        rewardCredits = o.optInt("reward", 100_000),
+                        completed = o.optBoolean("completed", false),
+                        isCapitalShipHunt = o.optBoolean("capital", false),
+                        bossHullPoints = o.optInt("bossHull", 0),
+                        bossHullRemaining = o.optInt("bossHull", 0)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("netArena")?.let { arr ->
+            player.arenaMatches.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.arenaMatches.add(
+                    ArenaMatch(
+                        id = o.optString("id"),
+                        nameAr = o.optString("nameAr"),
+                        nameEn = o.optString("nameEn"),
+                        mode = o.optString("mode"),
+                        maxPilots = o.optInt("max", 8),
+                        roundsPlayed = o.optInt("rounds", 0),
+                        wins = o.optInt("wins", 0),
+                        losses = o.optInt("losses", 0),
+                        bestTimeSec = o.optDouble("best", 0.0).toFloat(),
+                        rankedPoints = o.optInt("points", 0)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("netCloudSaves")?.let { arr ->
+            player.cloudSaves.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.cloudSaves.add(
+                    CloudSaveSlot(
+                        id = o.optString("id"),
+                        deviceAr = o.optString("deviceAr"),
+                        deviceEn = o.optString("deviceEn"),
+                        lastSyncDay = o.optInt("day", 0),
+                        sizeKb = o.optInt("size", 240),
+                        version = o.optInt("version", 1),
+                        autoSync = o.optBoolean("auto", true),
+                        conflict = o.optBoolean("conflict", false),
+                        remoteOnly = o.optBoolean("remote", false)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("netLeaderboard")?.let { arr ->
+            player.leaderboard.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.leaderboard.add(
+                    LeaderboardEntry(
+                        id = o.optString("id"),
+                        boardId = o.optString("board"),
+                        callsign = o.optString("callsign"),
+                        score = o.optLong("score", 0L),
+                        displayAr = o.optString("displayAr"),
+                        displayEn = o.optString("displayEn"),
+                        shipBuild = o.optString("build"),
+                        shipName = o.optString("ship"),
+                        isPlayer = o.optBoolean("player", false),
+                        day = o.optInt("day", 1)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("netClaims")?.let { arr ->
+            player.firstDiscoveryClaims.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.firstDiscoveryClaims.add(
+                    FirstDiscoveryClaim(
+                        bodyId = o.optString("bodyId"),
+                        bodyNameAr = o.optString("bodyAr"),
+                        bodyNameEn = o.optString("bodyEn"),
+                        firstDiscoverer = o.optString("discoverer"),
+                        dayClaimed = o.optInt("day", 1),
+                        isPlayer = o.optBoolean("player", false)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("netBeacons")?.let { arr ->
+            player.ghostBeacons.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.ghostBeacons.add(
+                    GhostBeacon(
+                        id = o.optString("id"),
+                        authorCallsign = o.optString("author"),
+                        textAr = o.optString("textAr"),
+                        textEn = o.optString("textEn"),
+                        systemSeed = o.optLong("seed", 0L),
+                        kind = o.optString("kind", "MESSAGE"),
+                        read = o.optBoolean("read", false),
+                        ageDays = o.optInt("age", 1)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("netTrades")?.let { arr ->
+            player.tradeOffers.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.tradeOffers.add(
+                    TradeOffer(
+                        id = o.optString("id"),
+                        partnerCallsign = o.optString("partner"),
+                        offerCredits = o.optInt("offer", 0),
+                        requestCredits = o.optInt("request", 0),
+                        accepted = o.optBoolean("accepted", false),
+                        declined = o.optBoolean("declined", false),
+                        day = o.optInt("day", 1)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("netBounties")?.let { arr ->
+            player.playerBounties.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.playerBounties.add(
+                    PlayerBounty(
+                        id = o.optString("id"),
+                        criminalCallsign = o.optString("criminal"),
+                        amountCredits = o.optInt("amount", 0),
+                        reasonAr = o.optString("reasonAr"),
+                        reasonEn = o.optString("reasonEn"),
+                        postedBy = o.optString("postedBy"),
+                        claimed = o.optBoolean("claimed", false),
+                        dayPosted = o.optInt("day", 1),
+                        expiresDay = o.optInt("expires", 7)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("netGoals")?.let { arr ->
+            player.communityGoals.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.communityGoals.add(
+                    CommunityGoal(
+                        id = o.optString("id"),
+                        titleAr = o.optString("titleAr"),
+                        titleEn = o.optString("titleEn"),
+                        descriptionAr = "",
+                        descriptionEn = "",
+                        globalTarget = o.optLong("target", 1L),
+                        globalProgress = o.optLong("progress", 0L),
+                        participantCount = o.optInt("participants", 0),
+                        playerContribution = o.optLong("mine", 0L),
+                        tier = o.optInt("tier", 1),
+                        completed = o.optBoolean("completed", false)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("netExpeditions")?.let { arr ->
+            player.expeditions.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.expeditions.add(
+                    ExpeditionGroup(
+                        id = o.optString("id"),
+                        nameAr = o.optString("nameAr"),
+                        nameEn = o.optString("nameEn"),
+                        waypoints = o.optInt("waypoints", 8),
+                        pilotsJoined = o.optInt("joined", 0),
+                        currentWaypoint = o.optInt("current", 0),
+                        launched = o.optBoolean("launched", false),
+                        completed = o.optBoolean("completed", false),
+                        distanceLy = o.optDouble("distance", 0.0).toFloat()
+                    )
+                )
+            }
+        }
+        root.optJSONArray("netProbes")?.let { arr ->
+            player.scoutProbes.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.scoutProbes.add(
+                    ScoutProbe(
+                        id = o.optString("id"),
+                        ownerCallsign = o.optString("owner"),
+                        deployed = o.optBoolean("deployed", false),
+                        sectorAr = o.optString("sectorAr"),
+                        sectorEn = o.optString("sectorEn"),
+                        decodedBodies = o.optInt("decoded", 0),
+                        sharedWithTeam = o.optBoolean("shared", true),
+                        batteryPct = o.optDouble("battery", 100.0).toFloat()
+                    )
+                )
+            }
+        }
+        root.optJSONArray("netScenarios")?.let { arr ->
+            player.customScenarios.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.customScenarios.add(
+                    CustomScenario(
+                        id = o.optString("id"),
+                        nameAr = o.optString("nameAr"),
+                        nameEn = o.optString("nameEn"),
+                        authorCallsign = o.optString("author"),
+                        difficulty = o.optInt("difficulty", 2),
+                        likes = o.optInt("likes", 0),
+                        downloads = o.optInt("downloads", 0),
+                        published = o.optBoolean("published", false),
+                        playCount = o.optInt("plays", 0)
+                    )
+                )
+            }
+        }
+        root.optJSONObject("netCoop")?.let { o ->
+            player.coopStats.supplyUnits = o.optInt("supply", 0)
+            player.coopStats.protectionMissions = o.optInt("protection", 0)
+            player.coopStats.discoveriesShared = o.optInt("discovery", 0)
+            player.coopStats.rescuesAssisted = o.optInt("rescue", 0)
+            player.coopStats.healingGiven = o.optInt("healing", 0)
+            player.coopStats.totalXpAwarded = o.optInt("xp", 0)
+        }
+        root.optJSONObject("netConduct")?.let { o ->
+            player.conduct.scorePct = o.optDouble("score", 100.0).toFloat()
+            player.conduct.goodRatings = o.optInt("good", 0)
+            player.conduct.badRatings = o.optInt("bad", 0)
+            player.conduct.reportsFiled = o.optInt("filed", 0)
+            player.conduct.reportsAgainst = o.optInt("against", 0)
+            player.conduct.dockingPrivilegesRevoked = o.optBoolean("revoked", false)
+            player.conduct.commendations = o.optInt("commendations", 0)
+        }
+        player.notifications.enabled = root.optBoolean("netNotifyEnabled", true)
+        player.notifications.quietHours = root.optBoolean("netNotifyQuiet", false)
+        player.voiceChannel.enabled = root.optBoolean("netVoiceEnabled", false)
+        player.voiceChannel.rangeMeters = root.optDouble("netVoiceRange", 5_000.0).toFloat()
+        player.voiceChannel.noiseGatePct = root.optDouble("netVoiceGate", 45.0).toFloat()
+        player.webPortal.enabled = root.optBoolean("netPortalEnabled", false)
+        player.webPortal.url = root.optString("netPortalUrl", player.webPortal.url)
+        player.webPortal.views = root.optInt("netPortalViews", 0)
+        player.playGames.signedIn = root.optBoolean("netPlayGamesSigned", false)
+        player.playGames.gamerTag = root.optString("netPlayGamesTag", "")
+        player.playGames.achievementSyncPct = root.optDouble("netPlayGamesSync", 0.0).toFloat()
+        player.spectatorDrone.active = root.optBoolean("netSpectatorActive", false)
+        player.spectatorDrone.targetCallsign = root.optString("netSpectatorTarget", "")
+        player.spectatorDrone.mode = root.optString("netSpectatorMode", "CHASE")
 
         // ------------------------------------------------------------------
         // Section 18: Progression, Skills, Reputation & Achievements (851-900)
