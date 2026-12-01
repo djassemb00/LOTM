@@ -17700,7 +17700,7 @@ class GameEngine(
                 return Localization.text(
                     language,
                     "لا تملك $amount طناً من المعادن (لديك $held)",
-                    "You do not hold $amountt of metals (have $held)"
+                    "You do not hold ${amount}t of metals (have $held)"
                 )
             }
             player.cargo[ResourceType.RARE_METALS] = held - amount
@@ -17710,7 +17710,7 @@ class GameEngine(
             return Localization.text(
                 language,
                 "تبرعت بـ$amount طناً لبناء محطة الكتيبة (${player.carrier.metalsDonated} طناً إجمالاً)",
-                "Donated $amountt to the squadron station build (${player.carrier.metalsDonated}t total)"
+                "Donated ${amount}t to the squadron station build (${player.carrier.metalsDonated}t total)"
             )
         }
     }
@@ -19065,7 +19065,7 @@ class GameEngine(
                 return Localization.text(language, "صوّتت بالفعل", "You already voted")
             }
             val idx = optionIndex.coerceIn(0, poll.optionsEn.size - 1)
-            poll.votes.set(idx, poll.votes.getOrElse(idx, 0) + 1)
+            poll.votes.set(idx, poll.votes.at(idx, 0) + 1)
             poll.playerVoteIndex = idx
             player.pollVotes += 1
             return pollSummary(pollId)
@@ -19078,7 +19078,7 @@ class GameEngine(
             val poll = player.communityPolls.firstOrNull { it.id == pollId }
                 ?: return Localization.text(language, "استطلاع غير موجود", "Poll not found")
             val rows = (0 until poll.optionsEn.size).joinToString(" · ") { i ->
-                val name = if (language == Language.AR) poll.optionsAr.getOrElse(i) { "?" } else poll.optionsEn.getOrElse(i) { "?" }
+                val name = if (language == Language.AR) poll.optionsAr.at(i) else poll.optionsEn.at(i)
                 "$name ${poll.pctFor(i).toInt()}%"
             }
             val question = if (language == Language.AR) poll.questionAr else poll.questionEn

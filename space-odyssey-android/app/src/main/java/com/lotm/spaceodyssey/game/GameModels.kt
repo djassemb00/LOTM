@@ -6089,7 +6089,9 @@ class LeaderboardEntry(
     val shipName: String = "",
     val isPlayer: Boolean = false,
     val day: Int = 1
-) First-discovery register shared via server. */
+)
+
+/** (#911) First-discovery register shared via server. */
 class FirstDiscoveryClaim(
     val bodyId: String,
     val bodyNameAr: String,
@@ -6408,7 +6410,7 @@ class CommunityPoll(
     fun pctFor(index: Int): Float {
         val total = totalVotes
         if (total <= 0) return 0f
-        return votes.getOrElse(index) { 0 }.toFloat() / total * 100f
+        return votes.at(index, 0).toFloat() / total * 100f
     }
 }
 
@@ -6417,7 +6419,7 @@ class MutableIntList(initial: List<Int> = emptyList()) {
     private val data = initial.toMutableList()
     val size: Int get() = data.size
     fun add(v: Int) { data.add(v) }
-    fun getOrElse(i: Int, def: Int): Int = data.getOrElse(i) { def }
+    fun at(i: Int, def: Int): Int = if (i in data.indices) data[i] else def
     fun set(i: Int, v: Int) { if (i in data.indices) data[i] = v else data.add(v) }
     fun sum(): Int = data.sum()
     fun toList(): List<Int> = data.toList()
