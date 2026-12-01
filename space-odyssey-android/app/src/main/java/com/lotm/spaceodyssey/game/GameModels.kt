@@ -3920,7 +3920,7 @@ enum class StoryPath(val nameAr: String, val nameEn: String) {
 }
 
 /** (#653, #683, #700) A single irreversible moral/story decision. */
-class StoryDecision(
+data class StoryDecision(
     val id: String,
     val chapterIndex: Int,
     val promptAr: String,
