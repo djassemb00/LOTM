@@ -10892,7 +10892,9 @@ class GameEngine(
     /** (#628, #638) Chase down a ghost/stealth contact before it jumps. */
     fun investigateGhostContact(): String {
         synchronized(stateLock) {
-            val ghost = currentSystem().ghostContacts.firstOrNull { !it.vanished }
+            val ghost = currentSystem().ghostContacts
+                .filter { !it.vanished }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
                 ?: return Localization.text(language, "لا إشارات خفية حالياً", "No ghost contacts right now")
             if (ghost.pos.distanceTo(player.pos) > 60_000.0) {
                 return Localization.text(language, "الإشارة بعيدة — اقترب قبل أن تقفز", "Signal is distant — close in before it jumps")
