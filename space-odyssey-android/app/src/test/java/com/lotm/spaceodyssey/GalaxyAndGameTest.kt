@@ -6,6 +6,7 @@ import com.lotm.spaceodyssey.engine.Vec3d
 import com.lotm.spaceodyssey.game.AsteroidClass
 import com.lotm.spaceodyssey.game.RadioBand
 import com.lotm.spaceodyssey.game.MiningLaserType
+import com.lotm.spaceodyssey.game.StoryPath
 import com.lotm.spaceodyssey.game.IffStatus
 import com.lotm.spaceodyssey.game.GhostContact
 import com.lotm.spaceodyssey.game.TrafficIncident
@@ -2160,6 +2161,201 @@ class GalaxyAndGameTest {
         assertTrue(restored.player.trafficLogEntries.isNotEmpty())
         assertTrue(restored.player.trafficScanCount >= 1)
         assertTrue(restored.player.wakeScansMade >= 1)
+    }
+
+
+    @Test
+    fun testSection14StoryNarrativeAndBranchingMissions() {
+        val engine = GameEngine(soundEngine = null)
+        engine.player.credits = 600_000
+        engine.player.hullType = ShipHullType.TITAN
+        engine.player.hull = engine.player.maxHull()
+        engine.setActiveSystemDirect(engine.storySystems[1])
+        val sys = engine.currentSystem()
+        engine.player.pos = engine.initialSpawnPos(sys)
+        engine.update(0.05f)
+
+        // 1. 21-chapter campaign with a prologue cinematic (#651, #652, #689)
+        assertTrue(engine.player.storyChapters.size >= 21)
+        assertTrue(engine.player.storyChapters.first().unlocked)
+        assertTrue(engine.activeChapter() != null)
+        val cinematic = engine.playCinematic()
+        assertTrue(cinematic.isNotEmpty())
+        assertTrue(sys.cinematics.any { it.playing || it.played })
+        repeat(30) { engine.update(0.1f) }
+
+        // 2. Chapter advancement pays out and unlocks the next chapter (#651)
+        val before = engine.player.storyChaptersCompleted
+        val advance = engine.advanceStoryChapter(3)
+        assertTrue(advance.isNotEmpty())
+        assertTrue(engine.player.storyChaptersCompleted > before)
+        assertTrue(engine.player.storyChapters[1].unlocked)
+
+        // 3. Fateful moral decisions change the path and record titles (#653, #683)
+        val decision = engine.makeStoryDecision(1)
+        assertTrue(decision.isNotEmpty())
+        assertTrue(engine.player.storyDecisions.isNotEmpty())
+        assertTrue(engine.player.storyPath == StoryPath.NOTORIOUS_CORSAIR || engine.player.storyPath == StoryPath.INEXPERIENCED_EXPLORER)
+        assertTrue(engine.storyDecisionOptions(0).size == 3)
+
+        // 4. Branching contracts: accept and complete one for credits (#655, #669)
+        assertTrue(engine.player.storyContracts.isNotEmpty())
+        val contract = engine.player.storyContracts.first { !it.accepted && !it.completed }
+        assertTrue(engine.acceptStoryContract(contract.id).isNotEmpty())
+        val creditsBefore = engine.player.credits
+        val result = engine.progressStoryContract(contract.kind, contract.targetCount)
+        assertTrue(result.isNotEmpty())
+        assertTrue(contract.completed)
+        assertTrue(engine.player.credits > creditsBefore)
+        assertTrue(engine.player.contractsCompletedTotal >= 1)
+
+        // 5. Betrayal path pays more but costs reputation (#692)
+        val live = engine.player.storyContracts.firstOrNull { !it.completed && !it.failed } ?: contract
+        live.completed = false
+        live.accepted = true
+        assertTrue(engine.betrayStoryContract().isNotEmpty())
+        assertTrue(engine.player.betrayalOffers.isNotEmpty())
+        val payBefore = engine.player.credits
+        assertTrue(engine.confirmBetrayal(0).isNotEmpty())
+        assertTrue(engine.player.credits > payBefore)
+        assertTrue(engine.player.contractsBetrayedTotal >= 1)
+
+        // 6. Timed contracts expire and fail (#668, #658)
+        val timed = engine.player.storyContracts.firstOrNull { it.timerTotalSeconds > 0f }
+        assertTrue(timed != null)
+        timed!!.accepted = true
+        timed.completed = false
+        timed.failed = false
+        timed.timerSeconds = 0.01f
+        repeat(10) { engine.update(0.05f) }
+        assertTrue(timed.failed)
+
+        // 7. Companions gain loyalty through personal quests (#654)
+        assertTrue(engine.player.companions.size >= 4)
+        val comp = engine.player.companions.first()
+        assertTrue(engine.progressCompanionQuest(comp.id).isNotEmpty())
+        assertTrue(comp.loyaltyPoints > 0)
+        assertTrue(comp.loyaltyLevel >= 0)
+
+        // 8. Captain's log and inbox fill from gameplay (#671, #679)
+        assertTrue(engine.player.captainLog.isNotEmpty())
+        assertTrue(engine.todaysCaptainLog().isNotEmpty())
+        assertTrue(engine.readNextInboxMessage().isNotEmpty())
+        assertTrue(engine.player.inboxMessages.any { it.read })
+
+        // 9. Cantina rumours lead to real treasure (#672)
+        assertTrue(sys.cantinaRumors.isNotEmpty())
+        assertTrue(engine.hearCantinaRumor().isNotEmpty())
+        val rumor = sys.cantinaRumors.first { it.investigated }
+        engine.player.pos = rumor.treasurePos + Vec3d(0.0, 0.0, 500.0)
+        val treasureCredits = engine.player.credits
+        assertTrue(engine.digRumorTreasure().isNotEmpty())
+        assertTrue(engine.player.credits > treasureCredits)
+        assertTrue(engine.player.rumorsClaimed >= 1)
+
+        // 10. Black box recovery plays the final log (#665)
+        val box = sys.blackBoxLogs.first()
+        engine.player.pos = box.pos + Vec3d(0.0, 0.0, 400.0)
+        val bb = engine.recoverBlackBox()
+        assertTrue(bb.isNotEmpty())
+        assertTrue(engine.player.blackBoxesRecovered >= 1)
+        assertTrue(box.recovered)
+
+        // 11. Random encounters resolve with choices (#664)
+        val enc = sys.storyEncounters.firstOrNull { !it.resolved }
+        assertTrue(enc != null)
+        engine.player.pos = enc!!.pos + Vec3d(0.0, 0.0, 600.0)
+        assertTrue(engine.resolveSpaceEncounter(0).isNotEmpty())
+        assertTrue(enc.resolved)
+        assertTrue(engine.player.encounterCount >= 1)
+
+        // 12. Cipher puzzles open derelict vaults (#670)
+        val puzzle = engine.player.cipherPuzzles.first { !it.solved }
+        for (d in puzzle.sequence) engine.enterCipherDigit(d)
+        assertTrue(puzzle.solved)
+        assertTrue(engine.player.cipherLocksOpened >= 1)
+
+        // 13. Historic relics, flashbacks and museum donations (#677, #678, #685)
+        val relic = sys.historicRelics.first()
+        engine.player.pos = relic.pos + Vec3d(0.0, 0.0, 600.0)
+        val relicMsg = engine.scanHistoricRelic()
+        assertTrue(relicMsg.isNotEmpty())
+        assertTrue(engine.player.flashbacksSeen >= 1)
+        assertTrue(engine.player.historicRelicsScanned.isNotEmpty())
+        assertTrue(engine.donateRelicToMuseum().isNotEmpty())
+        assertTrue(engine.player.museumExhibits.isNotEmpty())
+
+        // 14. Ship AI develops a personality (#684)
+        val aiStart = engine.player.shipAi.trustLevel
+        assertTrue(engine.talkToShipAi("joke").isNotEmpty())
+        assertTrue(engine.player.shipAi.trustLevel > aiStart)
+        assertTrue(engine.player.shipAi.lastRemarkEn.isNotEmpty())
+        assertTrue(engine.player.shipAi.learnedStyle.isNotEmpty())
+
+        // 15. Negotiated surrender avoids a kill (#681)
+        val enemy = sys.enemies.firstOrNull { it.alive }
+        if (enemy != null) {
+            enemy.hp = enemy.maxHp * 0.2f
+            engine.player.pos = enemy.pos + Vec3d(0.0, 0.0, 1_000.0)
+            assertTrue(engine.negotiateEnemySurrender().isNotEmpty())
+            assertTrue(enemy.surrendered)
+        }
+
+        // 16. Special contract types: prototype, satellite, radiation, ecology, photo (#682, #686, #691, #694, #673)
+        assertTrue(engine.testPrototypeHull().isNotEmpty())
+        assertTrue(engine.recoverFallingSatellite().isNotEmpty())
+        assertTrue(engine.rescueIrradiatedCrew().isNotEmpty())
+        assertTrue(engine.restoreBiosphereEcology().isNotEmpty())
+        assertTrue(engine.photoSurveyBody().isNotEmpty())
+        assertTrue(engine.player.prototypesTested >= 1)
+        assertTrue(engine.player.satellitesRecovered >= 1)
+        assertTrue(engine.player.ecologyProjectsDone >= 1)
+        assertTrue(engine.player.photoSurveyBodies.isNotEmpty())
+
+        // 17. Unique merchant trades an ancient key (#693)
+        assertTrue(engine.player.uniqueMerchant != null)
+        engine.player.credits = 200_000
+        assertTrue(engine.dealWithUniqueMerchant().isNotEmpty())
+        assertTrue(engine.player.ancientKeys.keysFound >= 1)
+
+        // 18. Endgame crisis: trigger, unite factions, resolve (#674, #700)
+        assertTrue(engine.triggerGalacticCrisis().isNotEmpty())
+        assertTrue(engine.player.crisisState.active)
+        repeat(5) { engine.uniteFactionForCrisis(MajorFaction.TERRAN_ALLIANCE) }
+        assertTrue(engine.player.crisisState.factionsUnited >= 5)
+        assertTrue(engine.resolveGalacticCrisis().isNotEmpty())
+        assertTrue(engine.player.crisisState.resolved)
+        assertTrue(engine.player.crisisState.victory)
+        assertTrue(engine.player.endlessModeUnlocked)
+
+        // 19. HUD snapshot exposes the story surface (#651, #679, #700)
+        engine.update(0.05f)
+        val snap = engine.createHudSnapshot()
+        assertTrue(snap.storyHud.chaptersCompleted >= 1)
+        assertTrue(snap.storyHud.storyPathLabel != null)
+        assertTrue(snap.storyHud.contractsAvailable >= 0)
+        assertTrue(snap.storyHud.relicsScanned >= 1)
+        assertTrue(snap.storyHud.ancientKeysFound >= 1)
+        assertTrue(snap.storyHud.shipAiTrust >= 1)
+        assertTrue(snap.storyHud.endlessModeUnlocked)
+
+        // 20. Save/load round-trip keeps the campaign state
+        val json = SaveManager.serializeState(
+            engine.player,
+            engine.missions,
+            engine.storySystems,
+            engine.currentSystem(),
+            engine.wingman,
+            LoadedSettings(Language.EN, gyroEnabled = false, flightAssist = true, muted = true)
+        )
+        val restored = GameEngine(soundEngine = null)
+        SaveManager.deserializeState(json, restored)
+        assertTrue(restored.player.storyChapters.isNotEmpty())
+        assertTrue(restored.player.storyChaptersCompleted >= 1)
+        assertTrue(restored.player.storyDecisions.isNotEmpty())
+        assertTrue(restored.player.captainLog.isNotEmpty())
+        assertTrue(restored.player.ancientKeys.keysFound >= 1)
+        assertTrue(restored.player.crisisState.resolved)
     }
 
 }

@@ -3960,4 +3960,363 @@ object OverlayDialogs {
         dialog.show()
     }
 
+
+    // =========================================================================
+    // Section 14: Story, Narrative & Branching Missions dialog (651-700)
+    // =========================================================================
+    fun showStoryDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
+        engine.clearHeldInputs()
+        engine.paused = true
+        val lang = engine.language
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF0A0710.toInt())
+            setPadding(24, 18, 24, 14)
+            layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        root.addView(makeText(ctx, Localization.storyDialogTitle(lang), 16f, 0xFFA855F7.toInt(), true))
+        val statusTv = makeText(ctx, "", 11.5f, 0xFF94A3B8.toInt())
+        root.addView(statusTv)
+        val tabRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        root.addView(tabRow)
+        val bodyScroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (ctx.resources.displayMetrics.heightPixels * 0.56f).toInt().coerceAtLeast(300)
+            ).apply { topMargin = 10 }
+        }
+        val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        bodyScroll.addView(body)
+        root.addView(bodyScroll)
+
+        val shortAr = listOf("فصول", "عقود", "رفاق", "مجلة", "بريد", "أسرار")
+        val shortEn = listOf("CHAPTERS", "CONTRACTS", "CREW", "LOG", "INBOX", "SECRETS")
+        var activeTab = 0
+        lateinit var dialog: AlertDialog
+
+        fun infoCard(txt: String, stroke: Int = 0xFF1E293B.toInt()) {
+            val tv = makeText(ctx, txt, 11.5f, 0xFFF1F5F9.toInt())
+            tv.background = sciFiCardBg(0xFF120A1C.toInt(), stroke)
+            tv.setPadding(14, 10, 14, 10)
+            tv.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 8 }
+            body.addView(tv)
+        }
+
+        fun sectionTitle(txt: String, color: Int = 0xFFA855F7.toInt()) {
+            body.addView(makeText(ctx, txt, 13f, color, true).apply { setPadding(0, 6, 0, 4) })
+        }
+
+        fun actionButton(label: String, color: Int = 0xFF6D28D9.toInt(), onAction: () -> String) {
+            val b = makeButton(ctx, label, bgColor = color) {
+                statusTv.text = onAction()
+                onSaved()
+            }
+            b.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 6 }
+            body.addView(b)
+        }
+
+        fun refreshStatus() {
+            val p = engine.player
+            statusTv.text = Localization.text(
+                lang,
+                "الفصل ${p.storyChaptersCompleted + 1}/21 · المسار: ${Localization.text(lang, p.storyPath.nameAr, p.storyPath.nameEn)} · عقود ${p.contractsCompletedTotal} · مفاتيح ${p.ancientKeys.keysFound}/${p.ancientKeys.keysTotal}",
+                "Chapter ${p.storyChaptersCompleted + 1}/21 · path: ${p.storyPath.nameEn} · contracts ${p.contractsCompletedTotal} · keys ${p.ancientKeys.keysFound}/${p.ancientKeys.keysTotal}"
+            )
+        }
+
+        fun buildTab() {
+            body.removeAllViews()
+            val p = engine.player
+            val sys = engine.currentSystem()
+            when (activeTab) {
+                0 -> {
+                    val chapter = engine.activeChapter()
+                    sectionTitle(Localization.storyTabChapters(lang))
+                    if (chapter != null) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${chapter.titleAr}\n${chapter.synopsisAr}\n\nالهدف: ${chapter.objectiveAr}\nالتقدم: ${chapter.objectiveProgress}/${chapter.objectiveTarget}",
+                                "${chapter.titleEn}\n${chapter.synopsisEn}\n\nObjective: ${chapter.objectiveEn}\nProgress: ${chapter.objectiveProgress}/${chapter.objectiveTarget}"
+                            ), 0xFFA855F7.toInt()
+                        )
+                        val options = engine.storyDecisionOptions(chapter.index)
+                        val alreadyDecided = p.storyDecisions.any { it.chapterIndex == chapter.index }
+                        if (!alreadyDecided) {
+                            sectionTitle(Localization.text(lang, "قرار مصيري", "Fateful Decision"), 0xFFF59E0B.toInt())
+                            infoCard(Localization.text(lang, options.first().promptAr, options.first().promptEn))
+                            for ((i, opt) in options.withIndex()) {
+                                actionButton(Localization.text(lang, opt.choiceAr, opt.choiceEn)) {
+                                    engine.makeStoryDecision(i)
+                                }
+                            }
+                        } else {
+                            val dec = p.storyDecisions.first { it.chapterIndex == chapter.index }
+                            infoCard(
+                                Localization.text(
+                                    lang,
+                                    "قرارك: ${dec.choiceAr}\n${dec.consequencesAr}",
+                                    "Your choice: ${dec.choiceEn}\n${dec.consequencesEn}"
+                                ), 0xFF22C55E.toInt()
+                            )
+                        }
+                        actionButton(Localization.btnAdvanceChapter(lang)) { engine.advanceStoryChapter(1) }
+                    } else {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "أكملت كل الفصول! ${if (p.endlessModeUnlocked) Localization.storyEndlessUnlocked(lang) else ""}",
+                                "All chapters complete! ${if (p.endlessModeUnlocked) Localization.storyEndlessUnlocked(lang) else ""}"
+                            ), 0xFF22C55E.toInt()
+                        )
+                    }
+                    actionButton(Localization.btnPlayCinematic(lang), 0xFF7C3AED.toInt()) { engine.playCinematic() }
+                    for (c in sys.cinematics.takeLast(3)) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${c.titleAr} · ${c.durationSeconds.toInt()} ث ${if (c.played) "✓" else ""}",
+                                "${c.titleEn} · ${c.durationSeconds.toInt()} s ${if (c.played) "✓" else ""}"
+                            )
+                        )
+                    }
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "قرارات: ${p.storyDecisions.size} · ألقاب: ${p.storyTitlesEarned.size} · شرف: ${p.storyHonourPoints}",
+                            "decisions: ${p.storyDecisions.size} · titles: ${p.storyTitlesEarned.size} · honour: ${p.storyHonourPoints}"
+                        )
+                    )
+                }
+                1 -> {
+                    sectionTitle(Localization.storyTabContracts(lang))
+                    if (p.storyContracts.isEmpty()) infoCard(Localization.storyNoContracts(lang))
+                    // (#695) Contracts grouped by track.
+                    val grouped = p.storyContracts.groupBy { it.kind.trackAr }
+                    for ((track, list) in grouped) {
+                        sectionTitle(Localization.text(lang, track, list.first().kind.trackEn), 0xFF38BDF8.toInt())
+                        for (c in list.take(6)) {
+                            val state = when {
+                                c.completed -> "✔"
+                                c.failed -> "✖"
+                                c.accepted -> "⏳"
+                                else -> "•"
+                            }
+                            infoCard(
+                                Localization.text(
+                                    lang,
+                                    "$state ${c.titleAr}\n${c.briefAr}\n${c.rewardCredits} CR · ${c.progress}/${c.targetCount}" +
+                                        (if (c.timerTotalSeconds > 0f) " · ⏱ ${c.timerSeconds.toInt()} ث" else ""),
+                                    "$state ${c.titleEn}\n${c.briefEn}\n${c.rewardCredits} CR · ${c.progress}/${c.targetCount}" +
+                                        (if (c.timerTotalSeconds > 0f) " · ⏱ ${c.timerSeconds.toInt()} s" else "")
+                                ), if (c.completed) 0xFF22C55E.toInt() else if (c.failed) 0xFFEF4444.toInt() else 0xFF1E293B.toInt()
+                            )
+                            if (!c.accepted && !c.completed && !c.failed) {
+                                actionButton(Localization.btnAcceptContract(lang, Localization.text(lang, c.titleAr, c.titleEn))) {
+                                    engine.acceptStoryContract(c.id)
+                                }
+                            }
+                        }
+                    }
+                    actionButton(Localization.btnBetrayContract(lang), 0xFFEF4444.toInt()) { engine.betrayStoryContract() }
+                    for ((i, off) in p.betrayalOffers.withIndex()) {
+                        if (off.accepted) continue
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "عرض ${off.rivalNameAr}: ${off.payoutCredits} CR مقابل خيانة العقد (-${off.reputationCost} سمعة)",
+                                "${off.rivalNameEn} offer: ${off.payoutCredits} CR to betray the contract (-${off.reputationCost} rep)"
+                            ), 0xFFEF4444.toInt()
+                        )
+                        actionButton(Localization.btnConfirmBetrayal(lang), 0xFFB91C1C.toInt()) { engine.confirmBetrayal(i) }
+                    }
+                    sectionTitle(Localization.text(lang, "عقود خاصة", "Special Contracts"), 0xFFF59E0B.toInt())
+                    actionButton(Localization.btnPrototype(lang)) { engine.testPrototypeHull() }
+                    actionButton(Localization.btnSatelliteRescue(lang)) { engine.recoverFallingSatellite() }
+                    actionButton(Localization.btnRadiationRescue(lang), 0xFFEF4444.toInt()) { engine.rescueIrradiatedCrew() }
+                    actionButton(Localization.btnEcology(lang), 0xFF22C55E.toInt()) { engine.restoreBiosphereEcology() }
+                    actionButton(Localization.btnPhotoSurvey(lang)) { engine.photoSurveyBody() }
+                    actionButton(Localization.btnNegotiate(lang), 0xFF0E7490.toInt()) { engine.negotiateEnemySurrender() }
+                }
+                2 -> {
+                    sectionTitle(Localization.storyTabCompanions(lang))
+                    for (c in p.companions) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${c.nameAr} — ${c.roleAr}\n${c.backstoryAr}\nولاء ${c.loyaltyLevel}/4 (${c.loyaltyPoints}/100)${if (c.personalQuestDone) " · مهمته الشخصية مكتملة ✓" else ""}",
+                                "${c.nameEn} — ${c.roleEn}\n${c.backstoryEn}\nloyalty ${c.loyaltyLevel}/4 (${c.loyaltyPoints}/100)${if (c.personalQuestDone) " · personal quest done ✓" else ""}"
+                            ), 0xFF38BDF8.toInt()
+                        )
+                        actionButton(Localization.btnCompanionQuest(lang, Localization.text(lang, c.nameAr, c.nameEn))) {
+                            engine.progressCompanionQuest(c.id)
+                        }
+                    }
+                    sectionTitle("${p.shipAi.name}", 0xFFA855F7.toInt())
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "ذكاء السفينة: ثقة ${p.shipAi.trustLevel}/100 · أسلوب ${p.shipAi.learnedStyle}\n" +
+                                "فكاهة ${p.shipAi.humourPct}% · رسمية ${p.shipAi.formalityPct}% · قتالية ${p.shipAi.combatBiasPct}%\n" +
+                                "محادثات: ${p.shipAi.conversationCount}",
+                            "Ship AI: trust ${p.shipAi.trustLevel}/100 · style ${p.shipAi.learnedStyle}\n" +
+                                "humour ${p.shipAi.humourPct}% · formality ${p.shipAi.formalityPct}% · combat ${p.shipAi.combatBiasPct}%\n" +
+                                "conversations: ${p.shipAi.conversationCount}"
+                        ), 0xFFA855F7.toInt()
+                    )
+                    actionButton(Localization.btnTalkAi(lang), 0xFF7C3AED.toInt()) { engine.talkToShipAi("status") }
+                    actionButton(Localization.btnAiJoke(lang)) { engine.talkToShipAi("joke") }
+                }
+                3 -> {
+                    sectionTitle(Localization.storyTabLog(lang))
+                    val today = engine.todaysCaptainLog()
+                    if (today.isEmpty()) infoCard(Localization.storyLogEmpty(lang), 0xFF334155.toInt())
+                    for (e in today.take(12)) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "[يوم ${e.day}] ${e.kindAr} — ${e.systemNameAr}\n${e.bodyAr}",
+                                "[Day ${e.day}] ${e.kindEn} — ${e.systemNameEn}\n${e.bodyEn}"
+                            )
+                        )
+                    }
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "إجمالي المدخلات: ${p.captainLog.size} · اليوم: ${today.size}",
+                            "total entries: ${p.captainLog.size} · today: ${today.size}"
+                        )
+                    )
+                }
+                4 -> {
+                    sectionTitle(Localization.storyTabInbox(lang))
+                    val unread = p.inboxMessages.count { !it.read }
+                    infoCard(
+                        Localization.text(lang, "رسائل غير مقروءة: $unread", "unread messages: $unread"),
+                        if (unread > 0) 0xFFF59E0B.toInt() else 0xFF334155.toInt()
+                    )
+                    actionButton(Localization.btnReadInbox(lang)) { engine.readNextInboxMessage() }
+                    for (m in p.inboxMessages.take(8)) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${if (m.read) "✓" else "●"} ${m.senderAr}: ${m.subjectAr}\n${m.bodyAr}",
+                                "${if (m.read) "✓" else "●"} ${m.senderEn}: ${m.subjectEn}\n${m.bodyEn}"
+                            ), if (m.read) 0xFF334155.toInt() else 0xFFF59E0B.toInt()
+                        )
+                    }
+                }
+                else -> {
+                    sectionTitle(Localization.storyTabMysteries(lang))
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "مفاتيح الحضارة: ${p.ancientKeys.keysFound}/${p.ancientKeys.keysTotal}\n" +
+                                "رموز مفكوكة: ${p.ancientKeys.glyphsDecoded}/${p.ancientKeys.glyphsTotal}\n" +
+                                "إحداثيات البوابة: ${if (p.ancientKeys.gateCoordinatesKnown) "معروفة ✓" else "مجهولة"}",
+                            "Ancient keys: ${p.ancientKeys.keysFound}/${p.ancientKeys.keysTotal}\n" +
+                                "glyphs decoded: ${p.ancientKeys.glyphsDecoded}/${p.ancientKeys.glyphsTotal}\n" +
+                                "gate coordinates: ${if (p.ancientKeys.gateCoordinatesKnown) "known ✓" else "unknown"}"
+                        ), 0xFFA855F7.toInt()
+                    )
+                    actionButton(Localization.btnCantinaRumor(lang)) { engine.hearCantinaRumor() }
+                    actionButton(Localization.btnDigTreasure(lang), 0xFFF59E0B.toInt()) { engine.digRumorTreasure() }
+                    actionButton(Localization.btnRecoverBlackBox(lang)) { engine.recoverBlackBox() }
+                    for (enc in sys.storyEncounters.filter { !it.resolved }.take(2)) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${enc.titleAr}\n${enc.descriptionAr}\n${(enc.pos.distanceTo(p.pos) / 1000.0).toInt()} كم",
+                                "${enc.titleEn}\n${enc.descriptionEn}\n${(enc.pos.distanceTo(p.pos) / 1000.0).toInt()} km"
+                            )
+                        )
+                        for (i in enc.optionEn.indices) {
+                            actionButton(Localization.text(lang, enc.optionAr.getOrElse(i) { "?" }, enc.optionEn[i])) {
+                                engine.resolveSpaceEncounter(i)
+                            }
+                        }
+                    }
+                    sectionTitle(Localization.text(lang, "أقفال الشيفرة", "Cipher Locks"), 0xFF38BDF8.toInt())
+                    val puzzle = p.cipherPuzzles.firstOrNull { !it.solved }
+                    if (puzzle != null) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${puzzle.siteNameAr} — أدخل ${puzzle.sequence.size} أرقام بالترتيب الصحيح (${puzzle.entered.size}/${puzzle.sequence.size})",
+                                "${puzzle.siteNameEn} — enter ${puzzle.sequence.size} digits in order (${puzzle.entered.size}/${puzzle.sequence.size})"
+                            )
+                        )
+                        for (d in 1..4) {
+                            actionButton(Localization.btnCipherDigit(lang, d), 0xFF1E293B.toInt()) {
+                                engine.enterCipherDigit(d)
+                            }
+                        }
+                    }
+                    sectionTitle(Localization.text(lang, "آثار ومعارض", "Relics & Museum"), 0xFFF59E0B.toInt())
+                    actionButton(Localization.btnScanRelic(lang)) { engine.scanHistoricRelic() }
+                    actionButton(Localization.btnDonateRelic(lang), 0xFF22C55E.toInt()) { engine.donateRelicToMuseum() }
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "آثار ممسوحة: ${p.historicRelicsScanned.size} · معروضات المتحف: ${p.museumExhibits.size}\n" +
+                                "سفن جيلية: ${p.generationShipsFound} · صناديق سوداء: ${p.blackBoxesRecovered}",
+                            "relics scanned: ${p.historicRelicsScanned.size} · museum exhibits: ${p.museumExhibits.size}\n" +
+                                "generation ships: ${p.generationShipsFound} · black boxes: ${p.blackBoxesRecovered}"
+                        )
+                    )
+                    p.uniqueMerchant?.let { m ->
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${m.nameAr} — ${m.specialtyAr}\nيعرض ${m.offerItemAr} مقابل ${m.offerCredits} CR",
+                                "${m.nameEn} — ${m.specialtyEn}\noffers ${m.offerItemEn} for ${m.offerCredits} CR"
+                            ), 0xFF22C55E.toInt()
+                        )
+                        actionButton(Localization.btnUniqueMerchant(lang), 0xFF166534.toInt()) { engine.dealWithUniqueMerchant() }
+                    }
+                    sectionTitle(Localization.text(lang, "أزمة المجرة", "Galactic Crisis"), 0xFFEF4444.toInt())
+                    actionButton(Localization.btnCrisisStart(lang), 0xFFB91C1C.toInt()) { engine.triggerGalacticCrisis() }
+                    actionButton(Localization.btnCrisisUnite(lang), 0xFF0E7490.toInt()) {
+                        engine.uniteFactionForCrisis(sys.controllingFaction)
+                    }
+                    actionButton(Localization.btnCrisisResolve(lang), 0xFFF59E0B.toInt()) { engine.resolveGalacticCrisis() }
+                }
+            }
+            refreshStatus()
+        }
+
+        fun rebuildTabs() {
+            tabRow.removeAllViews()
+            for (i in shortAr.indices) {
+                val b = makeButton(
+                    ctx,
+                    Localization.text(lang, shortAr[i], shortEn[i]),
+                    bgColor = if (i == activeTab) 0xFF6D28D9.toInt() else 0xFF1E293B.toInt()
+                ) {
+                    activeTab = i
+                    rebuildTabs()
+                    buildTab()
+                }
+                b.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 4 }
+                tabRow.addView(b)
+            }
+        }
+
+        rebuildTabs()
+        buildTab()
+        dialog = AlertDialog.Builder(ctx)
+            .setView(root)
+            .setPositiveButton(Localization.text(lang, "إغلاق", "CLOSE"), null)
+            .create()
+        dialog.setOnDismissListener {
+            engine.paused = false
+            onSaved()
+        }
+        dialog.show()
+    }
+
 }

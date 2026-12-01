@@ -1415,7 +1415,14 @@ class StarSystem(
     var sectorWarWinner: MajorFaction? = null,
     var orbitalLaneDayHour: Float = 8f,
     var lootDebrisCount: Int = 0,
-    var aiSkill: AiSkillProfile = AiSkillProfile(1, 55, 45, 30, 1.1f, 15)
+    var aiSkill: AiSkillProfile = AiSkillProfile(1, 55, 45, 30, 1.1f, 15),
+    // Section 14: Story, Narrative & Branching Missions (651-700)
+    val storyEncounters: MutableList<SpaceEncounter> = mutableListOf(),
+    val blackBoxLogs: MutableList<BlackBoxLog> = mutableListOf(),
+    val cantinaRumors: MutableList<CantinaRumor> = mutableListOf(),
+    val historicRelics: MutableList<HistoricRelic> = mutableListOf(),
+    val inboxMessages: MutableList<InboxMessage> = mutableListOf(),
+    val cinematics: MutableList<CinematicScene> = mutableListOf()
 ) {
     val sunPos: Vec3d = Vec3d.ZERO
 
@@ -1868,6 +1875,53 @@ class PlayerState {
     var aiSkillProfile: AiSkillProfile = AiSkillProfile(1, 55, 45, 30, 1.1f, 15)
     var lastTrafficTickDay: Int = 0
     var trafficReputation: Int = 0
+    // Section 14: Story, Narrative & Branching Missions (651-700)
+    var storyPath: StoryPath = StoryPath.INEXPERIENCED_EXPLORER
+    var storyChapterIndex: Int = 0
+    var storyChaptersCompleted: Int = 0
+    var storyDecisions: MutableList<StoryDecision> = mutableListOf()
+    var storyChapters: MutableList<StoryChapter> = mutableListOf()
+    var storyContracts: MutableList<StoryContract> = mutableListOf()
+    var companions: MutableList<CompanionCharacter> = mutableListOf()
+    var captainLog: MutableList<CaptainLogEntry> = mutableListOf()
+    var inboxMessages: MutableList<InboxMessage> = mutableListOf()
+    var cipherPuzzles: MutableList<CipherPuzzle> = mutableListOf()
+    var museumExhibits: MutableList<MuseumExhibit> = mutableListOf()
+    var historicRelicsScanned: MutableList<String> = mutableListOf()
+    var blackBoxesRecovered: Int = 0
+    var generationShipsFound: Int = 0
+    var rumorsInvestigated: Int = 0
+    var rumorsClaimed: Int = 0
+    var contractsCompletedTotal: Int = 0
+    var contractsBetrayedTotal: Int = 0
+    var escortsCompleted: Int = 0
+    var stealthMissionsDone: Int = 0
+    var evacuationMissionsDone: Int = 0
+    var waveDefenseWaves: Int = 0
+    var assassinationsTimed: Int = 0
+    var deliveriesOnTime: Int = 0
+    var vipTransportsDone: Int = 0
+    var prototypesTested: Int = 0
+    var satellitesRecovered: Int = 0
+    var ecologyProjectsDone: Int = 0
+    var archaeologySitesRestored: Int = 0
+    var cipherLocksOpened: Int = 0
+    var storyTitlesEarned: MutableList<String> = mutableListOf()
+    var crisisState: GalacticCrisisState = GalacticCrisisState()
+    var shipAi: ShipAiPersonality = ShipAiPersonality()
+    var betrayalOffers: MutableList<BetrayalOffer> = mutableListOf()
+    var uniqueMerchant: UniqueMerchant? = null
+    var ancientKeys: AncientKeyProgress = AncientKeyProgress()
+    var campaignSummary: CampaignSummary = CampaignSummary()
+    var prologueSeen: Boolean = false
+    var endlessModeUnlocked: Boolean = false
+    var flashbacksSeen: Int = 0
+    var storyHonourPoints: Int = 0
+    var storyCinematicsPlayed: Int = 0
+    var photoSurveyBodies: MutableList<String> = mutableListOf()
+    var encounterCount: Int = 0
+    var ambushesSurvived: Int = 0
+    var companionLoyaltyPoints: Int = 0
     var mailslotEntries: Int = 0
     var gravityMatchBest: Float = 0f
     var meshCollisions: Int = 0
@@ -2262,7 +2316,9 @@ data class HudSnapshot(
     // Section 12 HUD Snapshot Fields — Space Stations & Living Megastructures (grouped)
     val stationHud: StationHudSnapshot = StationHudSnapshot(),
     // Section 13 HUD Snapshot Fields — Navigation AI & Living Space Traffic (grouped)
-    val trafficHud: TrafficHudSnapshot = TrafficHudSnapshot()
+    val trafficHud: TrafficHudSnapshot = TrafficHudSnapshot(),
+    // Section 14 HUD Snapshot Fields — Story, Narrative & Branching Missions (grouped)
+    val storyHud: StoryHudSnapshot = StoryHudSnapshot()
 )
 /** Section 12 HUD group: station docking, megastructures & living-station state. */
 data class StationHudSnapshot(
@@ -3848,4 +3904,368 @@ class TrafficFlowState(
     var incidentsActive: Int = 0,
     var chatterLines: Int = 0,
     var avgTrafficSpeedMps: Float = 0f
+)
+
+// =============================================================================
+// Section 14: Story, Narrative & Branching Missions (651-700)
+// =============================================================================
+
+/** (#651, #675, #676) Story path archetypes shaping dialogue and endings. */
+enum class StoryPath(val nameAr: String, val nameEn: String) {
+    INEXPERIENCED_EXPLORER("مستكشف مبتدئ", "Explorer"),
+    HONOURABLE_TRADER("تاجر سلمي", "Peaceful Trader"),
+    NOTORIOUS_CORSAIR("قرصان سيئ السمعة", "Notorious Corsair"),
+    MILITARY_HERO("بطل عسكري", "Military Hero"),
+    SCIENTIST("عالم أبحاث", "Scientist")
+}
+
+/** (#653, #683, #700) A single irreversible moral/story decision. */
+class StoryDecision(
+    val id: String,
+    val chapterIndex: Int,
+    val promptAr: String,
+    val promptEn: String,
+    val choiceAr: String,
+    val choiceEn: String,
+    val consequencesAr: String,
+    val consequencesEn: String,
+    val pathAlignment: StoryPath? = null,
+    val reputationShift: Int = 0,
+    val titleGrantedAr: String = "",
+    val titleGrantedEn: String = "",
+    val dayTaken: Int = 0
+)
+
+/** (#651) One of the 20+ story chapters revealing the Gatebuilders' secret. */
+class StoryChapter(
+    val index: Int,
+    val id: String,
+    val titleAr: String,
+    val titleEn: String,
+    val synopsisAr: String,
+    val synopsisEn: String,
+    var unlocked: Boolean = false,
+    var completed: Boolean = false,
+    var objectiveAr: String = "",
+    var objectiveEn: String = "",
+    var objectiveProgress: Int = 0,
+    var objectiveTarget: Int = 1,
+    val rewardCredits: Int = 1_200,
+    val rewardXp: Int = 250,
+    var cinematicPlayed: Boolean = false
+)
+
+/** (#652, #696) In-engine cutscene script: camera keyframes + voice lines. */
+class CinematicScene(
+    val id: String,
+    val titleAr: String,
+    val titleEn: String,
+    val cameraPath: MutableList<Vec3d> = mutableListOf(),
+    val durationSeconds: Float = 12f,
+    var elapsed: Float = 0f,
+    var playing: Boolean = false,
+    var played: Boolean = false,
+    val narrationAr: String = "",
+    val narrationEn: String = "",
+    var voiceLineId: String = ""
+)
+
+/** (#654) Permanent companion with a loyalty questline. */
+class CompanionCharacter(
+    val id: String,
+    var nameAr: String,
+    var nameEn: String,
+    var roleAr: String,
+    var roleEn: String,
+    var backstoryAr: String,
+    var backstoryEn: String,
+    var loyaltyLevel: Int = 0,
+    var loyaltyPoints: Int = 0,
+    var personalQuestStage: Int = 0,
+    var personalQuestDone: Boolean = false,
+    var recruited: Boolean = false,
+    var aboardShip: Boolean = false
+)
+
+/** (#655, #656, #657, #658, #659, #660, #661, #662, #663, #666, #667, #668, #669, #673, #682, #686, #691, #694, #699) Story contract archetypes. */
+enum class StoryContractKind(val nameAr: String, val nameEn: String, val trackAr: String, val trackEn: String) {
+    CHAIN_INVESTIGATION("سلسلة تحقيق", "Investigation Chain", "قصة", "Story"),
+    CIVILIAN_ESCORT("مرافقة قافلة مدنية", "Civilian Escort", "تجارة", "Trade"),
+    STEALTH_RECON("تجسس وتسلل", "Stealth Recon", "استكشاف", "Exploration"),
+    EMERGENCY_EVACUATION("إجلاء طارئ", "Emergency Evacuation", "قصة", "Story"),
+    MISSING_SHIP_MYSTERY("لغز سفينة مفقودة", "Missing Ship Mystery", "استكشاف", "Exploration"),
+    RACE_CONTRACT("سباق فضائي", "Space Race", "استكشاف", "Exploration"),
+    VIP_TRANSPORT("نقل شخصية مهمة", "VIP Transport", "تجارة", "Trade"),
+    SABOTAGE_HACK("تخريب واختراق", "Sabotage & Hack", "قرصنة", "Piracy"),
+    ARCHAEOLOGY("آثار وحضارات", "Archaeology", "قصة", "Story"),
+    WAVE_DEFENSE("دفاع موجي", "Wave Defense", "قتال", "Combat"),
+    ASSASSINATION_TIMING("اغتيال موقوت", "Assassination Timing", "قتال", "Combat"),
+    TIME_CRITICAL_DELIVERY("توصيل حرج", "Time-Critical Delivery", "تجارة", "Trade"),
+    KILL_AND_RETRIEVE("قتل واسترجاع", "Kill & Retrieve", "قتال", "Combat"),
+    PHOTO_SURVEY("مسح تصويري", "Photo Survey", "علوم", "Science"),
+    PROTOTYPE_TRIAL("اختبار نموذج أولي", "Prototype Trial", "علوم", "Science"),
+    SATELLITE_RESCUE("إنقاذ قمر اصطناعي", "Satellite Rescue", "استكشاف", "Exploration"),
+    RADIATION_RESCUE("إنقاذ من إشعاع", "Radiation Rescue", "قصة", "Story"),
+    ECOLOGY_RESTORE("إصلاح بيئي", "Ecology Restoration", "علوم", "Science"),
+    GATE_TECH_HEIST("سطو على تقنية البوابات", "Gate-Tech Heist", "قرصنة", "Piracy")
+}
+
+/** (#655-#699) A generated branching story contract. */
+class StoryContract(
+    val id: String,
+    val kind: StoryContractKind,
+    val titleAr: String,
+    val titleEn: String,
+    val briefAr: String,
+    val briefEn: String,
+    val systemIndex: Int,
+    val chapterIndex: Int = 0,
+    val chainStep: Int = 0,
+    val chainLength: Int = 1,
+    var timerSeconds: Float = 0f,
+    val timerTotalSeconds: Float = 0f,
+    var accepted: Boolean = false,
+    var completed: Boolean = false,
+    var failed: Boolean = false,
+    var betrayed: Boolean = false,
+    var progress: Int = 0,
+    val targetCount: Int = 1,
+    val rewardCredits: Int = 1_500,
+    val rewardXp: Int = 260,
+    var rewardTitleAr: String = "",
+    var rewardTitleEn: String = "",
+    var rewardItemAr: String = "",
+    var rewardItemEn: String = "",
+    var requiresStealth: Boolean = false,
+    var requiresNonLethal: Boolean = false,
+    var waveIndex: Int = 0,
+    var waveTotal: Int = 0
+)
+
+/** (#664) Random space encounter triggered during long supercruise legs. */
+class SpaceEncounter(
+    val id: String,
+    val titleAr: String,
+    val titleEn: String,
+    val descriptionAr: String,
+    val descriptionEn: String,
+    val pos: Vec3d,
+    var resolved: Boolean = false,
+    var choiceTaken: Int = 0,
+    val optionAr: List<String> = emptyList(),
+    val optionEn: List<String> = emptyList()
+)
+
+/** (#665) Black box recording recovered from a wrecked ship. */
+class BlackBoxLog(
+    val id: String,
+    val shipNameAr: String,
+    val shipNameEn: String,
+    val linesAr: List<String>,
+    val linesEn: List<String>,
+    val pos: Vec3d,
+    var recovered: Boolean = false,
+    var playbackIndex: Int = 0,
+    val dayLost: Int = 0
+)
+
+/** (#671) Captain's Log entry auto-written from gameplay events. */
+class CaptainLogEntry(
+    val day: Int,
+    val kindAr: String,
+    val kindEn: String,
+    val bodyAr: String,
+    val bodyEn: String,
+    val systemNameAr: String,
+    val systemNameEn: String,
+    val chapterIndex: Int = -1
+)
+
+/** (#672) Cantina rumour pointing at a real hidden treasure. */
+class CantinaRumor(
+    val id: String,
+    val tellerAr: String,
+    val tellerEn: String,
+    val rumorAr: String,
+    val rumorEn: String,
+    val treasureSystemIndex: Int,
+    val treasurePos: Vec3d,
+    var investigated: Boolean = false,
+    var treasureClaimed: Boolean = false,
+    val rewardCredits: Int = 2_800
+)
+
+/** (#679) Personal inbox message from a faction leader or broker. */
+class InboxMessage(
+    val id: String,
+    val senderAr: String,
+    val senderEn: String,
+    val subjectAr: String,
+    val subjectEn: String,
+    val bodyAr: String,
+    val bodyEn: String,
+    val day: Int,
+    var read: Boolean = false,
+    var actionTaken: Boolean = false,
+    val linkedContractId: String = ""
+)
+
+/** (#670, #698) Visual/radio cipher puzzle for derelict vaults. */
+class CipherPuzzle(
+    val id: String,
+    val siteNameAr: String,
+    val siteNameEn: String,
+    val sequence: List<Int>,
+    var entered: MutableList<Int> = mutableListOf(),
+    var solved: Boolean = false,
+    var attempts: Int = 0,
+    val rewardCredits: Int = 3_200
+)
+
+/** (#685, #677) Generation ship or historic NASA probe discovery. */
+class HistoricRelic(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val kindAr: String,
+    val kindEn: String,
+    val pos: Vec3d,
+    val yearLaunched: Int,
+    val memoryAr: List<String>,
+    val memoryEn: List<String>,
+    var scanned: Boolean = false,
+    var donatedToMuseum: Boolean = false
+)
+
+/** (#678) Galactic museum record of recovered relics. */
+class MuseumExhibit(
+    val relicId: String,
+    val nameAr: String,
+    val nameEn: String,
+    val kindAr: String,
+    val kindEn: String,
+    val dayDonated: Int,
+    val prestige: Int
+)
+
+/** (#674, #688) Late-game galactic crisis state. */
+enum class GalacticCrisisKind(val nameAr: String, val nameEn: String) {
+    NONE("لا أزمة", "No Crisis"),
+    ALIEN_INVASION("غزو فضائي شامل", "Alien Invasion"),
+    STELLAR_COLLAPSE("انهيار نجمي متسلسل", "Stellar Collapse"),
+    PLAGUE("وباء فضائي", "Cosmic Plague")
+}
+
+class GalacticCrisisState(
+    var kind: GalacticCrisisKind = GalacticCrisisKind.NONE,
+    var active: Boolean = false,
+    var progressPct: Float = 0f,
+    var factionsUnited: Int = 0,
+    var factionsNeeded: Int = 5,
+    var daysRemaining: Int = 30,
+    var resolved: Boolean = false,
+    var victory: Boolean = false
+)
+
+/** (#684) Ship AI with an evolving independent personality. */
+class ShipAiPersonality(
+    var name: String = "ORACLE-7",
+    var trustLevel: Int = 0,
+    var humourPct: Int = 40,
+    var formalityPct: Int = 60,
+    var combatBiasPct: Int = 50,
+    var memories: MutableList<String> = mutableListOf(),
+    var conversationCount: Int = 0,
+    var lastRemarkAr: String = "",
+    var lastRemarkEn: String = "",
+    var learnedStyle: String = "BALANCED"
+)
+
+/** (#692) Betrayal state for an in-progress contract. */
+class BetrayalOffer(
+    val contractId: String,
+    val rivalNameAr: String,
+    val rivalNameEn: String,
+    val payoutCredits: Int,
+    val reputationCost: Int,
+    val expiresDay: Int,
+    var accepted: Boolean = false,
+    var declined: Boolean = false
+)
+
+/** (#693) Unique wandering trader with exceptional deals. */
+class UniqueMerchant(
+    val id: String,
+    var nameAr: String,
+    var nameEn: String,
+    var specialtyAr: String,
+    var specialtyEn: String,
+    var presentInSystemIndex: Int,
+    var offerCredits: Int,
+    var offerItemAr: String,
+    var offerItemEn: String,
+    var met: Boolean = false,
+    var dealDone: Boolean = false
+)
+
+/** (#700) Final campaign summary screen data. */
+class CampaignSummary(
+    var chaptersCompleted: Int = 0,
+    var chaptersTotal: Int = 21,
+    var decisionsMade: Int = 0,
+    var pathChosen: StoryPath = StoryPath.INEXPERIENCED_EXPLORER,
+    var contractsCompleted: Int = 0,
+    var contractsBetrayed: Int = 0,
+    var companionsLoyal: Int = 0,
+    var artifactsFound: Int = 0,
+    var crisisResolved: Boolean = false,
+    var endingTitleAr: String = "",
+    var endingTitleEn: String = "",
+    var endlessModeUnlocked: Boolean = false
+)
+
+/** (#698) Ancient civilisation key tracker. */
+class AncientKeyProgress(
+    var keysFound: Int = 0,
+    val keysTotal: Int = 7,
+    var glyphsDecoded: Int = 0,
+    val glyphsTotal: Int = 12,
+    var gateCoordinatesKnown: Boolean = false
+)
+
+/** Section 14 HUD group: story chapters, contracts, companions & crisis. */
+data class StoryHudSnapshot(
+    val chapterIndex: Int = 0,
+    val chapterTitle: String? = null,
+    val chaptersCompleted: Int = 0,
+    val storyPath: StoryPath = StoryPath.INEXPERIENCED_EXPLORER,
+    val storyPathLabel: String? = null,
+    val decisionPending: Boolean = false,
+    val decisionPrompt: String? = null,
+    val contractsAvailable: Int = 0,
+    val contractActive: Boolean = false,
+    val activeContractTitle: String? = null,
+    val activeContractTimerSec: Float = 0f,
+    val contractNeedsStealth: Boolean = false,
+    val inboxUnread: Int = 0,
+    val rumorAvailable: Boolean = false,
+    val blackBoxNear: Boolean = false,
+    val encounterActive: Boolean = false,
+    val encounterTitle: String? = null,
+    val cinematicPlaying: Boolean = false,
+    val cinematicTitle: String? = null,
+    val companionAboard: String? = null,
+    val companionLoyalty: Int = 0,
+    val shipAiRemark: String? = null,
+    val shipAiTrust: Int = 0,
+    val crisisActive: Boolean = false,
+    val crisisName: String? = null,
+    val crisisDaysLeft: Int = 0,
+    val betrayalOffered: Boolean = false,
+    val ancientKeysFound: Int = 0,
+    val ancientGlyphsDecoded: Int = 0,
+    val generationShipNear: Boolean = false,
+    val relicsScanned: Int = 0,
+    val logEntriesToday: Int = 0,
+    val endlessModeUnlocked: Boolean = false
 )

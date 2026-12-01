@@ -1669,6 +1669,53 @@ class SpaceRenderer(
                 drawLitObject(s, wreckModels[dIdx % 9] ?: asteroidModels[dIdx % 9], unitBoxMesh, 0.42f)
             }
 
+            // Section 14 (#677, #685, #665): historic relics, generation ships & black boxes.
+            for (relic in sys.historicRelics) {
+                if (relic.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val relicScale = if (relic.yearLaunched >= 2100) 900f else 320f
+                Mat4.composeTRS(
+                    (relic.pos - smoothCamPos).toVec3(),
+                    Quat.fromAxisAngle(Vec3(0.3f, 1f, 0.1f), engine.totalTime * 0.08f),
+                    Vec3(relicScale, relicScale, relicScale),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", if (relic.donatedToMuseum) 0.75f, 0.95f, 0.85f else 0.95f, 0.92f, 0.78f)
+                s.setFloat("uEmissive", if (relic.scanned) 0.42f else 0.14f)
+                drawLitObject(s, stationModels[(abs(relic.id.hashCode()) % 7)], stationMesh, 0.5f)
+            }
+            // (#665) Black boxes blinking in the wreckage.
+            for (box in sys.blackBoxLogs) {
+                if (box.recovered || box.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val blink = 0.3f + 0.7f * abs(sin(engine.totalTime * 4.4f))
+                Mat4.composeTRS(
+                    (box.pos - smoothCamPos).toVec3(),
+                    Quat.IDENTITY,
+                    Vec3(160f, 160f, 160f),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", 1.2f, 0.55f, 0.35f)
+                s.setFloat("uEmissive", blink)
+                drawLitObject(s, null, octaMesh, 0.8f)
+            }
+            // (#664) Story encounters show as pulsing distress beacons.
+            for (enc in sys.storyEncounters) {
+                if (enc.resolved || enc.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val pulse = 0.25f + 0.45f * abs(sin(engine.totalTime * 2.1f))
+                Mat4.composeTRS(
+                    (enc.pos - smoothCamPos).toVec3(),
+                    Quat.IDENTITY,
+                    Vec3(420f, 420f, 420f),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", 1.05f, 0.92f, 0.35f)
+                s.setFloat("uEmissive", pulse)
+                drawLitObject(s, null, octaMesh, 0.6f)
+            }
+            s.setFloat("uEmissive", 0.04f)
+
             // Section 13 (#601-#650): living civilian traffic, wake clouds & ghost contacts.
             for (tv in sys.trafficVessels) {
                 if (tv.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue

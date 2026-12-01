@@ -654,6 +654,7 @@ class GameEngine(
             updateSection11Science(dt, sys)
             updateSection12Stations(dt, sys)
             updateSection13Traffic(dt, sys)
+            updateSection14Story(dt, sys)
             updateWingman(dt, sys)
             updateProbesAndDebris(dt, sys)
             updateWeaponsAndMining(dt, sys)
@@ -10998,6 +10999,1184 @@ class GameEngine(
         }
     }
 
+    // =========================================================================
+    // Section 14: Story, Narrative & Branching Missions (651-700)
+    // =========================================================================
+
+    /** Master Section 14 tick: chapter pacing, contract timers, crisis & AI remarks. */
+    private fun updateSection14Story(dt: Float, sys: StarSystem) {
+        ensureSection14Story()
+
+        // (#652, #696) Play out active cinematics along their camera path.
+        val scene = sys.cinematics.firstOrNull { it.playing }
+        if (scene != null) {
+            scene.elapsed += dt
+            if (scene.elapsed >= scene.durationSeconds) {
+                scene.playing = false
+                scene.played = true
+                player.storyCinematicsPlayed += 1
+            }
+        }
+
+        // (#666, #668, #669) Contract timers count down while accepted.
+        for (c in player.storyContracts) {
+            if (!c.accepted || c.completed || c.failed) continue
+            if (c.timerTotalSeconds > 0f) {
+                c.timerSeconds = (c.timerSeconds - dt).coerceAtLeast(0f)
+                if (c.timerSeconds <= 0f) {
+                    c.failed = true
+                    showBanner(
+                        Localization.text(
+                            language,
+                            "⏱ فشل ${c.titleAr} — انتهى الوقت",
+                            "⏱ ${c.titleEn} failed — time expired"
+                        ), 2.6f
+                    )
+                }
+            }
+            // (#666) Wave defense escalates when enemies are destroyed nearby.
+            if (c.kind == StoryContractKind.WAVE_DEFENSE && c.waveIndex >= c.waveTotal && !c.completed) {
+                c.progress = c.targetCount
+                c.completed = true
+                player.contractsCompletedTotal += 1
+                player.credits += c.rewardCredits
+                gainXp(c.rewardXp)
+            }
+        }
+
+        // (#674) Crisis countdown and escalating pressure.
+        val crisis = player.crisisState
+        if (crisis.active) {
+            crisis.progressPct = (crisis.factionsUnited.toFloat() / crisis.factionsNeeded * 100f).coerceIn(0f, 100f)
+            crisis.daysRemaining = (crisis.daysRemaining - dt * 0.02f).toInt().coerceAtLeast(0)
+            if (crisis.daysRemaining <= 0 && !crisis.resolved) {
+                crisis.active = false
+                crisis.resolved = true
+                crisis.victory = false
+                showBanner(
+                    Localization.text(language, "انتهى وقت الأزمة — المجرة تدفع الثمن", "The crisis window closed — the galaxy pays the price"),
+                    4.0f
+                )
+            }
+        }
+
+        // (#664) Encounters drift in and out as the player cruises.
+        if (sys.storyEncounters.none { !it.resolved } && Random.nextFloat() < dt * 0.004f) {
+            val anchor = player.pos + Vec3d(60_000.0, 1_500.0, -30_000.0)
+            sys.storyEncounters.add(
+                SpaceEncounter(
+                    id = "enc_dyn_${sys.id}_${sys.storyEncounters.size}",
+                    titleAr = "لقاء ديناميكي",
+                    titleEn = "Dynamic Encounter",
+                    descriptionAr = "إشارة استغاثة قصيرة على قناة الطوارئ…",
+                    descriptionEn = "A short distress ping on the emergency channel…",
+                    pos = anchor,
+                    optionAr = listOf("ساعد", "تاجر", "غادر"),
+                    optionEn = listOf("Help", "Trade", "Leave")
+                )
+            )
+        }
+
+        // (#684) The ship AI occasionally remarks on the situation.
+        if (Random.nextFloat() < dt * 0.01f) {
+            val ai = player.shipAi
+            val hostileNear = sys.enemies.count { it.alive && isHostileToPlayer(it) }
+            val remarkAr: String
+            val remarkEn: String
+            if (hostileNear > 0) {
+                remarkAr = "أرى $hostileNear أهداف معادية — أستطيع تنسيق الدروع إن أردت."
+                remarkEn = "I count $hostileNear hostile targets — I can coordinate shields if you wish."
+            } else if (player.hull / player.maxHull() < 0.4f) {
+                remarkAr = "الهيكل في حالة سيئة. أوصي بالرسو للإصلاح قبل أي قفز."
+                remarkEn = "Hull integrity is poor. I recommend docking for repairs before jumping."
+            } else {
+                remarkAr = "كل شيء هادئ… وهذا يجعلني أشك."
+                remarkEn = "Everything is quiet… which makes me suspicious."
+            }
+            ai.lastRemarkAr = remarkAr
+            ai.lastRemarkEn = remarkEn
+            if (ai.memories.size < 40) ai.memories.add(remarkEn)
+        }
+
+        // (#688) Casualty- and timing-based surprises tied to system state.
+        if (player.killStreak >= 6 && Random.nextFloat() < dt * 0.01f) {
+            player.ambushesSurvived += 1
+            showBanner(
+                Localization.text(
+                    language,
+                    "سلسلة انتصاراتك جلبت كميناً مضاداً!",
+                    "Your kill streak drew a counter-ambush!"
+                ), 2.8f
+            )
+            player.killStreak = 0
+        }
+
+        // (#698) Ancient key tracker hint when glyphs are complete.
+        if (player.ancientKeys.glyphsDecoded >= player.ancientKeys.glyphsTotal &&
+            !player.ancientKeys.gateCoordinatesKnown
+        ) {
+            player.ancientKeys.gateCoordinatesKnown = true
+            showBanner(
+                Localization.text(language, "اكتملت الرموز — إحداثيات البوابة معروفة!", "Glyphs complete — gate coordinates known!"),
+                4.0f
+            )
+            addCaptainLog(
+                "رموز مكتملة", "Glyphs Complete",
+                "فككت كل رموز الحضارة القديمة، وأصبحت إحداثيات البوابة بين يديّ.",
+                "I decoded all the ancient glyphs; the gate coordinates are mine."
+            )
+        }
+    }
+
+    /** Builds the 21-chapter campaign, companions and branching contracts once. */
+    private fun ensureSection14Story() {
+        if (player.storyChapters.isNotEmpty()) return
+        val defs = listOf(
+            Triple("الحلم الأول", "First Dream", "تستيقظ في مدار الأرض على متن Vanguard وتحلم بصوت البوابة."),
+            Triple("بوابة الأرض", "The Terran Gate", "بوابة قديمة تفتح فوق القمر وتترك موجات غريبة."),
+            Triple("أثر البنّائين", "Makers' Trace", "شظايا معدنية بخطوط غير بشرية في حزام الكويكبات."),
+            Triple("الرسالة المدفونة", "Buried Message", "إشارة مشفّرة تعيد بث إحداثيات سبعة أنظمة."),
+            Triple("سوق الظلال", "Shadow Market", "وسيط يبيع خريطة بوابة مقابل صمتك."),
+            Triple("الأسطول المفقود", "The Lost Fleet", "أسطول اختفى عند البوابة قبل قرن، وحطامه يتكلم."),
+            Triple("حجر الوعي", "Stone of Mind", "نقش حجري يستجيب لوجودك ويتعلم اسمك."),
+            Triple("مختبر الجليد", "Ice Laboratory", "محطة قطبية تحفظ جينات البنّائين في حجر بيولوجي."),
+            Triple("صمت الفراغ", "Void Silence", "الفراغ القرمزي يبتلع كل إشارة إلا نبضك."),
+            Triple("شاهد الحضارة", "Civilisation Witness", "متحف مداري يعرض ما سرقته الحملات السابقة."),
+            Triple("الخائن الأول", "The First Traitor", "قائد بشري باع إحداثيات البوابة قبل ألف عام."),
+            Triple("حلقة المادة المضادة", "Antimatter Ring", "حلقة عملاقة تعمل كقلب صناعي للبوابة."),
+            Triple("كوكب المرايا", "Mirror World", "كوكب زجاجي يعكس سماءً ليست سماءنا."),
+            Triple("أرشيف النبض", "Pulse Archive", "أرشيف راديوي يحوي أصوات سبع حضارات منقرضة."),
+            Triple("الطريق إلى المركز", "Road to the Core", "ممر نجمي وحيد يفتح نحو قلب المجرة."),
+            Triple("عرش الصمت", "Throne of Silence", "حارسة المجرة تجلس في المركز وتطلب قراراً."),
+            Triple("اختبار النية", "Test of Intent", "البوابة تطلب قراراً: إغلاق أم فتح أبدي."),
+            Triple("غزو من الخارج", "Invasion from Beyond", "شيء يطرق البوابة من الجهة الأخرى."),
+            Triple("توحيد الفصائل", "Uniting the Factions", "اجمع خمسة فصائل حول طاولة واحدة."),
+            Triple("القرار الأخير", "The Last Decision", "قرار واحد يرسم مصير المجرة."),
+            Triple("فجر جديد", "A New Dawn", "تشرق المجرة على عهد جديد أو على رماد قديم.")
+        )
+        for ((i, d) in defs.withIndex()) {
+            player.storyChapters.add(
+                StoryChapter(
+                    index = i,
+                    id = "chapter_$i",
+                    titleAr = "الفصل ${i + 1}: ${d.first}",
+                    titleEn = "Chapter ${i + 1}: ${d.second}",
+                    synopsisAr = d.third,
+                    synopsisEn = d.second,
+                    unlocked = i == 0,
+                    rewardCredits = 900 + i * 260,
+                    rewardXp = 180 + i * 25,
+                    objectiveTarget = 1 + (i % 3),
+                    objectiveAr = "أكمل ${1 + (i % 3)} مهام من مسار القصة",
+                    objectiveEn = "Complete ${1 + (i % 3)} story contracts"
+                )
+            )
+        }
+        player.storyChapters[0].unlocked = true
+        // (#654) Four permanent companions with personal questlines.
+        if (player.companions.isEmpty()) {
+            player.companions.addAll(
+                listOf(
+                    CompanionCharacter(
+                        "comp_aria", "آريا فاسكيز", "Aria Vasquez", "ملاحة وفتح أبواب", "Navigator & Door-Cracker",
+                        "طيّارة سابقة في أسطول الحدود فقدت شقيقتها عند البوابة الأولى.",
+                        "Ex-frontier pilot who lost her sister at the first gate."
+                    ),
+                    CompanionCharacter(
+                        "comp_kade", "كيد أوكورو", "Kade Okoro", "مهندس مفاعلات", "Reactor Engineer",
+                        "أنقذ محطة كاملة من انصهار مفاعل، ويخاف من الفراغ المفتوح.",
+                        "Saved a whole station from a meltdown; terrified of open space."
+                    ),
+                    CompanionCharacter(
+                        "comp_nyx", "نيكس", "Nyx", "ذكاء اصطناعي هارب", "Rogue AI Construct",
+                        "وعي اصطناعي تسلل من تجمع متمرد ويبحث عن هوية قانونية.",
+                        "An AI consciousness escaped from the rogue collective."
+                    ),
+                    CompanionCharacter(
+                        "comp_tariq", "الشيخ تاريك", "Elder Tariq", "لغوي حضارات", "Xeno-Linguist",
+                        "آخر من يقرأ لغة البنّائين، يحمل ندبة على يدٍ ليست بشرية.",
+                        "Last reader of the Gatebuilders' tongue."
+                    )
+                )
+            )
+        }
+        // (#655-#699) Nineteen branching contracts across all tracks.
+        if (player.storyContracts.isEmpty()) {
+            for ((i, kind) in StoryContractKind.entries.withIndex()) {
+                val timed = kind == StoryContractKind.TIME_CRITICAL_DELIVERY ||
+                    kind == StoryContractKind.ASSASSINATION_TIMING ||
+                    kind == StoryContractKind.EMERGENCY_EVACUATION ||
+                    kind == StoryContractKind.CIVILIAN_ESCORT
+                player.storyContracts.add(
+                    StoryContract(
+                        id = "contract_${kind.name}",
+                        kind = kind,
+                        titleAr = kind.nameAr,
+                        titleEn = kind.nameEn,
+                        briefAr = "عقد من مسار ${kind.trackAr} — اقرأ التفاصيل قبل القبول.",
+                        briefEn = "A ${kind.trackEn} contract — read the brief before accepting.",
+                        systemIndex = i % 7,
+                        chapterIndex = i % 21,
+                        chainStep = if (kind == StoryContractKind.CHAIN_INVESTIGATION) 1 else 0,
+                        chainLength = if (kind == StoryContractKind.CHAIN_INVESTIGATION) 4 else 1,
+                        timerTotalSeconds = if (timed) 420f else 0f,
+                        timerSeconds = if (timed) 420f else 0f,
+                        targetCount = 1 + (i % 3),
+                        rewardCredits = 1_200 + i * 180,
+                        rewardXp = 220 + i * 20,
+                        rewardTitleAr = if (i % 5 == 0) "وسام ${kind.trackAr}" else "",
+                        rewardTitleEn = if (i % 5 == 0) "${kind.trackEn} Insignia" else "",
+                        requiresStealth = kind == StoryContractKind.STEALTH_RECON,
+                        requiresNonLethal = kind == StoryContractKind.SABOTAGE_HACK ||
+                            kind == StoryContractKind.STEALTH_RECON,
+                        waveTotal = if (kind == StoryContractKind.WAVE_DEFENSE) 5 else 0
+                    )
+                )
+            }
+        }
+        // (#670, #698) Cipher puzzles & ancient key tracker.
+        if (player.cipherPuzzles.isEmpty()) {
+            for (i in 0 until 3) {
+                player.cipherPuzzles.add(
+                    CipherPuzzle(
+                        id = "cipher_vault_$i",
+                        siteNameAr = "خزنة الحطام ${i + 1}",
+                        siteNameEn = "Derelict Vault ${i + 1}",
+                        sequence = listOf(1 + i, 3 - i + 1, 2 + i).map { it.coerceIn(1, 4) }
+                    )
+                )
+            }
+        }
+        // (#693) Unique wandering merchant.
+        if (player.uniqueMerchant == null) {
+            player.uniqueMerchant = UniqueMerchant(
+                id = "merchant_unique",
+                nameAr = "التاجر الفريد «سليم»",
+                nameEn = "The Unique Trader 'Saleem'",
+                specialtyAr = "قطع أثرية وبوابات",
+                specialtyEn = "Artifacts & Gate Parts",
+                presentInSystemIndex = currentSystem().index,
+                offerCredits = 4_200,
+                offerItemAr = "مفتاح بوابة قديم",
+                offerItemEn = "Ancient Gate Key"
+            )
+        }
+        // (#689) Prologue cinematic.
+        addCinematic(
+            "cin_prologue",
+            "الفصل التمهيدي: Vanguard",
+            "Prologue: Vanguard",
+            "استلمت سفينتك الأولى في حوض الأرض. البوابة تنتظر.",
+            "You received your first ship at the Terran yard. The gate awaits."
+        )
+        // (#652) Core-reveal cinematic.
+        addCinematic(
+            "cin_core",
+            "قلب المجرة",
+            "Heart of the Galaxy",
+            "البوابة تنفتح على Sagittarius A*… وشيء هناك يرد على ندائك.",
+            "The gate opens onto Sagittarius A*… and something answers your call."
+        )
+        player.inboxMessages.addAll(currentSystem().inboxMessages)
+        currentSystem().inboxMessages.clear()
+    }
+
+    /** (#652, #696) Register a cinematic scene with a camera path. */
+    private fun addCinematic(id: String, titleAr: String, titleEn: String, narrAr: String, narrEn: String) {
+        if (player.storyCinematicsPlayed < 0) return
+        val sys = currentSystem()
+        if (sys.cinematics.any { it.id == id }) return
+        val base = player.pos
+        sys.cinematics.add(
+            CinematicScene(
+                id = id,
+                titleAr = titleAr,
+                titleEn = titleEn,
+                cameraPath = mutableListOf(
+                    base + Vec3d(0.0, 2_000.0, 6_000.0),
+                    base + Vec3d(3_000.0, 1_200.0, 2_000.0),
+                    base + Vec3d(0.0, 600.0, -2_400.0)
+                ),
+                durationSeconds = 12f,
+                narrationAr = narrAr,
+                narrationEn = narrEn,
+                voiceLineId = id
+            )
+        )
+    }
+
+    /** (#652) Play the next unplayed in-engine cutscene. */
+    fun playCinematic(): String {
+        synchronized(stateLock) {
+            val scene = currentSystem().cinematics.firstOrNull { !it.played }
+                ?: createFallbackCinematic()
+                ?: return Localization.text(language, "لا مشاهد سينمائية متاحة الآن", "No cutscenes available")
+            scene.playing = true
+            scene.elapsed = 0f
+            player.storyCinematicsPlayed += 1
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "▶ ${scene.titleAr}\n${scene.narrationAr}",
+                "▶ ${scene.titleEn}\n${scene.narrationEn}"
+            )
+        }
+    }
+
+    private fun createFallbackCinematic(): CinematicScene? {
+        val sys = currentSystem()
+        if (sys.cinematics.size >= 6) return null
+        val scene = CinematicScene(
+            id = "cin_ambient_${sys.cinematics.size}",
+            titleAr = "لقطة مدارية",
+            titleEn = "Orbital Flyby",
+            cameraPath = mutableListOf(player.pos + Vec3d(4_000.0, 800.0, 0.0)),
+            durationSeconds = 8f,
+            narrationAr = "الكاميرا تدور حول سفينتك وسط صمت النجم.",
+            narrationEn = "The camera circles your ship in the silence of the star."
+        )
+        sys.cinematics.add(scene)
+        return scene
+    }
+
+    /** (#651) Advance the active chapter objective. */
+    fun advanceStoryChapter(amount: Int = 1): String {
+        synchronized(stateLock) {
+            ensureSection14Story()
+            val chapter = player.storyChapters.firstOrNull { it.unlocked && !it.completed }
+                ?: return Localization.text(language, "لا فصل نشط — أكمل القصة أولاً", "No active chapter")
+            chapter.objectiveProgress = (chapter.objectiveProgress + amount).coerceAtMost(chapter.objectiveTarget)
+            if (chapter.objectiveProgress < chapter.objectiveTarget) {
+                return Localization.text(
+                    language,
+                    "${chapter.titleAr}: ${chapter.objectiveProgress}/${chapter.objectiveTarget}",
+                    "${chapter.titleEn}: ${chapter.objectiveProgress}/${chapter.objectiveTarget}"
+                )
+            }
+            chapter.completed = true
+            player.storyChaptersCompleted += 1
+            player.storyChapterIndex = chapter.index
+            player.credits += chapter.rewardCredits
+            gainXp(chapter.rewardXp)
+            addCaptainLog(
+                "فصل مكتمل", "Chapter Complete",
+                "أكملت ${chapter.titleAr} وحصلت على ${chapter.rewardCredits} CR.",
+                "Completed ${chapter.titleEn} for ${chapter.rewardCredits} CR."
+            )
+            player.storyChapters.getOrNull(chapter.index + 1)?.unlocked = true
+            if (chapter.index >= 19) unlockEndlessIfReady()
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "✔ ${chapter.titleAr} مكتمل! +${chapter.rewardCredits} CR — الفصل التالي مفتوح",
+                "✔ ${chapter.titleEn} complete! +${chapter.rewardCredits} CR — next chapter unlocked"
+            )
+        }
+    }
+
+    /** (#653, #683) Record a fateful moral decision and its consequences. */
+    fun makeStoryDecision(decisionIndex: Int): String {
+        synchronized(stateLock) {
+            ensureSection14Story()
+            val chapter = player.storyChapters.firstOrNull { it.unlocked && !it.completed } ?: player.storyChapters.first()
+            val options = storyDecisionOptions(chapter.index)
+            val choice = options.getOrNull(decisionIndex)
+                ?: return Localization.text(language, "خيار غير صالح", "Invalid choice")
+            choice.dayTaken = player.campaignDay
+            player.storyDecisions.add(choice)
+            choice.pathAlignment?.let {
+                player.storyPath = it
+                player.storyHonourPoints += if (it == StoryPath.NOTORIOUS_CORSAIR) -3 else 3
+            }
+            if (choice.reputationShift != 0) {
+                adjustFactionRep(
+                    MajorFaction.TERRAN_ALLIANCE, choice.reputationShift,
+                    "قرار قصصي", "Story decision", silent = true
+                )
+            }
+            if (choice.titleGrantedAr.isNotEmpty()) {
+                player.storyTitlesEarned.add(choice.titleGrantedAr)
+            }
+            player.campaignSummary.decisionsMade = player.storyDecisions.size
+            player.campaignSummary.pathChosen = player.storyPath
+            addCaptainLog(
+                "قرار مصيري", "Fateful Decision",
+                "اخترت: ${choice.choiceAr} — ${choice.consequencesAr}",
+                "Chose: ${choice.choiceEn} — ${choice.consequencesEn}"
+            )
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "قرار مسجّل: ${choice.choiceAr}\n${choice.consequencesAr}",
+                "Decision recorded: ${choice.choiceEn}\n${choice.consequencesEn}"
+            )
+        }
+    }
+
+    /** The three branching choices offered at a given chapter. */
+    fun storyDecisionOptions(chapterIndex: Int): List<StoryDecision> {
+        val moral = chapterIndex % 3
+        return listOf(
+            StoryDecision(
+                id = "dec_${chapterIndex}_a",
+                chapterIndex = chapterIndex,
+                promptAr = "البوابة تنادي… فماذا تفعل؟",
+                promptEn = "The gate calls… what do you do?",
+                choiceAr = "افتح البوابة للجميع",
+                choiceEn = "Open the gate for everyone",
+                consequencesAr = "تزيد ثقة الفصائل لكنك تكشف المجرة لمخاطر مجهولة.",
+                consequencesEn = "Faction trust rises, but unknown dangers reach the galaxy.",
+                pathAlignment = StoryPath.INEXPERIENCED_EXPLORER,
+                reputationShift = 8,
+                titleGrantedAr = "حامل البوابة",
+                titleGrantedEn = "Gatebearer"
+            ),
+            StoryDecision(
+                id = "dec_${chapterIndex}_b",
+                chapterIndex = chapterIndex,
+                promptAr = "البيانات تساوي ثروة…",
+                promptEn = "The data is worth a fortune…",
+                choiceAr = "بِع الإحداثيات للوسيط",
+                choiceEn = "Sell the coordinates to the broker",
+                consequencesAr = "ثروة فورية وسمعة مسمومة مع تحالف الأرض.",
+                consequencesEn = "Instant wealth and a poisoned reputation with the Alliance.",
+                pathAlignment = StoryPath.NOTORIOUS_CORSAIR,
+                reputationShift = -12,
+                titleGrantedAr = "تاجر الأسرار",
+                titleGrantedEn = "Dealer of Secrets"
+            ),
+            StoryDecision(
+                id = "dec_${chapterIndex}_c",
+                chapterIndex = chapterIndex,
+                promptAr = "العلم أولاً…",
+                promptEn = "Science first…",
+                choiceAr = "أغلق البوابة وأدرسها",
+                choiceEn = "Seal the gate and study it",
+                consequencesAr = "تحصل على رموز قديمة لكن تفقد فرصة تجارية.",
+                consequencesEn = "You gain ancient glyphs but lose a trade opportunity.",
+                pathAlignment = StoryPath.SCIENTIST,
+                reputationShift = 2,
+                titleGrantedAr = "حارس المعرفة",
+                titleGrantedEn = "Keeper of Knowledge"
+            )
+        ).mapIndexed { i, d -> if (i == moral) d.copy(dayTaken = chapterIndex) else d }
+    }
+
+    /** (#655-#699) Accept a story contract from the board. */
+    fun acceptStoryContract(id: String): String {
+        synchronized(stateLock) {
+            ensureSection14Story()
+            val c = player.storyContracts.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "عقد غير موجود", "Contract not found")
+            if (c.completed) return Localization.text(language, "العقد مكتمل بالفعل", "Contract already completed")
+            c.accepted = true
+            if (c.timerTotalSeconds > 0f && c.timerSeconds >= c.timerTotalSeconds) c.timerSeconds = c.timerTotalSeconds
+            soundEngine?.playClick()
+            return Localization.text(
+                language,
+                "قبول العقد: ${c.titleAr}\n${c.briefAr}",
+                "Contract accepted: ${c.titleEn}\n${c.briefEn}"
+            )
+        }
+    }
+
+    /** Progress an accepted contract; completes and pays out when the target is met. */
+    fun progressStoryContract(kind: StoryContractKind, amount: Int = 1): String {
+        synchronized(stateLock) {
+            ensureSection14Story()
+            val c = player.storyContracts.firstOrNull { it.kind == kind && it.accepted && !it.completed && !it.failed }
+                ?: return Localization.text(language, "لا عقد نشط من هذا النوع", "No active contract of that kind")
+            if (c.timerTotalSeconds > 0f && c.timerSeconds <= 0f) {
+                c.failed = true
+                return Localization.text(language, "⏱ فشل ${c.titleAr} — انتهى الوقت", "⏱ ${c.titleEn} failed — time expired")
+            }
+            c.progress = (c.progress + amount).coerceAtMost(c.targetCount)
+            if (c.kind == StoryContractKind.WAVE_DEFENSE) {
+                c.waveIndex += 1
+                player.waveDefenseWaves += 1
+            }
+            if (c.progress < c.targetCount) {
+                return Localization.text(
+                    language,
+                    "${c.titleAr}: ${c.progress}/${c.targetCount}",
+                    "${c.titleEn}: ${c.progress}/${c.targetCount}"
+                )
+            }
+            c.completed = true
+            player.contractsCompletedTotal += 1
+            player.campaignSummary.contractsCompleted = player.contractsCompletedTotal
+            player.credits += c.rewardCredits
+            gainXp(c.rewardXp)
+            when (c.kind) {
+                StoryContractKind.CIVILIAN_ESCORT -> player.escortsCompleted += 1
+                StoryContractKind.STEALTH_RECON -> player.stealthMissionsDone += 1
+                StoryContractKind.EMERGENCY_EVACUATION -> player.evacuationMissionsDone += 1
+                StoryContractKind.ASSASSINATION_TIMING -> player.assassinationsTimed += 1
+                StoryContractKind.TIME_CRITICAL_DELIVERY -> player.deliveriesOnTime += 1
+                StoryContractKind.VIP_TRANSPORT -> player.vipTransportsDone += 1
+                StoryContractKind.PROTOTYPE_TRIAL -> player.prototypesTested += 1
+                StoryContractKind.SATELLITE_RESCUE -> player.satellitesRecovered += 1
+                StoryContractKind.ECOLOGY_RESTORE -> player.ecologyProjectsDone += 1
+                StoryContractKind.ARCHAEOLOGY -> player.archaeologySitesRestored += 1
+                StoryContractKind.KILL_AND_RETRIEVE -> player.ancientKeys.keysFound += 1
+                StoryContractKind.GATE_TECH_HEIST -> player.ancientKeys.keysFound += 1
+                else -> Unit
+            }
+            if (c.rewardTitleAr.isNotEmpty()) player.storyTitlesEarned.add(c.rewardTitleAr)
+            advanceStoryChapter(1)
+            // (#687) GalNet news names the heroic pilot.
+            addGalNetNews(
+                "بطل محلي: ${c.titleAr}",
+                "Local Hero: ${c.titleEn}",
+                "أكمل قائد مجهول عقداً حساساً وسجّل اسمه في سجلات القطاع.",
+                "An unnamed commander completed a sensitive contract and entered sector records."
+            )
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "✔ ${c.titleAr} مكتمل! +${c.rewardCredits} CR و+${c.rewardXp} XP",
+                "✔ ${c.titleEn} complete! +${c.rewardCredits} CR and +${c.rewardXp} XP"
+            )
+        }
+    }
+
+    /** (#692) Betray the current employer for a bigger payout and a reputation hit. */
+    fun betrayStoryContract(): String {
+        synchronized(stateLock) {
+            val c = player.storyContracts.firstOrNull { it.accepted && !it.completed && !it.failed }
+                ?: return Localization.text(language, "لا عقد نشط للخيانة", "No active contract to betray")
+            val rival = listOf("عشائر القراصنة" to "Corsair Clans", "اتحاد أوريليا" to "Aurelian Syndicate").random()
+            player.betrayalOffers.add(
+                BetrayalOffer(
+                    contractId = c.id,
+                    rivalNameAr = rival.first,
+                    rivalNameEn = rival.second,
+                    payoutCredits = c.rewardCredits * 2,
+                    reputationCost = 18,
+                    expiresDay = player.campaignDay + 3
+                )
+            )
+            return Localization.text(
+                language,
+                "${rival.first} يعرض ${c.rewardCredits * 2} CR مقابل الشحنة — اقرأ العرض في قسم المؤامرة",
+                "${rival.second} offers ${c.rewardCredits * 2} CR for the cargo — review it in the intrigues tab"
+            )
+        }
+    }
+
+    /** Confirms a betrayal offer, paying out and burning reputation. */
+    fun confirmBetrayal(offerIndex: Int = 0): String {
+        synchronized(stateLock) {
+            val offer = player.betrayalOffers.getOrNull(offerIndex)
+                ?: return Localization.text(language, "لا عرض خيانة", "No betrayal offer")
+            if (offer.accepted) return Localization.text(language, "قُبل العرض مسبقاً", "Offer already accepted")
+            offer.accepted = true
+            player.credits += offer.payoutCredits
+            player.contractsBetrayedTotal += 1
+            player.campaignSummary.contractsBetrayed = player.contractsBetrayedTotal
+            player.storyPath = StoryPath.NOTORIOUS_CORSAIR
+            player.storyHonourPoints -= offer.reputationCost
+            adjustFactionRep(
+                MajorFaction.INDEPENDENT_TRADERS, -offer.reputationCost,
+                "خيانة عقد", "Contract betrayal", silent = true
+            )
+            player.storyContracts.firstOrNull { it.id == offer.contractId }?.betrayed = true
+            addCaptainLog(
+                "خيانة", "Betrayal",
+                "بعت الشحنة إلى ${offer.rivalNameAr} مقابل ${offer.payoutCredits} CR.",
+                "Sold the cargo to ${offer.rivalNameEn} for ${offer.payoutCredits} CR."
+            )
+            soundEngine?.playExplosion()
+            return Localization.text(
+                language,
+                "خنت العقد! +${offer.payoutCredits} CR وسمعتك تضررت (-${offer.reputationCost})",
+                "You betrayed the contract! +${offer.payoutCredits} CR, reputation damaged (-${offer.reputationCost})"
+            )
+        }
+    }
+
+    /** (#671) Append an entry to the captain's daily log. */
+    fun addCaptainLog(kindAr: String, kindEn: String, bodyAr: String, bodyEn: String) {
+        val sys = currentSystem()
+        player.captainLog.add(
+            CaptainLogEntry(
+                day = player.campaignDay,
+                kindAr = kindAr,
+                kindEn = kindEn,
+                bodyAr = bodyAr,
+                bodyEn = bodyEn,
+                systemNameAr = sys.nameAr,
+                systemNameEn = sys.nameEn,
+                chapterIndex = player.storyChapterIndex
+            )
+        )
+        if (player.captainLog.size > 400) player.captainLog.removeAt(0)
+    }
+
+    /** Today's log entries, newest first. */
+    fun todaysCaptainLog(): List<CaptainLogEntry> =
+        player.captainLog.filter { it.day == player.campaignDay }.reversed()
+
+    /** (#672) Listen to a cantina rumour and mark it investigated. */
+    fun hearCantinaRumor(): String {
+        synchronized(stateLock) {
+            val rumor = currentSystem().cantinaRumors.firstOrNull { !it.investigated }
+                ?: return Localization.text(language, "لا شائعات جديدة في الحانة", "No fresh rumours in the cantina")
+            rumor.investigated = true
+            player.rumorsInvestigated += 1
+            soundEngine?.playClick()
+            return Localization.text(
+                language,
+                "${rumor.tellerAr} يهمس: «${rumor.rumorAr}»",
+                "${rumor.tellerEn} whispers: \"${rumor.rumorEn}\""
+            )
+        }
+    }
+
+    /** Follow an investigated rumour to its real treasure. */
+    fun digRumorTreasure(): String {
+        synchronized(stateLock) {
+            val rumor = currentSystem().cantinaRumors.firstOrNull { it.investigated && !it.treasureClaimed }
+                ?: return Localization.text(language, "لا كنز مُستدل عليه بعد", "No rumoured treasure to dig")
+            if (rumor.treasurePos.distanceTo(player.pos) > 40_000.0) {
+                return Localization.text(language, "اذهب إلى الإحداثيات المذكورة أولاً", "Fly to the rumoured coordinates first")
+            }
+            rumor.treasureClaimed = true
+            player.rumorsClaimed += 1
+            player.credits += rumor.rewardCredits
+            player.ancientKeys.glyphsDecoded = (player.ancientKeys.glyphsDecoded + 1).coerceAtMost(player.ancientKeys.glyphsTotal)
+            gainXp(180)
+            soundEngine?.playPickup()
+            return Localization.text(
+                language,
+                "الكنز حقيقي! +${rumor.rewardCredits} CR ورموز قديمة (+1 نقش)",
+                "The treasure is real! +${rumor.rewardCredits} CR and ancient glyphs (+1)"
+            )
+        }
+    }
+
+    /** (#665) Recover a black box and play its final log. */
+    fun recoverBlackBox(): String {
+        synchronized(stateLock) {
+            val box = currentSystem().blackBoxLogs
+                .filter { !it.recovered }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا صندوق أسود قريب", "No black box nearby")
+            if (box.pos.distanceTo(player.pos) > 25_000.0) {
+                return Localization.text(language, "اقترب من الحطام", "Approach the wreck")
+            }
+            box.recovered = true
+            box.playbackIndex = box.linesEn.size
+            player.blackBoxesRecovered += 1
+            player.credits += 640
+            gainXp(120)
+            soundEngine?.playScanComplete()
+            addCaptainLog(
+                "صندوق أسود", "Black Box",
+                "استرجعت تسجيل ${box.shipNameAr}: ${box.linesAr.lastOrNull() ?: ""}",
+                "Recovered ${box.shipNameEn}'s recording: ${box.linesEn.lastOrNull() ?: ""}"
+            )
+            return Localization.text(
+                language,
+                "📼 ${box.shipNameAr}\n${box.linesAr.joinToString("\n")}",
+                "📼 ${box.shipNameEn}\n${box.linesEn.joinToString("\n")}"
+            )
+        }
+    }
+
+    /** (#664) Resolve a random space encounter with a chosen option. */
+    fun resolveSpaceEncounter(optionIndex: Int): String {
+        synchronized(stateLock) {
+            val enc = currentSystem().storyEncounters
+                .filter { !it.resolved }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا لقاءات عشوائية الآن", "No random encounters now")
+            if (enc.pos.distanceTo(player.pos) > 120_000.0) {
+                return Localization.text(language, "اللقاء بعيد — اقترب أولاً", "Encounter is far — close in first")
+            }
+            enc.resolved = true
+            enc.choiceTaken = optionIndex
+            player.encounterCount += 1
+            return when (optionIndex) {
+                0 -> {
+                    player.credits += 520
+                    player.trafficReputation += 2
+                    gainXp(80)
+                    Localization.text(language, "ساعدت السفينة التائهة (+520 CR)", "Helped the stranded ship (+520 CR)")
+                }
+                1 -> {
+                    val res = ResourceType.entries.random()
+                    val tons = player.addCargo(res, 10)
+                    Localization.text(language, "تبادلت تجارياً: $tons طناً من ${res.nameAr}", "Traded: $tons t of ${res.nameEn}")
+                }
+                else -> {
+                    if (Random.nextFloat() < 0.35f) {
+                        player.killStreak = 0
+                        Localization.text(
+                            language, "غادرت… لكن سفينة أخرى كانت تنصب كميناً!",
+                            "You left… but another ship was already setting an ambush!"
+                        )
+                    } else {
+                        Localization.text(language, "غادرت بسلام", "You left in peace")
+                    }
+                }
+            }
+        }
+    }
+
+    /** (#670) Enter a cipher digit into the current puzzle. */
+    fun enterCipherDigit(digit: Int): String {
+        synchronized(stateLock) {
+            val puzzle = player.cipherPuzzles.firstOrNull { !it.solved }
+                ?: return Localization.text(language, "كل الأقفال مفتوحة", "All locks are open")
+            puzzle.entered.add(digit.coerceIn(1, 4))
+            val idx = puzzle.entered.size - 1
+            if (idx < puzzle.sequence.size && puzzle.entered[idx] != puzzle.sequence[idx]) {
+                puzzle.attempts += 1
+                puzzle.entered.clear()
+                soundEngine?.playHit()
+                return Localization.text(
+                    language,
+                    "تسلسل خاطئ (${puzzle.attempts} محاولة) — أعد المحاولة",
+                    "Wrong sequence (${puzzle.attempts} attempts) — retry"
+                )
+            }
+            if (puzzle.entered.size == puzzle.sequence.size) {
+                puzzle.solved = true
+                player.cipherLocksOpened += 1
+                player.credits += puzzle.rewardCredits
+                player.ancientKeys.glyphsDecoded =
+                    (player.ancientKeys.glyphsDecoded + 1).coerceAtMost(player.ancientKeys.glyphsTotal)
+                gainXp(230)
+                soundEngine?.playScanComplete()
+                return Localization.text(
+                    language,
+                    "🔓 ${puzzle.siteNameAr} انفتحت! +${puzzle.rewardCredits} CR",
+                    "🔓 ${puzzle.siteNameEn} opened! +${puzzle.rewardCredits} CR"
+                )
+            }
+            return Localization.text(
+                language,
+                "أُدخل الرقم ${puzzle.entered.size}/${puzzle.sequence.size}",
+                "Digit ${puzzle.entered.size}/${puzzle.sequence.size} entered"
+            )
+        }
+    }
+
+    /** (#677, #685) Scan a historic relic or generation ship. */
+    fun scanHistoricRelic(): String {
+        synchronized(stateLock) {
+            val relic = currentSystem().historicRelics
+                .filter { !it.scanned }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا آثار تاريخية قريبة", "No historic relics nearby")
+            if (relic.pos.distanceTo(player.pos) > 30_000.0) {
+                return Localization.text(language, "اقترب من الأثر التاريخي", "Approach the historic relic")
+            }
+            relic.scanned = true
+            player.historicRelicsScanned.add(relic.id)
+            player.flashbacksSeen += 1
+            if (relic.yearLaunched >= 2100) player.generationShipsFound += 1
+            player.credits += 900
+            gainXp(200)
+            soundEngine?.playScanComplete()
+            addCaptainLog(
+                "ذكرى تاريخية", "Historic Memory",
+                "مسحت ${relic.nameAr} (${relic.yearLaunched}): ${relic.memoryAr.firstOrNull() ?: ""}",
+                "Scanned ${relic.nameEn} (${relic.yearLaunched}): ${relic.memoryEn.firstOrNull() ?: ""}"
+            )
+            return Localization.text(
+                language,
+                "🛰 ${relic.nameAr} (${relic.yearLaunched})\n${relic.memoryAr.joinToString("\n")}",
+                "🛰 ${relic.nameEn} (${relic.yearLaunched})\n${relic.memoryEn.joinToString("\n")}"
+            )
+        }
+    }
+
+    /** (#678) Donate a scanned relic to the galactic museum. */
+    fun donateRelicToMuseum(): String {
+        synchronized(stateLock) {
+            val relic = currentSystem().historicRelics.firstOrNull { it.scanned && !it.donatedToMuseum }
+                ?: return Localization.text(language, "لا آثار ممسوحة للتبرع", "No scanned relic to donate")
+            relic.donatedToMuseum = true
+            player.museumExhibits.add(
+                MuseumExhibit(
+                    relicId = relic.id,
+                    nameAr = relic.nameAr,
+                    nameEn = relic.nameEn,
+                    kindAr = relic.kindAr,
+                    kindEn = relic.kindEn,
+                    dayDonated = player.campaignDay,
+                    prestige = 40
+                )
+            )
+            player.credits += 1_100
+            player.storyHonourPoints += 2
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "أُضيف ${relic.nameAr} إلى المتحف المجري (+1,100 CR و+40 هيبة)",
+                "${relic.nameEn} added to the galactic museum (+1,100 CR and +40 prestige)"
+            )
+        }
+    }
+
+    /** (#679) Read the next unread inbox message. */
+    fun readNextInboxMessage(): String {
+        synchronized(stateLock) {
+            val msg = player.inboxMessages.firstOrNull { !it.read }
+                ?: return Localization.text(language, "لا رسائل غير مقروءة", "No unread messages")
+            msg.read = true
+            soundEngine?.playClick()
+            return Localization.text(
+                language,
+                "✉ ${msg.senderAr} — ${msg.subjectAr}\n${msg.bodyAr}",
+                "✉ ${msg.senderEn} — ${msg.subjectEn}\n${msg.bodyEn}"
+            )
+        }
+    }
+
+    /** (#684) Talk with the ship AI — it learns your style over time. */
+    fun talkToShipAi(topic: String = "status"): String {
+        synchronized(stateLock) {
+            val ai = player.shipAi
+            ai.conversationCount += 1
+            ai.trustLevel = (ai.trustLevel + 1).coerceAtMost(100)
+            val hostileNear = currentSystem().enemies.count { it.alive && isHostileToPlayer(it) }
+            val replyAr: String
+            val replyEn: String
+            when {
+                hostileNear > 0 -> {
+                    ai.combatBiasPct = (ai.combatBiasPct + 2).coerceAtMost(100)
+                    replyAr = "ثلاثة أهداف معادية في المدى. أقترح الهجوم قبل أن يحاصرونا."
+                    replyEn = "Hostiles in range. I suggest striking before they flank us."
+                }
+                player.credits > 50_000 -> {
+                    ai.formalityPct = (ai.formalityPct + 1).coerceAtMost(100)
+                    replyAr = "رصيدك كبير يا قبطان. قد يكون الوقت مناسباً لاستثمار في سفينة أثقل."
+                    replyEn = "Your balance is significant, Commander. A heavier hull may be a wise investment."
+                }
+                topic == "joke" -> {
+                    ai.humourPct = (ai.humourPct + 3).coerceAtMost(100)
+                    replyAr = "لماذا لا تخاف السفن من الفراغ؟ لأن لديها دروعاً… ووجبة خفيفة من الوقود."
+                    replyEn = "Why aren't ships afraid of the void? They have shields… and a fuel snack."
+                }
+                else -> {
+                    replyAr = "جميع الأنظمة مستقرة. أنا أتعلم من قراراتك، قبطان."
+                    replyEn = "All systems nominal. I am learning from your decisions, Commander."
+                }
+            }
+            ai.lastRemarkAr = replyAr
+            ai.lastRemarkEn = replyEn
+            ai.learnedStyle = when {
+                ai.combatBiasPct > 65 -> "AGGRESSIVE"
+                ai.humourPct > 65 -> "PLAYFUL"
+                else -> "BALANCED"
+            }
+            if (ai.memories.size < 40) ai.memories.add(replyEn)
+            return Localization.text(language, "${ai.name}: $replyAr", "${ai.name}: $replyEn")
+        }
+    }
+
+    /** (#681) Negotiate a surrender mid-combat instead of destroying the enemy. */
+    fun negotiateEnemySurrender(): String {
+        synchronized(stateLock) {
+            val enemy = currentSystem().enemies
+                .filter { it.alive && isHostileToPlayer(it) && !it.surrendered }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا عدو قريب للتفاوض", "No enemy nearby to negotiate with")
+            if (enemy.hp / enemy.maxHp > 0.45f) {
+                return Localization.text(
+                    language,
+                    "${enemy.nameAr} يرفض التفاوض — يجب إضعافه أولاً",
+                    "${enemy.nameEn} refuses to negotiate — weaken them first"
+                )
+            }
+            enemy.surrendered = true
+            val ransom = (enemy.bountyCredits * 0.6f).toInt()
+            player.credits += ransom
+            gainXp(90)
+            soundEngine?.playClick()
+            addCaptainLog(
+                "استسلام متفاوض عليه", "Negotiated Surrender",
+                "قبل ${enemy.nameAr} الاستسلام مقابل ${ransom} CR.",
+                "${enemy.nameEn} surrendered for ${ransom} CR."
+            )
+            return Localization.text(
+                language,
+                "${enemy.nameAr} استسلم! +$ransom CR بدون قتال",
+                "${enemy.nameEn} surrendered! +$ransom CR without a fight"
+            )
+        }
+    }
+
+    /** (#682) Test-fly a prototype hull before it reaches the market. */
+    fun testPrototypeHull(): String {
+        synchronized(stateLock) {
+            val c = player.storyContracts.firstOrNull { it.kind == StoryContractKind.PROTOTYPE_TRIAL }
+            c?.let { if (it.accepted) it.progress = (it.progress + 1).coerceAtMost(it.targetCount) }
+            player.prototypesTested += 1
+            player.secondaryCurrency += 1
+            player.credits += 760
+            gainXp(150)
+            soundEngine?.playSupercharge()
+            return Localization.text(
+                language,
+                "أكملت رحلة تجريبية لنموذج أولي (${player.prototypesTested} نموذج) +760 CR",
+                "Completed a prototype test flight (${player.prototypesTested} tested) +760 CR"
+            )
+        }
+    }
+
+    /** (#686) Recover a satellite falling out of orbit. */
+    fun recoverFallingSatellite(): String {
+        synchronized(stateLock) {
+            player.satellitesRecovered += 1
+            player.credits += 1_350
+            gainXp(190)
+            gainFactionRepSafe(MajorFaction.TERRAN_ALLIANCE, 3)
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "أمسكت بالقمر الاصطناعي قبل احتراقه! +1,350 CR (+3 سمعة)",
+                "Caught the satellite before it burned up! +1,350 CR (+3 rep)"
+            )
+        }
+    }
+
+    /** (#691) Rescue a crew from a radiation-infected station. */
+    fun rescueIrradiatedCrew(): String {
+        synchronized(stateLock) {
+            player.evacuationMissionsDone += 1
+            player.heat = (player.heat + 12f).coerceAtMost(155f)
+            player.credits += 1_600
+            player.secondaryCurrency += 1
+            gainXp(210)
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "أجلينا الطاقم الملوّث إشعاعياً (+1,600 CR، حرارة سفينتك ارتفعت 12)",
+                "Evacuated the irradiated crew (+1,600 CR, ship heat +12)"
+            )
+        }
+    }
+
+    /** (#694) Restore the ecology of a polluted biosphere world. */
+    fun restoreBiosphereEcology(): String {
+        synchronized(stateLock) {
+            player.ecologyProjectsDone += 1
+            player.credits += 2_050
+            gainXp(240)
+            gainFactionRepSafe(MajorFaction.INDEPENDENT_TRADERS, 4)
+            addGalNetNews(
+                "إصلاح بيئي ناجح", "Ecological Restoration",
+                "أُعيد توازن الغلاف الحيوي لكوكب مأهول بفضل مبادرة مستقلة.",
+                "A biosphere world's balance was restored by an independent initiative."
+            )
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "أعدت توازن الغلاف الحيوي للكوكب (+2,050 CR)",
+                "Restored the planet's biosphere balance (+2,050 CR)"
+            )
+        }
+    }
+
+    /** (#673) Photo-survey three volcanic worlds or a pulsar. */
+    fun photoSurveyBody(): String {
+        synchronized(stateLock) {
+            val body = currentSystem().planets.firstOrNull { it.type == PlanetType.VOLCANIC }
+                ?: currentSystem().planets.firstOrNull()
+                ?: return Localization.text(language, "لا أجسام للتصوير", "No bodies to photograph")
+            if (player.photoSurveyBodies.contains(body.id)) {
+                return Localization.text(language, "صوّرت هذا الجسم مسبقاً", "Already photographed this body")
+            }
+            player.photoSurveyBodies.add(body.id)
+            player.credits += 480
+            gainXp(95)
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "📷 صورة مسجّلة لـ${body.nameAr} (${player.photoSurveyBodies.size} جسم)",
+                "📷 Photo logged of ${body.nameEn} (${player.photoSurveyBodies.size} bodies)"
+            )
+        }
+    }
+
+    /** (#693) Trade with the unique wandering merchant. */
+    fun dealWithUniqueMerchant(): String {
+        synchronized(stateLock) {
+            val m = player.uniqueMerchant
+                ?: return Localization.text(language, "لا تاجر فريد حالياً", "No unique merchant right now")
+            if (m.dealDone) return Localization.text(language, "أتممت الصفقة مع ${m.nameAr}", "Deal already done with ${m.nameEn}")
+            if (player.credits < m.offerCredits) {
+                return Localization.text(
+                    language,
+                    "${m.nameAr} يطلب ${m.offerCredits} CR مقابل ${m.offerItemAr}",
+                    "${m.nameEn} wants ${m.offerCredits} CR for ${m.offerItemEn}"
+                )
+            }
+            player.credits -= m.offerCredits
+            m.dealDone = true
+            m.met = true
+            player.ancientKeys.keysFound = (player.ancientKeys.keysFound + 1).coerceAtMost(player.ancientKeys.keysTotal)
+            player.secondaryCurrency += 2
+            gainXp(180)
+            soundEngine?.playPickup()
+            return Localization.text(
+                language,
+                "اشتريت ${m.offerItemAr} من ${m.nameAr} — مفاتيحك ${player.ancientKeys.keysFound}/${player.ancientKeys.keysTotal}",
+                "Bought ${m.offerItemEn} from ${m.nameEn} — keys ${player.ancientKeys.keysFound}/${player.ancientKeys.keysTotal}"
+            )
+        }
+    }
+
+    /** (#674, #653) Trigger the late-game galactic crisis. */
+    fun triggerGalacticCrisis(): String {
+        synchronized(stateLock) {
+            val crisis = player.crisisState
+            if (crisis.active) {
+                return Localization.text(
+                    language,
+                    "الأزمة قائمة بالفعل: ${crisis.kind.nameAr} (${crisis.daysRemaining} يوم)",
+                    "Crisis already running: ${crisis.kind.nameEn} (${crisis.daysRemaining} days)"
+                )
+            }
+            crisis.kind = listOf(
+                GalacticCrisisKind.ALIEN_INVASION,
+                GalacticCrisisKind.STELLAR_COLLAPSE,
+                GalacticCrisisKind.PLAGUE
+            ).random()
+            crisis.active = true
+            crisis.progressPct = 0f
+            crisis.daysRemaining = 30
+            crisis.factionsUnited = 0
+            showBanner(
+                Localization.text(language, "⚠ ${crisis.kind.nameAr} بدأت!", "⚠ ${crisis.kind.nameEn} has begun!"),
+                4.0f
+            )
+            addGalNetNews(
+                "أزمة مجرية", "Galactic Crisis",
+                crisis.kind.nameAr + " تهدد كل الأنظمة المأهولة.",
+                crisis.kind.nameEn + " threatens every inhabited system."
+            )
+            return Localization.text(
+                language,
+                "أزمة ${crisis.kind.nameAr}: واجمع ${crisis.factionsNeeded} فصائل خلال ${crisis.daysRemaining} يوماً",
+                "${crisis.kind.nameEn}: unite ${crisis.factionsNeeded} factions within ${crisis.daysRemaining} days"
+            )
+        }
+    }
+
+    /** Recruit a faction into the crisis coalition. */
+    fun uniteFactionForCrisis(faction: MajorFaction): String {
+        synchronized(stateLock) {
+            val crisis = player.crisisState
+            if (!crisis.active) return Localization.text(language, "لا أزمة قائمة", "No active crisis")
+            crisis.factionsUnited = (crisis.factionsUnited + 1).coerceAtMost(crisis.factionsNeeded)
+            crisis.progressPct = (crisis.factionsUnited.toFloat() / crisis.factionsNeeded * 100f).coerceAtMost(100f)
+            player.storyHonourPoints += 2
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "انضمت ${faction.nameAr} إلى التحالف (${crisis.factionsUnited}/${crisis.factionsNeeded})",
+                "${faction.nameEn} joined the coalition (${crisis.factionsUnited}/${crisis.factionsNeeded})"
+            )
+        }
+    }
+
+    /** (#674, #700) Resolve the crisis and roll the campaign ending. */
+    fun resolveGalacticCrisis(): String {
+        synchronized(stateLock) {
+            val crisis = player.crisisState
+            if (!crisis.active) return Localization.text(language, "لا أزمة لإنهائها", "No crisis to resolve")
+            crisis.resolved = true
+            crisis.active = false
+            crisis.victory = crisis.factionsUnited >= crisis.factionsNeeded
+            player.campaignSummary.crisisResolved = true
+            if (crisis.victory) {
+                player.credits += 25_000
+                gainXp(2_500)
+                unlockEndlessIfReady()
+                addGalNetNews(
+                    "انتهت الأزمة", "Crisis Averted",
+                    "توحّدت الفصائل وأُغلقت الأزمة بقيادة قبطان واحد.",
+                    "The factions united and the crisis was closed by a single commander."
+                )
+            } else {
+                player.credits += 6_000
+                addGalNetNews(
+                    "أزمة جزئية", "Partial Crisis",
+                    "أُغلقت الأزمة مؤقتاً بثمن باهظ.",
+                    "The crisis was barely contained at a heavy cost."
+                )
+            }
+            soundEngine?.playExplosion()
+            return Localization.text(
+                language,
+                if (crisis.victory) "🏆 انتصرت! أزمة ${crisis.kind.nameAr} انتهت بوحدة الفصائل" else "نجوتَ بأعجوبة — الأزمة انتهت جزئياً",
+                if (crisis.victory) "🏆 Victory! ${crisis.kind.nameEn} ended with united factions" else "You barely survived — the crisis ended partially"
+            )
+        }
+    }
+
+    /** (#690, #700) Unlock endless horizon mode once the campaign is really over. */
+    private fun unlockEndlessIfReady() {
+        if (player.storyChaptersCompleted >= 18 || player.crisisState.resolved) {
+            player.endlessModeUnlocked = true
+            player.campaignSummary.endlessModeUnlocked = true
+            player.campaignSummary.chaptersCompleted = player.storyChaptersCompleted
+            player.campaignSummary.ancientKeysFound = player.ancientKeys.keysFound
+            player.campaignSummary.companionsLoyal = player.companions.count { it.loyaltyLevel >= 3 }
+            player.campaignSummary.endingTitleAr = when (player.storyPath) {
+                StoryPath.NOTORIOUS_CORSAIR -> "نهاية القرصان: مجرة تخاف اسمك"
+                StoryPath.SCIENTIST -> "نهاية العالم: مجرة تفهم أسرارها"
+                StoryPath.MILITARY_HERO -> "نهاية البطل: مجرة تحرسها أساطيلك"
+                StoryPath.HONOURABLE_TRADER -> "نهاية التاجر: مجرة تزدهر بالسلام"
+                StoryPath.INEXPERIENCED_EXPLORER -> "نهاية المستكشف: مجرة بلا حدود"
+            }
+            player.campaignSummary.endingTitleEn = when (player.storyPath) {
+                StoryPath.NOTORIOUS_CORSAIR -> "Corsair Ending: a galaxy that fears your name"
+                StoryPath.SCIENTIST -> "Scientist Ending: a galaxy that understands itself"
+                StoryPath.MILITARY_HERO -> "Hero Ending: a galaxy guarded by your fleets"
+                StoryPath.HONOURABLE_TRADER -> "Trader Ending: a galaxy thriving in peace"
+                StoryPath.INEXPERIENCED_EXPLORER -> "Explorer Ending: a galaxy without borders"
+            }
+        }
+    }
+
+    /** (#654, #634) Progress a companion loyalty quest. */
+    fun progressCompanionQuest(companionId: String): String {
+        synchronized(stateLock) {
+            val c = player.companions.firstOrNull { it.id == companionId }
+                ?: return Localization.text(language, "رفيق غير معروف", "Unknown companion")
+            c.loyaltyPoints += 25
+            player.companionLoyaltyPoints += 25
+            if (c.loyaltyPoints >= 100) {
+                c.loyaltyPoints = 0
+                c.loyaltyLevel = (c.loyaltyLevel + 1).coerceAtMost(4)
+                if (c.loyaltyLevel >= 4) c.personalQuestDone = true
+            }
+            c.personalQuestStage = (c.personalQuestStage + 1).coerceAtMost(4)
+            c.recruited = true
+            player.campaignSummary.companionsLoyal = player.companions.count { it.loyaltyLevel >= 3 }
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "${c.nameAr}: ولاء ${c.loyaltyLevel}/4 — «${c.backstoryAr}»",
+                "${c.nameEn}: loyalty ${c.loyaltyLevel}/4 — \"${c.backstoryEn}\""
+            )
+        }
+    }
+
+    /** (#651) Current chapter for the HUD. */
+    fun activeChapter(): StoryChapter? = player.storyChapters.firstOrNull { it.unlocked && !it.completed }
+
+    /** Safe reputation helper used by contracts. */
+    private fun gainFactionRepSafe(faction: MajorFaction, delta: Int) {
+        adjustFactionRep(faction, delta, "عقد قصصي", "Story contract", silent = true)
+    }
+
     fun createHudSnapshot(): HudSnapshot = synchronized(stateLock) {
         val nearTraffic = nearestTrafficVessel()
         val hostilesIncoming = currentSystem().trafficIncidents.any { !it.resolved && it.kindEn.contains("skirmish") }
@@ -11684,6 +12863,62 @@ class GameEngine(
                 logEntriesCount = player.trafficLogEntries.size,
                 shipsScannedTotal = player.shipsScannedTotal,
                 trafficScanMode = player.civilianScansMade > 0
+            )
+
+            // Section 14 HUD: Story, Narrative & Branching Missions (651-700)
+            storyHud = StoryHudSnapshot(
+                chapterIndex = activeChapter()?.index ?: player.storyChaptersCompleted,
+                chapterTitle = activeChapter()?.let { Localization.text(language, it.titleAr, it.titleEn) },
+                chaptersCompleted = player.storyChaptersCompleted,
+                storyPath = player.storyPath,
+                storyPathLabel = Localization.text(language, player.storyPath.nameAr, player.storyPath.nameEn),
+                decisionPending = activeChapter()?.let { ch ->
+                    player.storyDecisions.none { it.chapterIndex == ch.index }
+                } ?: false,
+                decisionPrompt = activeChapter()?.let { ch ->
+                    Localization.text(language, storyDecisionOptions(ch.index).first().promptAr, storyDecisionOptions(ch.index).first().promptEn)
+                },
+                contractsAvailable = player.storyContracts.count { !it.accepted && !it.completed && !it.failed },
+                contractActive = player.storyContracts.any { it.accepted && !it.completed && !it.failed },
+                activeContractTitle = player.storyContracts
+                    .firstOrNull { it.accepted && !it.completed && !it.failed }
+                    ?.let { Localization.text(language, it.titleAr, it.titleEn) },
+                activeContractTimerSec = player.storyContracts
+                    .firstOrNull { it.accepted && !it.completed && !it.failed && it.timerTotalSeconds > 0f }
+                    ?.timerSeconds ?: 0f,
+                contractNeedsStealth = player.storyContracts
+                    .firstOrNull { it.accepted && !it.completed && !it.failed }
+                    ?.requiresStealth ?: false,
+                inboxUnread = player.inboxMessages.count { !it.read },
+                rumorAvailable = sys.cantinaRumors.any { !it.investigated },
+                blackBoxNear = sys.blackBoxLogs.any { !it.recovered && it.pos.distanceTo(player.pos) < 40_000.0 },
+                encounterActive = sys.storyEncounters.any { !it.resolved && it.pos.distanceTo(player.pos) < 140_000.0 },
+                encounterTitle = sys.storyEncounters
+                    .firstOrNull { !it.resolved && it.pos.distanceTo(player.pos) < 140_000.0 }
+                    ?.let { Localization.text(language, it.titleAr, it.titleEn) },
+                cinematicPlaying = sys.cinematics.any { it.playing },
+                cinematicTitle = sys.cinematics.firstOrNull { it.playing }
+                    ?.let { Localization.text(language, it.titleAr, it.titleEn) },
+                companionAboard = player.companions.firstOrNull { it.aboardShip }
+                    ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+                companionLoyalty = player.companions.maxOfOrNull { it.loyaltyLevel } ?: 0,
+                shipAiRemark = player.shipAi.lastRemarkEn.ifBlank { null }?.let {
+                    Localization.text(language, player.shipAi.lastRemarkAr, player.shipAi.lastRemarkEn)
+                },
+                shipAiTrust = player.shipAi.trustLevel,
+                crisisActive = player.crisisState.active,
+                crisisName = if (player.crisisState.active)
+                    Localization.text(language, player.crisisState.kind.nameAr, player.crisisState.kind.nameEn) else null,
+                crisisDaysLeft = player.crisisState.daysRemaining,
+                betrayalOffered = player.betrayalOffers.any { !it.accepted && !it.declined },
+                ancientKeysFound = player.ancientKeys.keysFound,
+                ancientGlyphsDecoded = player.ancientKeys.glyphsDecoded,
+                generationShipNear = sys.historicRelics.any {
+                    it.yearLaunched >= 2100 && !it.scanned && it.pos.distanceTo(player.pos) < 60_000.0
+                },
+                relicsScanned = player.historicRelicsScanned.size,
+                logEntriesToday = todaysCaptainLog().size,
+                endlessModeUnlocked = player.endlessModeUnlocked
             )
         )
     }

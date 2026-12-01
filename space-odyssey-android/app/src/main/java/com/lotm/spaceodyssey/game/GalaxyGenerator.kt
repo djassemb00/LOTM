@@ -2061,11 +2061,132 @@ object GalaxyGenerator {
         populateSection11Science(sys, rng)
         populateSection12Stations(sys, rng)
         populateSection13Traffic(sys, rng)
+        populateSection14StorySites(sys, rng)
     }
 
     // =========================================================================
     // Section 12 (#551-#600): Space Stations & Living Megastructures
     // =========================================================================
+    /** Section 14 (#651-#700): story chapters, contracts, companions, rumors & relics. */
+    /** Small local helper record for the relic table. */
+    fun populateSection14StorySites(sys: StarSystem, rng: Random) {
+        if (sys.historicRelics.isNotEmpty()) return
+        // (#664) Random encounters positioned along the supercruise lanes.
+        val planetA = sys.planets.firstOrNull()?.pos ?: Vec3d(40_000.0, 0.0, 0.0)
+        for (i in 0 until 3) {
+            sys.storyEncounters.add(
+                SpaceEncounter(
+                    id = "enc_${sys.id}_$i",
+                    titleAr = "لقاء عابر ${i + 1}",
+                    titleEn = "Chance Encounter ${i + 1}",
+                    descriptionAr = "سفينة تائهة تطلب مساعدة أو تجارة…",
+                    descriptionEn = "A stranded vessel asks for help or trade…",
+                    pos = planetA + Vec3d(180_000.0 * (i + 1), 3_000.0, 90_000.0),
+                    optionAr = listOf("ساعد", "تاجر", "غادر"),
+                    optionEn = listOf("Help", "Trade", "Leave")
+                )
+            )
+        }
+        // (#665) Black box logs from wrecked ships.
+        for (i in 0 until 2) {
+            sys.blackBoxLogs.add(
+                BlackBoxLog(
+                    id = "blackbox_${sys.id}_$i",
+                    shipNameAr = "ناقلة ${sys.nameAr} ${i + 1}",
+                    shipNameEn = "${sys.nameEn} Hauler ${i + 1}",
+                    linesAr = listOf(
+                        "المحرك يفقد الضغط… كيف حدث هذا؟",
+                        "الإشارة قادمة من البوابة، ليس من النجم.",
+                        "إن سمعت هذا… لا تفتح البوابة."
+                    ),
+                    linesEn = listOf(
+                        "Engine losing pressure… how did this happen?",
+                        "The signal comes from the gate, not the star.",
+                        "If you hear this… do not open the gate."
+                    ),
+                    pos = planetA + Vec3d(-140_000.0, 900.0, 60_000.0 + i * 30_000.0)
+                )
+            )
+        }
+        // (#672) Cantina rumours that lead to real treasure.
+        for (i in 0 until 2) {
+            sys.cantinaRumors.add(
+                CantinaRumor(
+                    id = "rumor_${sys.id}_$i",
+                    tellerAr = if (i == 0) "عجوز الحانة" else "مهرب ثمل",
+                    tellerEn = if (i == 0) "The Cantina Elder" else "Drunken Smuggler",
+                    rumorAr = "يقولون إن حطاماً يحمل خريطة قديمة يدور خلف الكوكب الثالث.",
+                    rumorEn = "They say a wreck circling the third planet carries an old map.",
+                    treasureSystemIndex = sys.index,
+                    treasurePos = planetA + Vec3d(320_000.0, -2_000.0, -180_000.0)
+                )
+            )
+        }
+        // (#677, #685) Historic relics: real NASA probes and generation ships.
+        val relics = listOf(
+            Quint("hubble", "تلسكوب هابل", "Hubble Space Telescope", "مسبار تاريخي", "Historic Probe", 1990),
+            Quint("shuttle", "مكوك الفضاء", "Space Shuttle Orbiter", "مركبة تاريخية", "Historic Orbiter", 1981),
+            Quint("iss", "محطة الفضاء الدولية", "International Space Station", "محطة تاريخية", "Historic Station", 1998),
+            Quint("tdrs", "قمر TDRS", "TDRS Relay Satellite", "قمر اتصالات", "Comms Satellite", 1983),
+            Quint("generation", "سفينة جيلية مفقودة", "Lost Generation Ship", "سفينة جيلية", "Generation Ship", 2140)
+        )
+        for ((i, r) in relics.withIndex()) {
+            sys.historicRelics.add(
+                HistoricRelic(
+                    id = "relic_${sys.id}_${r.a}",
+                    nameAr = r.b,
+                    nameEn = r.c,
+                    kindAr = r.d,
+                    kindEn = r.e,
+                    pos = planetA + Vec3d(-260_000.0 - i * 40_000.0, 8_000.0, 210_000.0 - i * 25_000.0),
+                    yearLaunched = r.f,
+                    memoryAr = listOf(
+                        "أُطلق في عام ${r.f} ليحمل صوت البشرية إلى الفراغ.",
+                        "سجلاته تقول إن أول إشارة غريبة وصلت قبل أن يولد جدّك."
+                    ),
+                    memoryEn = listOf(
+                        "Launched in ${r.f} to carry humanity's voice into the void.",
+                        "Its logs claim the first alien signal arrived before your grandfather was born."
+                    )
+                )
+            )
+        }
+        // (#679) Inbox messages from faction leaders.
+        sys.inboxMessages.addAll(
+            listOf(
+                InboxMessage(
+                    id = "mail_leader_1",
+                    senderAr = "أميرال تحالف الأرض",
+                    senderEn = "Terran Alliance Admiral",
+                    subjectAr = "طلب مباشر: بوابة القمر",
+                    subjectEn = "Direct Request: The Lunar Gate",
+                    bodyAr = "نحتاج طياراً لا يخشى الفراغ. البوابة تفتح من تلقاء نفسها، ونحن لا نعرف لماذا.",
+                    bodyEn = "We need a pilot unafraid of the void. The gate opens on its own, and we don't know why.",
+                    day = 1
+                ),
+                InboxMessage(
+                    id = "mail_broker_1",
+                    senderAr = "وسيط الظلال",
+                    senderEn = "Shadow Broker",
+                    subjectAr = "عرض لا يُرفض",
+                    subjectEn = "An Offer You Won't Refuse",
+                    bodyAr = "خريطة بوابة مقابل صمتك عن شحنة معينة. فكّر جيداً.",
+                    bodyEn = "A gate map for your silence about a certain shipment. Think carefully.",
+                    day = 1
+                )
+            )
+        )
+    }
+
+    private data class Quint(
+        val a: String,
+        val b: String,
+        val c: String,
+        val d: String,
+        val e: String,
+        val f: Int
+    )
+
     /** Section 13 (#601-#650): living civilian traffic, wakes, rivals & skill profiles. */
     fun populateSection13Traffic(sys: StarSystem, rng: Random) {
         val anchor = sys.stations.firstOrNull()?.pos ?: Vec3d(60_000.0, 0.0, 0.0)

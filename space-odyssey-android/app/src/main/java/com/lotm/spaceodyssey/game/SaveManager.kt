@@ -21,6 +21,11 @@ import com.lotm.spaceodyssey.game.StationConcourse
 import com.lotm.spaceodyssey.game.IffStatus
 import com.lotm.spaceodyssey.game.ShipLogEntry
 import com.lotm.spaceodyssey.game.RivalCaptain
+import com.lotm.spaceodyssey.game.StoryPath
+import com.lotm.spaceodyssey.game.StoryDecision
+import com.lotm.spaceodyssey.game.GalacticCrisisKind
+import com.lotm.spaceodyssey.game.CaptainLogEntry
+import com.lotm.spaceodyssey.game.MuseumExhibit
 import com.lotm.spaceodyssey.game.AsteroidMapListing
 import com.lotm.spaceodyssey.game.CometHarvestState
 import com.lotm.spaceodyssey.game.MiningContest
@@ -869,6 +874,144 @@ object SaveManager {
             trfRivalArr.put(o)
         }
         root.put("trfRivals", trfRivalArr)
+
+        // ------------------------------------------------------------------
+        // Section 14: Story, Narrative & Branching Missions (651-700)
+        // ------------------------------------------------------------------
+        root.put("styPath", player.storyPath.name)
+        root.put("styChapter", player.storyChapterIndex)
+        root.put("styCompleted", player.storyChaptersCompleted)
+        root.put("styHonour", player.storyHonourPoints)
+        root.put("styCinematics", player.storyCinematicsPlayed)
+        root.put("styPrologue", player.prologueSeen)
+        root.put("styEndless", player.endlessModeUnlocked)
+        root.put("styFlashbacks", player.flashbacksSeen)
+        root.put("styBlackBoxes", player.blackBoxesRecovered)
+        root.put("styGenShips", player.generationShipsFound)
+        root.put("styRumorsInv", player.rumorsInvestigated)
+        root.put("styRumorsClaimed", player.rumorsClaimed)
+        root.put("styContracts", player.contractsCompletedTotal)
+        root.put("styBetrayals", player.contractsBetrayedTotal)
+        root.put("styEscorts", player.escortsCompleted)
+        root.put("styStealth", player.stealthMissionsDone)
+        root.put("styEvac", player.evacuationMissionsDone)
+        root.put("styWaves", player.waveDefenseWaves)
+        root.put("styAssassinations", player.assassinationsTimed)
+        root.put("styDeliveries", player.deliveriesOnTime)
+        root.put("styVip", player.vipTransportsDone)
+        root.put("styPrototypes", player.prototypesTested)
+        root.put("stySatellites", player.satellitesRecovered)
+        root.put("styEcology", player.ecologyProjectsDone)
+        root.put("styArchaeology", player.archaeologySitesRestored)
+        root.put("styCiphers", player.cipherLocksOpened)
+        root.put("styEncounters", player.encounterCount)
+        root.put("styAmbushes", player.ambushesSurvived)
+        root.put("styCompanionPts", player.companionLoyaltyPoints)
+        root.put("styKeysFound", player.ancientKeys.keysFound)
+        root.put("styGlyphs", player.ancientKeys.glyphsDecoded)
+        root.put("styGateCoords", player.ancientKeys.gateCoordinatesKnown)
+        root.put("styCrisisKind", player.crisisState.kind.name)
+        root.put("styCrisisActive", player.crisisState.active)
+        root.put("styCrisisResolved", player.crisisState.resolved)
+        root.put("styCrisisVictory", player.crisisState.victory)
+        root.put("styCrisisUnited", player.crisisState.factionsUnited)
+        root.put("styCrisisDays", player.crisisState.daysRemaining)
+        root.put("styAiName", player.shipAi.name)
+        root.put("styAiTrust", player.shipAi.trustLevel)
+        root.put("styAiHumour", player.shipAi.humourPct)
+        root.put("styAiFormality", player.shipAi.formalityPct)
+        root.put("styAiCombat", player.shipAi.combatBiasPct)
+        root.put("styAiTalks", player.shipAi.conversationCount)
+        root.put("styAiStyle", player.shipAi.learnedStyle)
+        root.put("styEndlessUnlocked", player.campaignSummary.endlessModeUnlocked)
+        root.put("styEndingAr", player.campaignSummary.endingTitleAr)
+        root.put("styEndingEn", player.campaignSummary.endingTitleEn)
+
+        val styChapters = JSONArray()
+        for (c in player.storyChapters) {
+            val o = JSONObject()
+            o.put("idx", c.index)
+            o.put("unlocked", c.unlocked)
+            o.put("completed", c.completed)
+            o.put("progress", c.objectiveProgress)
+            styChapters.put(o)
+        }
+        root.put("styChaptersArr", styChapters)
+
+        val styDecisions = JSONArray()
+        for (d in player.storyDecisions) {
+            val o = JSONObject()
+            o.put("id", d.id)
+            o.put("chapter", d.chapterIndex)
+            o.put("choice", d.choiceEn)
+            o.put("path", d.pathAlignment?.name ?: "")
+            styDecisions.put(o)
+        }
+        root.put("styDecisionsArr", styDecisions)
+
+        val styContracts = JSONArray()
+        for (c in player.storyContracts) {
+            val o = JSONObject()
+            o.put("id", c.id)
+            o.put("accepted", c.accepted)
+            o.put("completed", c.completed)
+            o.put("failed", c.failed)
+            o.put("progress", c.progress)
+            o.put("timer", c.timerSeconds.toDouble())
+            styContracts.put(o)
+        }
+        root.put("styContractsArr", styContracts)
+
+        val styCompanions = JSONArray()
+        for (c in player.companions) {
+            val o = JSONObject()
+            o.put("id", c.id)
+            o.put("loyalty", c.loyaltyLevel)
+            o.put("points", c.loyaltyPoints)
+            o.put("stage", c.personalQuestStage)
+            o.put("done", c.personalQuestDone)
+            styCompanions.put(o)
+        }
+        root.put("styCompanionsArr", styCompanions)
+
+        val styLog = JSONArray()
+        for (e in player.captainLog.takeLast(120)) {
+            val o = JSONObject()
+            o.put("day", e.day)
+            o.put("kAr", e.kindAr)
+            o.put("kEn", e.kindEn)
+            o.put("bAr", e.bodyAr)
+            o.put("bEn", e.bodyEn)
+            o.put("sysAr", e.systemNameAr)
+            o.put("sysEn", e.systemNameEn)
+            styLog.put(o)
+        }
+        root.put("styLogArr", styLog)
+
+        val styInbox = JSONArray()
+        for (m in player.inboxMessages) {
+            val o = JSONObject()
+            o.put("id", m.id)
+            o.put("read", m.read)
+            styInbox.put(o)
+        }
+        root.put("styInboxArr", styInbox)
+
+        val styMuseum = JSONArray()
+        for (e in player.museumExhibits) {
+            val o = JSONObject()
+            o.put("id", e.relicId)
+            o.put("ar", e.nameAr)
+            o.put("en", e.nameEn)
+            o.put("day", e.dayDonated)
+            o.put("prestige", e.prestige)
+            styMuseum.put(o)
+        }
+        root.put("styMuseumArr", styMuseum)
+
+        val styKeys = JSONArray()
+        for (k in player.historicRelicsScanned) styKeys.put(k)
+        root.put("styRelicsArr", styKeys)
 
         val escortArr = JSONArray()
         for (e in player.escortContracts) {
@@ -1991,6 +2134,150 @@ object SaveManager {
                     )
                 )
             }
+        }
+
+        // ------------------------------------------------------------------
+        // Section 14: Story, Narrative & Branching Missions (651-700)
+        // ------------------------------------------------------------------
+        player.storyPath = StoryPath.entries.firstOrNull { it.name == root.optString("styPath", "INEXPERIENCED_EXPLORER") }
+            ?: StoryPath.INEXPERIENCED_EXPLORER
+        player.storyChapterIndex = root.optInt("styChapter", 0)
+        player.storyChaptersCompleted = root.optInt("styCompleted", 0)
+        player.storyHonourPoints = root.optInt("styHonour", 0)
+        player.storyCinematicsPlayed = root.optInt("styCinematics", 0)
+        player.prologueSeen = root.optBoolean("styPrologue", false)
+        player.endlessModeUnlocked = root.optBoolean("styEndless", false)
+        player.flashbacksSeen = root.optInt("styFlashbacks", 0)
+        player.blackBoxesRecovered = root.optInt("styBlackBoxes", 0)
+        player.generationShipsFound = root.optInt("styGenShips", 0)
+        player.rumorsInvestigated = root.optInt("styRumorsInv", 0)
+        player.rumorsClaimed = root.optInt("styRumorsClaimed", 0)
+        player.contractsCompletedTotal = root.optInt("styContracts", 0)
+        player.contractsBetrayedTotal = root.optInt("styBetrayals", 0)
+        player.escortsCompleted = root.optInt("styEscorts", 0)
+        player.stealthMissionsDone = root.optInt("styStealth", 0)
+        player.evacuationMissionsDone = root.optInt("styEvac", 0)
+        player.waveDefenseWaves = root.optInt("styWaves", 0)
+        player.assassinationsTimed = root.optInt("styAssassinations", 0)
+        player.deliveriesOnTime = root.optInt("styDeliveries", 0)
+        player.vipTransportsDone = root.optInt("styVip", 0)
+        player.prototypesTested = root.optInt("styPrototypes", 0)
+        player.satellitesRecovered = root.optInt("stySatellites", 0)
+        player.ecologyProjectsDone = root.optInt("styEcology", 0)
+        player.archaeologySitesRestored = root.optInt("styArchaeology", 0)
+        player.cipherLocksOpened = root.optInt("styCiphers", 0)
+        player.encounterCount = root.optInt("styEncounters", 0)
+        player.ambushesSurvived = root.optInt("styAmbushes", 0)
+        player.companionLoyaltyPoints = root.optInt("styCompanionPts", 0)
+        player.ancientKeys.keysFound = root.optInt("styKeysFound", 0).coerceIn(0, player.ancientKeys.keysTotal)
+        player.ancientKeys.glyphsDecoded = root.optInt("styGlyphs", 0).coerceIn(0, player.ancientKeys.glyphsTotal)
+        player.ancientKeys.gateCoordinatesKnown = root.optBoolean("styGateCoords", false)
+        player.crisisState.kind = GalacticCrisisKind.entries
+            .firstOrNull { it.name == root.optString("styCrisisKind", "NONE") } ?: GalacticCrisisKind.NONE
+        player.crisisState.active = root.optBoolean("styCrisisActive", false)
+        player.crisisState.resolved = root.optBoolean("styCrisisResolved", false)
+        player.crisisState.victory = root.optBoolean("styCrisisVictory", false)
+        player.crisisState.factionsUnited = root.optInt("styCrisisUnited", 0)
+        player.crisisState.daysRemaining = root.optInt("styCrisisDays", 30)
+        player.shipAi.name = root.optString("styAiName", player.shipAi.name)
+        player.shipAi.trustLevel = root.optInt("styAiTrust", 0)
+        player.shipAi.humourPct = root.optInt("styAiHumour", 40)
+        player.shipAi.formalityPct = root.optInt("styAiFormality", 60)
+        player.shipAi.combatBiasPct = root.optInt("styAiCombat", 50)
+        player.shipAi.conversationCount = root.optInt("styAiTalks", 0)
+        player.shipAi.learnedStyle = root.optString("styAiStyle", "BALANCED")
+        player.campaignSummary.endlessModeUnlocked = root.optBoolean("styEndlessUnlocked", false)
+        player.campaignSummary.endingTitleAr = root.optString("styEndingAr", "")
+        player.campaignSummary.endingTitleEn = root.optString("styEndingEn", "")
+
+        root.optJSONArray("styChaptersArr")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val ch = player.storyChapters.getOrNull(o.optInt("idx", i)) ?: continue
+                ch.unlocked = o.optBoolean("unlocked", ch.unlocked)
+                ch.completed = o.optBoolean("completed", ch.completed)
+                ch.objectiveProgress = o.optInt("progress", ch.objectiveProgress)
+            }
+        }
+        root.optJSONArray("styDecisionsArr")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.storyDecisions.add(
+                    StoryDecision(
+                        id = o.optString("id"),
+                        chapterIndex = o.optInt("chapter", 0),
+                        promptAr = "قرار", promptEn = "Decision",
+                        choiceAr = o.optString("choice"), choiceEn = o.optString("choice"),
+                        consequencesAr = "", consequencesEn = "",
+                        pathAlignment = StoryPath.entries.firstOrNull { it.name == o.optString("path") }
+                    )
+                )
+            }
+        }
+        root.optJSONArray("styContractsArr")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val c = player.storyContracts.firstOrNull { it.id == o.optString("id") } ?: continue
+                c.accepted = o.optBoolean("accepted", c.accepted)
+                c.completed = o.optBoolean("completed", c.completed)
+                c.failed = o.optBoolean("failed", c.failed)
+                c.progress = o.optInt("progress", c.progress)
+                c.timerSeconds = o.optDouble("timer", c.timerSeconds.toDouble()).toFloat()
+            }
+        }
+        root.optJSONArray("styCompanionsArr")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val c = player.companions.firstOrNull { it.id == o.optString("id") } ?: continue
+                c.loyaltyLevel = o.optInt("loyalty", c.loyaltyLevel)
+                c.loyaltyPoints = o.optInt("points", c.loyaltyPoints)
+                c.personalQuestStage = o.optInt("stage", c.personalQuestStage)
+                c.personalQuestDone = o.optBoolean("done", c.personalQuestDone)
+            }
+        }
+        player.captainLog.clear()
+        root.optJSONArray("styLogArr")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.captainLog.add(
+                    CaptainLogEntry(
+                        day = o.optInt("day", 1),
+                        kindAr = o.optString("kAr"),
+                        kindEn = o.optString("kEn"),
+                        bodyAr = o.optString("bAr"),
+                        bodyEn = o.optString("bEn"),
+                        systemNameAr = o.optString("sysAr"),
+                        systemNameEn = o.optString("sysEn")
+                    )
+                )
+            }
+        }
+        root.optJSONArray("styInboxArr")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.inboxMessages.firstOrNull { it.id == o.optString("id") }?.read = o.optBoolean("read", false)
+            }
+        }
+        player.museumExhibits.clear()
+        root.optJSONArray("styMuseumArr")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.museumExhibits.add(
+                    MuseumExhibit(
+                        relicId = o.optString("id"),
+                        nameAr = o.optString("ar"),
+                        nameEn = o.optString("en"),
+                        kindAr = "",
+                        kindEn = "",
+                        dayDonated = o.optInt("day", 1),
+                        prestige = o.optInt("prestige", 0)
+                    )
+                )
+            }
+        }
+        player.historicRelicsScanned.clear()
+        root.optJSONArray("styRelicsArr")?.let { arr ->
+            for (i in 0 until arr.length()) player.historicRelicsScanned.add(arr.optString(i))
         }
 
         player.miningRightsClaims.clear()
