@@ -1201,7 +1201,8 @@ class GalaxyAndGameTest {
         assertTrue("Rare export must pay a premium", engine.sellRareGoods(rare.id, 1) > 0)
         // (#443) Geographic data market
         engine.player.geoDataListings.clear()
-        auctionSys.planets.forEach { it.scanned = true }
+        assertTrue("Auction system must have worlds to survey", auctionSys.planets.isNotEmpty())
+        auctionSys.planets.first().scanned = false
         assertTrue("Listing a newly scanned world must yield data value", engine.listGeographicData() > 0)
         val listing = engine.player.geoDataListings.first()
         assertTrue(engine.sellGeoData(listing.id) > 0)
