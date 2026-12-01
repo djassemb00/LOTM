@@ -2102,6 +2102,11 @@ object GalaxyGenerator {
         for (st in sys.stations) {
             val spec = specializationFor(sys.index, st.faction)
             st.specialization = spec
+            // (#450) The Solis Prime capital hosts the galaxy's largest shipyard.
+            if (sys.index == 0) {
+                st.specialization = StationSpecialization.HIGH_TECH
+                st.techTier = 4
+            }
             st.techTier = when (spec) {
                 StationSpecialization.HIGH_TECH -> 4
                 StationSpecialization.MILITARY -> 3

@@ -1010,6 +1010,7 @@ class GalaxyAndGameTest {
         assertTrue("Neighbouring station comparison must return prices", engine.neighbouringStationPrices(ResourceType.HYDRO_FOOD, 3).isNotEmpty())
 
         // 3. Crafting / refinery / in-flight synthesis (#406, #407, #408, #425)
+        engine.player.hullType = ShipHullType.TITAN
         engine.player.cargo.clear()
         engine.player.addCargo(ResourceType.IRON, 12)
         engine.player.addCargo(ResourceType.POLYMERS, 6)
