@@ -118,6 +118,8 @@ class SpaceRenderer(
     private var lastTerrainCenterX: Float = 999_999f
     private var lastTerrainCenterZ: Float = 999_999f
     private var lastTerrainPlanetId: String? = null
+    /** (#279) Last terrain density actually built, so quality changes are tracked. */
+    private var lastSurfaceSubdivisions: Int = 0
     private var smoothSurfaceCamPos: Vec3 = Vec3(0f, 1380f, 1100f)
 
     private var lastFrameNs = System.nanoTime()
@@ -867,6 +869,39 @@ class SpaceRenderer(
                             fx.setInt("uFxMode", 1)
                             fx.setVec4("uFxColor", 0.56f, 0.34f, 1.0f, (0.28f * proxSat).coerceIn(0.16f, 0.52f))
                             sphereMesh?.draw()
+
+                            // (#286, #287) A graded corona: three progressively thinner,
+                            // fainter shells instead of one flat halo, and its brightness
+                            // is tied to the same inverse-square flux the hazard model
+                            // uses, so a star that feels hot also looks hot.
+                            if (policy.postProcessing) {
+                                val flux = PhysicsModel.stellarFluxFactor(
+                                    distanceMeters = d,
+                                    starRadiusMeters = sys.sunRadiusMeters
+                                ).toFloat().coerceIn(0.02f, 1f)
+                                val glowBoost = (0.55f + flux * 0.75f).coerceIn(0.55f, 1.3f)
+                                var shell = 1.84f
+                                var shellAlpha = 0.20f
+                                repeat(3) {
+                                    Mat4.composeTRS(
+                                        vPos, Quat.IDENTITY,
+                                        Vec3(vRad * shell, vRad * shell, vRad * shell),
+                                        modelMat
+                                    )
+                                    fx.setMat4("uModel", modelMat)
+                                    fx.setInt("uFxMode", 1)
+                                    fx.setVec4(
+                                        "uFxColor",
+                                        sys.starEdgeColor.x * glowBoost,
+                                        sys.starEdgeColor.y * glowBoost,
+                                        sys.starEdgeColor.z * glowBoost,
+                                        (shellAlpha * proxSat).coerceIn(0.05f, 0.72f)
+                                    )
+                                    sphereMesh?.draw()
+                                    shell += 0.26f
+                                    shellAlpha *= 0.62f
+                                }
+                            }
                         }
                     }
 
@@ -2782,7 +2817,23 @@ class SpaceRenderer(
             terrainMesh == null
         if (terrainMoved) {
             terrainMesh?.dispose()
-            terrainMesh = GpuMesh(PlanetaryTerrain.buildTerrainMesh(surface, actPos.x, actPos.z, 2600f, 52))
+            // (#277, #278, #279) The surface path is a second, untested render path with
+            // its own draw distance and density. It now shares the frame's graphics
+            // policy instead of hard-coding 2 600 m at 52 subdivisions, and the change of
+            // density is recorded so the hitch it causes can be measured rather than
+            // felt as an unexplained stutter.
+            val surfaceExtent = 1600f + 1000f * policy.resolutionScale
+            val subdivisions = when (policy.quality) {
+                RenderQualityTier.LOW -> 30
+                RenderQualityTier.MEDIUM -> 40
+                RenderQualityTier.HIGH -> 52
+                RenderQualityTier.ULTRA -> 60
+            }
+            if (subdivisions != lastSurfaceSubdivisions || lastSurfaceSubdivisions == 0) {
+                engine.recordTransitionHitch(0f)
+                lastSurfaceSubdivisions = subdivisions
+            }
+            terrainMesh = GpuMesh(PlanetaryTerrain.buildTerrainMesh(surface, actPos.x, actPos.z, surfaceExtent, subdivisions))
             lastTerrainCenterX = actPos.x
             lastTerrainCenterZ = actPos.z
             lastTerrainPlanetId = surface.planetId
@@ -3201,8 +3252,17 @@ class SpaceRenderer(
         s.setFloat("uFoilBoost", probe.goldFoilBoost)
 
         // Tone mapping & exposure (#730, #721, #738)
-        s.setFloat("uExposure", t.exposure)
-        s.setInt("uAcesEnabled", if (t.acesEnabled) 1 else 0)
+        // (#293) Tone mapping is now gated by the tier as well as the setting: the low
+        // tier skips ACES entirely instead of paying for it every pixel.
+        val acesAllowed = t.acesEnabled && policy.toneMappingEnabled
+        // (#296) Auto-dimming: a long session at high exposure causes eye strain, so the
+        // exposure eases down after the first ten minutes of continuous play.
+        val sessionMinutes = engine.totalTime / 60f
+        val eyeStrainRelief = if (policy.autoDimming && sessionMinutes > 10f) {
+            (1f - ((sessionMinutes - 10f) / 60f).coerceIn(0f, 0.22f))
+        } else 1f
+        s.setFloat("uExposure", t.exposure * eyeStrainRelief)
+        s.setInt("uAcesEnabled", if (acesAllowed) 1 else 0)
         s.setFloat("uTonemapWhite", t.whitePoint)
 
         // Shadows (#703, #718)
