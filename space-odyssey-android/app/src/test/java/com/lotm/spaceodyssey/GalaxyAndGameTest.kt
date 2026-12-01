@@ -1801,14 +1801,19 @@ class GalaxyAndGameTest {
         assertTrue(engine.player.concourseVisits.isNotEmpty())
 
         // 5. Construction project supply & station emergencies (#558, #573, #593)
-        assertTrue(sys.constructionProjects.isNotEmpty())
+        val projSys = engine.storySystems.firstOrNull { it.constructionProjects.isNotEmpty() }
+        assertTrue(projSys != null)
+        engine.setActiveSystemDirect(projSys!!)
         val supply = engine.supplyConstructionProject()
         assertTrue(supply.isNotEmpty())
-        assertTrue(sys.constructionProjects.first().convoyShips >= 1)
-        assertTrue(sys.emergencies.isNotEmpty())
+        assertTrue(projSys.constructionProjects.first().convoyShips >= 1)
+        val emergencySys = engine.storySystems.firstOrNull { it.emergencies.isNotEmpty() }
+        assertTrue(emergencySys != null)
+        engine.setActiveSystemDirect(emergencySys!!)
         val emergency = engine.respondToStationEmergency()
         assertTrue(emergency.isNotEmpty())
         repeat(30) { engine.update(0.05f) }
+        engine.setActiveSystemDirect(sys)
 
         // 6. Megastructures: elevator, orbital ring, ringworld & dead megalith (#559, #560, #561, #582)
         val withMega = engine.storySystems.firstOrNull { s ->
@@ -1969,12 +1974,12 @@ class GalaxyAndGameTest {
 
         // 16. HUD snapshot carries the whole Section 12 surface
         val snap = engine.createHudSnapshot()
-        assertTrue(snap.defenceTowerCount >= 0)
-        assertTrue(snap.cargoArmCount >= 0)
-        assertTrue(snap.constructionProjectActive)
-        assertTrue(snap.tugAvailable)
-        assertTrue(snap.stationPopulationThousands > 0)
-        assertTrue(snap.playerStationModules >= 2)
+        assertTrue(snap.stationHud.defenceTowerCount >= 0)
+        assertTrue(snap.stationHud.cargoArmCount >= 0)
+        assertTrue(snap.stationHud.constructionProjectActive)
+        assertTrue(snap.stationHud.tugAvailable)
+        assertTrue(snap.stationHud.stationPopulationThousands > 0)
+        assertTrue(snap.stationHud.playerStationModules >= 2)
     }
 
 }

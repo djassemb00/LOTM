@@ -851,7 +851,7 @@ class GameHudView(
         drawMiniBtn(btnQuests, Localization.btnMissions(snap.language))
         drawMiniBtn(btnMining, Localization.btnMiningDialog(snap.language), snap.miningHeatPct > 80f)
         drawMiniBtn(btnScience, Localization.btnScienceDialog(snap.language), snap.radiationDanger)
-        drawMiniBtn(btnStation, Localization.btnStationDialog(snap.language), snap.stationEmergencyActive)
+        drawMiniBtn(btnStation, Localization.btnStationDialog(snap.language), snap.stationHud.stationEmergencyActive)
         drawMiniBtn(btnMenu, Localization.btnPause(snap.language))
         textPaint.textAlign = Paint.Align.LEFT
     }

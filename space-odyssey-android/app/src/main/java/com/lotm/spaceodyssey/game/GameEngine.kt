@@ -10868,76 +10868,78 @@ class GameEngine(
             anomalyDetectorPulse = spaceTimeAnomalyDetected(),
             triangulationProgress = player.scienceSignals.firstOrNull { !it.sourceResolved }?.triangulationCount ?: 0,
             // Section 12 HUD: Space Stations & Living Megastructures
-            nearStationArchitecture = nearestStation()?.architecture,
-            stationSpinRpm = nearestStation()?.spinRpm ?: 0f,
-            dockingSequenceActive = player.dockingSequence != null,
-            assignedPad = player.assignedPadIndex,
-            radioGranted = player.dockingSequence?.radioGranted ?: false,
-            harborAlignmentPct = player.dockingSequence?.alignedPct ?: 0f,
-            dockingCountdownSec = player.dockingSequence?.secondsRemaining ?: 0f,
-            mailSlotInRange = !isOnSurface && sys.stations.any {
-                it.hasMailSlot && it.pos.distanceTo(player.pos) < it.radiusMeters * 2.4
-            },
-            gravityMatchPct = player.dockingSequence?.rotationMatchPct ?: 0f,
-            concourseAvailable = !isOnSurface && sys.stations.any { it.hasConcourse && it.pos.distanceTo(player.pos) < it.dockRangeMeters * 2f },
-            observationDeckAvailable = !isOnSurface && sys.stations.any { it.hasObservationDeck && it.pos.distanceTo(player.pos) < it.dockRangeMeters * 2f },
-            stationPopulationThousands = sys.stationPopulations.minByOrNull { p ->
-                (sys.stations.firstOrNull { it.id == p.stationId }?.pos?.distanceSqTo(player.pos)) ?: Double.MAX_VALUE
-            }?.populationThousands ?: 0,
-            litWindowsPct = sys.stationPopulations.firstOrNull()?.litWindowsPct ?: 0,
-            stationEmergencyActive = sys.emergencies.any { !it.resolved },
-            emergencyCrewTrapped = sys.emergencies.filter { !it.resolved }.sumOf { it.crewTrapped - it.rescued },
-            nearMegastructureName = if (isOnSurface) null else sys.megastructures
-                .minByOrNull { it.pos.distanceSqTo(player.pos) }
-                ?.takeIf { it.pos.distanceTo(player.pos) < 2_500_000.0 }
-                ?.let { Localization.text(language, it.nameAr, it.nameEn) },
-            megastructureKind = sys.megastructures
-                .minByOrNull { it.pos.distanceSqTo(player.pos) }
-                ?.takeIf { it.pos.distanceTo(player.pos) < 2_500_000.0 }
-                ?.kind,
-            spaceElevatorInRange = !isOnSurface && sys.megastructures.any {
-                it.kind == MegastructureKind.SPACE_ELEVATOR && it.pos.distanceTo(player.pos) < 400_000.0
-            },
-            orbitalRingNear = !isOnSurface && sys.megastructures.any {
-                it.kind == MegastructureKind.ORBITAL_RING && it.pos.distanceTo(player.pos) < 3_500_000.0
-            },
-            ringworldNear = !isOnSurface && sys.megastructures.any {
-                it.kind == MegastructureKind.RINGWORLD && it.pos.distanceTo(player.pos) < 40_000_000.0
-            },
-            hyperlaneRingNear = !isOnSurface && sys.hyperlaneRings.any { it.pos.distanceTo(player.pos) < 24_000.0 },
-            graveyardNear = if (isOnSurface) null else sys.graveyards
-                .minByOrNull { it.pos.distanceSqTo(player.pos) }
-                ?.takeIf { it.pos.distanceTo(player.pos) < it.radiusMeters * 6.0 }
-                ?.let { Localization.text(language, it.nameAr, it.nameEn) },
-            penalColonyNear = if (isOnSurface) null else sys.penalColonies
-                .minByOrNull { it.pos.distanceSqTo(player.pos) }
-                ?.takeIf { it.pos.distanceTo(player.pos) < it.minefieldRadiusMeters * 3.0 }
-                ?.let { Localization.text(language, it.nameAr, it.nameEn) },
-            fuelDepotNear = !isOnSurface && sys.fuelDepots.any { it.pos.distanceTo(player.pos) < 30_000.0 },
-            shipyardNear = if (isOnSurface) null else sys.orbitalShipyards
-                .firstOrNull { it.pos.distanceTo(player.pos) < 90_000.0 }
-                ?.let { Localization.text(language, it.nameAr, it.nameEn) },
-            radioArrayNear = !isOnSurface && sys.radioArrays.any { it.pos.distanceTo(player.pos) < 900_000.0 },
-            biohazardLabNear = !isOnSurface && sys.bioHazardLabs.any { it.pos.distanceTo(player.pos) < 400_000.0 },
-            vonNeumannNear = !isOnSurface && sys.vonNeumannFoundries.any { it.pos.distanceTo(player.pos) < 120_000.0 },
-            derelictGeneratorNear = !isOnSurface && sys.derelictGenerators.any { it.pos.distanceTo(player.pos) < 25_000.0 },
-            gasTankFarmNear = !isOnSurface && sys.gasTankFarms.any { it.pos.distanceTo(player.pos) < it.blastRadiusMeters * 3.0 },
-            cargoArmCount = sys.cargoArms.size,
-            defenceTowerCount = sys.defenceTowers.size,
-            constructionProjectActive = sys.constructionProjects.any { !it.completed },
-            constructionProgressPct = sys.constructionProjects.firstOrNull { !it.completed }?.progressPct?.toInt() ?: 0,
-            playerStationModules = player.stationModulePlans.count { it.built },
-            raceCourseActive = sys.raceCourses.any { it.active },
-            raceGatesPassed = sys.raceCourses.firstOrNull()?.gatesPassed ?: 0,
-            tugAvailable = nearestStation() != null,
-            trafficViolation = dockingTrafficViolation,
-            stationTrafficWarning = when {
-                player.dockingSequence != null && (player.dockingSequence?.secondsRemaining ?: 99f) < 25f ->
-                    Localization.text(language, "مهلة الإرساء تنفد!", "DOCKING WINDOW CLOSING!")
-                dockingTrafficViolation -> Localization.text(language, "غرامة مرورية", "Traffic fine issued")
-                sys.emergencies.any { !it.resolved } -> Localization.text(language, "طوارئ في محطة!", "STATION EMERGENCY!")
-                else -> null
-            }
+            stationHud = StationHudSnapshot(
+                nearStationArchitecture = nearestStation()?.architecture,
+                stationSpinRpm = nearestStation()?.spinRpm ?: 0f,
+                dockingSequenceActive = player.dockingSequence != null,
+                assignedPad = player.assignedPadIndex,
+                radioGranted = player.dockingSequence?.radioGranted ?: false,
+                harborAlignmentPct = player.dockingSequence?.alignedPct ?: 0f,
+                dockingCountdownSec = player.dockingSequence?.secondsRemaining ?: 0f,
+                mailSlotInRange = !isOnSurface && sys.stations.any {
+                    it.hasMailSlot && it.pos.distanceTo(player.pos) < it.radiusMeters * 2.4
+                },
+                gravityMatchPct = player.dockingSequence?.rotationMatchPct ?: 0f,
+                concourseAvailable = !isOnSurface && sys.stations.any { it.hasConcourse && it.pos.distanceTo(player.pos) < it.dockRangeMeters * 2f },
+                observationDeckAvailable = !isOnSurface && sys.stations.any { it.hasObservationDeck && it.pos.distanceTo(player.pos) < it.dockRangeMeters * 2f },
+                stationPopulationThousands = sys.stationPopulations.minByOrNull { p ->
+                    (sys.stations.firstOrNull { it.id == p.stationId }?.pos?.distanceSqTo(player.pos)) ?: Double.MAX_VALUE
+                }?.populationThousands ?: 0,
+                litWindowsPct = sys.stationPopulations.firstOrNull()?.litWindowsPct ?: 0,
+                stationEmergencyActive = sys.emergencies.any { !it.resolved },
+                emergencyCrewTrapped = sys.emergencies.filter { !it.resolved }.sumOf { it.crewTrapped - it.rescued },
+                nearMegastructureName = if (isOnSurface) null else sys.megastructures
+                    .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                    ?.takeIf { it.pos.distanceTo(player.pos) < 2_500_000.0 }
+                    ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+                megastructureKind = sys.megastructures
+                    .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                    ?.takeIf { it.pos.distanceTo(player.pos) < 2_500_000.0 }
+                    ?.kind,
+                spaceElevatorInRange = !isOnSurface && sys.megastructures.any {
+                    it.kind == MegastructureKind.SPACE_ELEVATOR && it.pos.distanceTo(player.pos) < 400_000.0
+                },
+                orbitalRingNear = !isOnSurface && sys.megastructures.any {
+                    it.kind == MegastructureKind.ORBITAL_RING && it.pos.distanceTo(player.pos) < 3_500_000.0
+                },
+                ringworldNear = !isOnSurface && sys.megastructures.any {
+                    it.kind == MegastructureKind.RINGWORLD && it.pos.distanceTo(player.pos) < 40_000_000.0
+                },
+                hyperlaneRingNear = !isOnSurface && sys.hyperlaneRings.any { it.pos.distanceTo(player.pos) < 24_000.0 },
+                graveyardNear = if (isOnSurface) null else sys.graveyards
+                    .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                    ?.takeIf { it.pos.distanceTo(player.pos) < it.radiusMeters * 6.0 }
+                    ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+                penalColonyNear = if (isOnSurface) null else sys.penalColonies
+                    .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                    ?.takeIf { it.pos.distanceTo(player.pos) < it.minefieldRadiusMeters * 3.0 }
+                    ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+                fuelDepotNear = !isOnSurface && sys.fuelDepots.any { it.pos.distanceTo(player.pos) < 30_000.0 },
+                shipyardNear = if (isOnSurface) null else sys.orbitalShipyards
+                    .firstOrNull { it.pos.distanceTo(player.pos) < 90_000.0 }
+                    ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+                radioArrayNear = !isOnSurface && sys.radioArrays.any { it.pos.distanceTo(player.pos) < 900_000.0 },
+                biohazardLabNear = !isOnSurface && sys.bioHazardLabs.any { it.pos.distanceTo(player.pos) < 400_000.0 },
+                vonNeumannNear = !isOnSurface && sys.vonNeumannFoundries.any { it.pos.distanceTo(player.pos) < 120_000.0 },
+                derelictGeneratorNear = !isOnSurface && sys.derelictGenerators.any { it.pos.distanceTo(player.pos) < 25_000.0 },
+                gasTankFarmNear = !isOnSurface && sys.gasTankFarms.any { it.pos.distanceTo(player.pos) < it.blastRadiusMeters * 3.0 },
+                cargoArmCount = sys.cargoArms.size,
+                defenceTowerCount = sys.defenceTowers.size,
+                constructionProjectActive = sys.constructionProjects.any { !it.completed },
+                constructionProgressPct = sys.constructionProjects.firstOrNull { !it.completed }?.progressPct?.toInt() ?: 0,
+                playerStationModules = player.stationModulePlans.count { it.built },
+                raceCourseActive = sys.raceCourses.any { it.active },
+                raceGatesPassed = sys.raceCourses.firstOrNull()?.gatesPassed ?: 0,
+                tugAvailable = nearestStation() != null,
+                trafficViolation = dockingTrafficViolation,
+                stationTrafficWarning = when {
+                    player.dockingSequence != null && (player.dockingSequence?.secondsRemaining ?: 99f) < 25f ->
+                        Localization.text(language, "مهلة الإرساء تنفد!", "DOCKING WINDOW CLOSING!")
+                    dockingTrafficViolation -> Localization.text(language, "غرامة مرورية", "Traffic fine issued")
+                    sys.emergencies.any { !it.resolved } -> Localization.text(language, "طوارئ في محطة!", "STATION EMERGENCY!")
+                    else -> null
+                }
+            )
         )
     }
 

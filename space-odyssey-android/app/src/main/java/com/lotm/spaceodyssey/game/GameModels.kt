@@ -2207,7 +2207,11 @@ data class HudSnapshot(
     val scienceCredits: Int = 0,
     val anomalyDetectorPulse: Boolean = false,
     val triangulationProgress: Int = 0,
-    // Section 12 HUD Snapshot Fields — Space Stations & Living Megastructures
+    // Section 12 HUD Snapshot Fields — Space Stations & Living Megastructures (grouped)
+    val stationHud: StationHudSnapshot = StationHudSnapshot()
+)
+/** Section 12 HUD group: station docking, megastructures & living-station state. */
+data class StationHudSnapshot(
     val nearStationArchitecture: StationArchitecture? = null,
     val stationSpinRpm: Float = 0f,
     val dockingSequenceActive: Boolean = false,
@@ -2249,6 +2253,7 @@ data class HudSnapshot(
     val trafficViolation: Boolean = false,
     val stationTrafficWarning: String? = null
 )
+
 
 // =========================================================================
 // Section 9: Economy, Trade, Industry & Manufacturing (401-450)
