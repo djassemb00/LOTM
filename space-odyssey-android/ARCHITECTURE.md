@@ -94,3 +94,17 @@ Three new files carry the physical model that used to be scattered literals:
 plain JVM unit tests (`PhysicsTest.kt`, 53 tests). Platform state flows in through
 `GameEngine.updateDeviceState` / `updateGyroHealth` / `hapticSink`, and never the other
 way, which keeps the simulation testable and the Activity thin.
+
+## §3 additions (rendering and visual performance)
+
+| File | Responsibility |
+|---|---|
+| `engine/RenderStats.kt` | measured draw calls / triangles, `glGetError` checking, `GraphicsPolicy`, `FrameTimeline` |
+| `ui/HudTextCache.kt` | bounded string cache, locale-independent numbers, ellipsis fitting, RTL detection, legibility floor |
+
+The renderer is the only component allowed to publish draw statistics: `SpaceRenderer`
+calls `RenderStats.beginFrame()` before submission and `engine.publishRenderFrame(...)`
+afterwards, so `perfTelemetry.drawCalls` and `perfTelemetry.triangles` can no longer be
+written by a model. Anything that wants an estimate keeps its own field
+(`lodEstimatedTriangles`), which is what the diagnostics panel labels as an estimate.
+
