@@ -256,6 +256,9 @@ class GalaxyAndGameTest {
         assertTrue(engine.upgradeSubsystem(UpgradeType.ENGINE))
         assertEquals(2, engine.player.upgrades[UpgradeType.ENGINE])
         assertEquals(12, ShipHullType.entries.size)
+        // (#450) Hull availability is tied to station tier, so buy from the Solis Prime capital shipyard.
+        engine.setActiveSystemDirect(engine.storySystems[0])
+        engine.player.pos = engine.initialSpawnPos(engine.storySystems[0])
         assertTrue(engine.buyOrEquipShip(ShipHullType.TITAN))
         assertEquals(ShipHullType.TITAN, engine.player.hullType)
         engine.player.credits = 40000
