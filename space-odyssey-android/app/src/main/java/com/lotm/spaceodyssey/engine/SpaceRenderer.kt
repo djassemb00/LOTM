@@ -22,11 +22,13 @@ import com.lotm.spaceodyssey.game.Planet
 import com.lotm.spaceodyssey.game.PlanetSurfaceState
 import com.lotm.spaceodyssey.game.PlanetType
 import com.lotm.spaceodyssey.game.PlanetaryTerrain
+import com.lotm.spaceodyssey.game.PlayerState
 import com.lotm.spaceodyssey.game.ResourceType
 import com.lotm.spaceodyssey.game.ShipHullType
 import com.lotm.spaceodyssey.game.SpaceEntityKind
 import com.lotm.spaceodyssey.game.StarKind
 import com.lotm.spaceodyssey.game.StarMegastructureType
+import com.lotm.spaceodyssey.game.StarSystem
 import com.lotm.spaceodyssey.game.SupernovaShellType
 import com.lotm.spaceodyssey.game.SurfacePoiType
 import com.lotm.spaceodyssey.game.SurfaceSimulation

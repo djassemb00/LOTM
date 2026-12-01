@@ -12275,7 +12275,7 @@ class GameEngine(
             }
         }
         // Extreme cold systems build ice on the glass (#749)
-        if (sys.starKind == StarKind.WHITE_DWARF || sys.starKind == StarKind.NEUTRON_STAR) {
+        if (sys.starKind == StarKind.WHITE_DWARF || sys.starKind == StarKind.BLACK_DWARF) {
             glass.iceBuildUpPct = (glass.iceBuildUpPct + dt * 0.8f).coerceIn(0f, 100f)
             if (glass.iceBuildUpPct > 40f) player.iceMeltEvents = player.iceMeltEvents
         }
@@ -12291,7 +12291,7 @@ class GameEngine(
         }
 
         // Ship hull scrape sparks while grinding a station hull (#712)
-        if (player.shield <= 0f && player.hullIntegrity < 60f && player.dockingSequence == null) {
+        if (player.shield <= 0f && player.hull < player.maxHull() * 0.6f && player.dockingSequence == null) {
             val scrape = sys.stations.firstOrNull { player.pos.distanceTo(it.pos) < 900.0 }
             if (scrape != null && player.vel.length() > 12f) {
                 particles.emitScrapeSparks(
@@ -12887,7 +12887,7 @@ class GameEngine(
     fun animateCockpitControls(pitch: Float, yaw: Float): String {
         synchronized(stateLock) {
             val c = player.cockpitPresentation
-            c.handAnimationPct = ((pitch.absoluteValue + yaw.absoluteValue) * 40f).coerceIn(0f, 100f)
+            c.handAnimationPct = ((abs(pitch) + abs(yaw)) * 40f).coerceIn(0f, 100f)
             c.hologramSpinPct = (c.hologramSpinPct + 7f) % 360f
             c.pilotHeadYaw = (yaw * 30f).coerceIn(-35f, 35f)
             c.pilotHeadPitch = (pitch * 20f).coerceIn(-25f, 25f)

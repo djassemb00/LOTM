@@ -1,8 +1,13 @@
 package com.lotm.spaceodyssey.game
 
 import android.content.Context
+import com.lotm.spaceodyssey.engine.Vec3
 import com.lotm.spaceodyssey.engine.Vec3d
 import com.lotm.spaceodyssey.game.AsteroidInterior
+import com.lotm.spaceodyssey.game.FloatingDebris
+import com.lotm.spaceodyssey.game.LaserColour
+import com.lotm.spaceodyssey.game.RenderQualityTier
+import com.lotm.spaceodyssey.game.SurfaceDecal
 import com.lotm.spaceodyssey.game.CustomWaypoint
 import com.lotm.spaceodyssey.game.DiscoveryRecord
 import com.lotm.spaceodyssey.game.ExpeditionLogEntry
@@ -930,32 +935,32 @@ object SaveManager {
         root.put("gfxChromPulses", player.chromaticPulses)
         root.put("gfxScreenshots", player.screenshotsTaken)
         root.put("gfxLasers", player.laserPresetsUnlocked.joinToString(",") { it.name })
-        val gfxDebrisArr = JsonArray()
+        val gfxDebrisArr = JSONArray()
         for (d in player.floatingDebris.take(120)) {
-            val o = JsonObject()
-            o.addProperty("id", d.id)
-            o.addProperty("x", d.pos.x)
-            o.addProperty("y", d.pos.y)
-            o.addProperty("z", d.pos.z)
-            o.addProperty("vx", d.vel.x)
-            o.addProperty("vy", d.vel.y)
-            o.addProperty("vz", d.vel.z)
-            o.addProperty("size", d.sizeMeters)
-            o.addProperty("life", d.lifeSeconds)
-            o.addProperty("glow", d.isGlowing)
-            gfxDebrisArr.add(o)
+            val o = JSONObject()
+            o.put("id", d.id)
+            o.put("x", d.pos.x)
+            o.put("y", d.pos.y)
+            o.put("z", d.pos.z)
+            o.put("vx", d.vel.x)
+            o.put("vy", d.vel.y)
+            o.put("vz", d.vel.z)
+            o.put("size", d.sizeMeters)
+            o.put("life", d.lifeSeconds)
+            o.put("glow", d.isGlowing)
+            gfxDebrisArr.put(o)
         }
         root.put("gfxDebrisList", gfxDebrisArr)
-        val gfxDecalArr = JsonArray()
+        val gfxDecalArr = JSONArray()
         for (d in player.surfaceDecals.take(60)) {
-            val o = JsonObject()
-            o.addProperty("id", d.id)
-            o.addProperty("target", d.targetId)
-            o.addProperty("kindAr", d.kindAr)
-            o.addProperty("kindEn", d.kindEn)
-            o.addProperty("opacity", d.opacity)
-            o.addProperty("fade", d.fadePerSecond)
-            gfxDecalArr.add(o)
+            val o = JSONObject()
+            o.put("id", d.id)
+            o.put("target", d.targetId)
+            o.put("kindAr", d.kindAr)
+            o.put("kindEn", d.kindEn)
+            o.put("opacity", d.opacity)
+            o.put("fade", d.fadePerSecond)
+            gfxDecalArr.put(o)
         }
         root.put("gfxDecalList", gfxDecalArr)
 
