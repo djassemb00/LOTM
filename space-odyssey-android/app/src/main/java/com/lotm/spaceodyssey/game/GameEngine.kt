@@ -5197,7 +5197,7 @@ class GameEngine(
             return Localization.text(language, "رصيدك غير كافٍ لهذا الخيار!", "Insufficient credits for this dialog option!")
         }
         player.credits = (player.credits + choice.creditDelta).coerceAtLeast(0)
-        choice.repFaction?.let { adjustFactionRep(it, choice.repDelta, choice.labelAr, choice.labelEn) }
+        choice.repFaction?.let { adjustFactionRep(it, choice.repDelta, choice.nameAr, choice.nameEn) }
         if (choice.lexiconGain > 0) player.alienLexiconWords += choice.lexiconGain
         if (choice.grantMedicalPermit) player.medicalPermit = true
         if (choice.clearBounties) {
@@ -10157,8 +10157,8 @@ class GameEngine(
                         PlayerStationModule(
                             id = "module_${k.name}",
                             kind = k,
-                            nameAr = k.labelAr,
-                            nameEn = k.labelEn,
+                            nameAr = k.nameAr,
+                            nameEn = k.nameEn,
                             costCredits = when (k) {
                                 PlayerModuleKind.DOCKING_PAD -> 12_000
                                 PlayerModuleKind.REFINERY -> 18_000
@@ -10359,7 +10359,7 @@ class GameEngine(
                 val pv = player.vel.length().coerceAtLeast(80.0)
                 v.vel = player.vel.normalized() * pv
             } else {
-                v.vel = v.vel + (desired - v.vel) * (dt * 1.4).toFloat().coerceIn(0.05f, 1f)
+                v.vel = v.vel + (desired - v.vel) * (dt * 1.4f).coerceIn(0.05f, 1f).toDouble()
             }
             v.pos = v.pos + v.vel * dt.toDouble()
             // (#616) Simple obstacle avoidance around asteroids and stations.
@@ -10673,7 +10673,7 @@ class GameEngine(
             }
             gainXp(35)
             val cargoLine = v.cargoLoot?.let {
-                Localization.text(language, "حمولة: ${it.labelAr} (${v.cargoTons} طن)", "cargo: ${it.labelEn} (${v.cargoTons} t)")
+                Localization.text(language, "حمولة: ${it.nameAr} (${v.cargoTons} طن)", "cargo: ${it.nameEn} (${v.cargoTons} t)")
             } ?: Localization.text(language, "حمولة: —", "cargo: —")
             return Localization.text(
                 language,
@@ -10783,8 +10783,8 @@ class GameEngine(
                 gainXp(95)
                 return Localization.text(
                     language,
-                    "تدخلت في ${inc.kindAr}! جمعت $tons طناً من ${res.labelAr} و780 CR",
-                    "You joined ${inc.kindEn}! Salvaged $tons t of ${res.labelEn} and 780 CR"
+                    "تدخلت في ${inc.kindAr}! جمعت $tons طناً من ${res.nameAr} و780 CR",
+                    "You joined ${inc.kindEn}! Salvaged $tons t of ${res.nameEn} and 780 CR"
                 )
             }
             return Localization.text(language, "${inc.kindAr} — الغنائم جُمعت بالفعل", "${inc.kindEn} — loot already collected")
@@ -10809,8 +10809,8 @@ class GameEngine(
             }
             return Localization.text(
                 language,
-                "سحبت $tons طناً من ${res.labelAr} من حطام المعركة (+320 CR)",
-                "Pulled $tons t of ${res.labelEn} from the battle debris (+320 CR)"
+                "سحبت $tons طناً من ${res.nameAr} من حطام المعركة (+320 CR)",
+                "Pulled $tons t of ${res.nameEn} from the battle debris (+320 CR)"
             )
         }
     }
@@ -10864,8 +10864,8 @@ class GameEngine(
             gainXp(110)
             return Localization.text(
                 language,
-                "${v.nameAr} ألقى لك طرد مكافأة: +1,450 CR و$tons طناً من ${crate.labelAr}",
-                "${v.nameEn} jettisoned a reward parcel: +1,450 CR and $tons t of ${crate.labelEn}"
+                "${v.nameAr} ألقى لك طرد مكافأة: +1,450 CR و$tons طناً من ${crate.nameAr}",
+                "${v.nameEn} jettisoned a reward parcel: +1,450 CR and $tons t of ${crate.nameEn}"
             )
         }
     }
