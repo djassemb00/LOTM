@@ -2301,7 +2301,7 @@ object SaveManager {
         player.radioVolumePct = root.optDouble("audRadio", 70.0).toFloat()
         player.uiVolumePct = root.optDouble("audUi", 70.0).toFloat()
         player.audioMuted = root.optBoolean("audMuted", false)
-        soundEngine?.muted = player.audioMuted
+        engine.soundEngine?.muted = player.audioMuted
         player.audioOutputMode = AudioOutputMode.entries
             .firstOrNull { it.name == root.optString("audOutput", "STEREO") } ?: AudioOutputMode.STEREO
         player.nightModeAudio = root.optBoolean("audNight", false)
@@ -2363,10 +2363,10 @@ object SaveManager {
                 )
             }
         }
-        soundEngine?.mixer?.vacuumMuffled = player.vacuumMuffledActive
-        soundEngine?.mixer?.nightMode = player.nightModeAudio
-        soundEngine?.mixer?.dynamicRangePct = player.dynamicRangePct
-        soundEngine?.vacuumRealism = player.vacuumRealismEnabled
+        engine.soundEngine?.mixer?.vacuumMuffled = player.vacuumMuffledActive
+        engine.soundEngine?.mixer?.nightMode = player.nightModeAudio
+        engine.soundEngine?.mixer?.dynamicRangePct = player.dynamicRangePct
+        engine.soundEngine?.vacuumRealism = player.vacuumRealismEnabled
 
         // ------------------------------------------------------------------
         // Section 15: Graphics, Visual Effects & Engine (701-750)

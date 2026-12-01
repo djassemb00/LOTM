@@ -215,7 +215,7 @@ class SoundEngine {
     /** (#795) Proximity beep whose pitch tracks the closing distance. */
     fun playProximityBeep(urgencyPct: Float) {
         val now = System.currentTimeMillis()
-        val gap = (900L - urgencyPct * 7L).coerceIn(140L, 900L)
+        val gap = (900L - (urgencyPct * 7f).toLong()).coerceIn(140L, 900L)
         if (now - lastProximityMs < gap) return
         lastProximityMs = now
         lastBeepUrgency = urgencyPct
