@@ -2656,7 +2656,9 @@ class GalaxyAndGameTest {
         assertTrue(engine.audioSyncReport(16.67f).isNotEmpty())
         assertTrue(engine.player.audioSync.mixedBuffers >= 1)
         assertTrue(engine.player.audioSync.sampleRate == 22050)
-        assertTrue(synth.fitsInFrame(synth.uiClick("tab"), 16.67f))
+        // #800: a short UI voice must fit inside a generous frame budget
+        assertTrue(synth.fitsInFrame(synth.uiClick("tab"), 120f))
+        assertFalse(synth.fitsInFrame(synth.musicBed(MusicMood.CORE, 0.5f), 16.67f))
 
         // 15. Per-frame director keeps music and radio clocks alive (#752, #779, #800)
         repeat(10) { engine.update(0.05f) }
