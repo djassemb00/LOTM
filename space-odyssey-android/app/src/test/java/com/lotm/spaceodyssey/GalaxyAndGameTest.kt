@@ -1959,14 +1959,14 @@ class GalaxyAndGameTest {
         assertTrue(engine.player.stationModulePlans.count { it.built } >= 2)
 
         // 14. Ring race course with best-time tracking (#598)
-        if (sys.raceCourses.isNotEmpty()) {
-            val course = sys.raceCourses.first()
-            assertTrue(engine.runStationRace().isNotEmpty())
-            assertTrue(course.active)
-            repeat(course.gateCount) { engine.runStationRace() }
-            assertTrue(engine.player.raceRunsCompleted >= 1)
-            assertTrue(engine.player.raceBestTimes.containsKey(course.id))
-        }
+        engine.setActiveSystemDirect(sys)
+        assertTrue(sys.raceCourses.isNotEmpty())
+        val course = sys.raceCourses.first()
+        assertTrue(engine.runStationRace().isNotEmpty())
+        assertTrue(course.active)
+        repeat(course.gateCount) { engine.runStationRace() }
+        assertTrue(engine.player.raceRunsCompleted >= 1)
+        assertTrue(engine.player.raceBestTimes.containsKey(course.id))
 
         // 15. Paid recovery tug (#600)
         engine.player.credits = 200_000
