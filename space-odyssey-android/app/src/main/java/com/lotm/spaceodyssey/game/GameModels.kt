@@ -1967,7 +1967,7 @@ class PlayerState {
     var cameraRigMode: CameraRigMode = CameraRigMode.CHASE
     var orbitYawRad: Float = 0f
     var orbitPitchRad: Float = 0.4f
-    var orbitDistance: Float = 95.0
+    var orbitDistance: Double = 95.0
     var missileCamActive: Boolean = false
     var missileCamTargetId: String? = null
     var fovDegrees: Float = 62f

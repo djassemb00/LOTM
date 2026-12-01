@@ -14202,7 +14202,7 @@ class GameEngine(
             val maxJumpLy = 24.0 * (1.0 + player.fuel / 200.0)
             val route = JumpRoute()
             route.hops.add(from.summarySeed)
-            var cursor = from
+            var cursor: GalaxyMapStar = from
             var guard = 0
             val visited = HashSet<Long>()
             visited.add(from.summarySeed)
@@ -14316,7 +14316,7 @@ class GameEngine(
     fun asteroidCrystalRadar(): String {
         synchronized(stateLock) {
             val sys = currentSystem()
-            val rich = sys.asteroids.count { it.crystalRich }
+            val rich = sys.asteroids.count { it.oreType == ResourceType.PLASMA_CRYSTAL || it.oreType == ResourceType.DARK_MATTER }
             radarBlipsCount = rich
             return Localization.text(
                 language,
@@ -14939,7 +14939,7 @@ class GameEngine(
             player.cameraRigMode = CameraRigMode.ORBIT
             player.orbitYawRad += dragDx * 0.01f
             player.orbitPitchRad = (player.orbitPitchRad - dragDy * 0.006f).coerceIn(-1.2f, 1.2f)
-            player.orbitDistance = (player.orbitDistance + zoomDelta).coerceIn(28.0, 420.0)
+            player.orbitDistance = (player.orbitDistance + zoomDelta.toDouble()).coerceIn(28.0, 420.0)
             player.orbitCameraTaps += 1
             return Localization.text(
                 language,
@@ -15294,8 +15294,8 @@ class GameEngine(
             player.lootTimerVisible = true
             return Localization.text(
                 language,
-                "مؤقت الغنائم ظاهر فوق كل حاوية (${player.lootPods.size} حاوية طافية)",
-                "Loot timers shown over every canister (${player.lootPods.size} pods adrift)"
+                "مؤقت الغنائم ظاهر فوق كل حاوية (${lootPods.size} حاوية طافية)",
+                "Loot timers shown over every canister (${lootPods.size} pods adrift)"
             )
         }
     }
