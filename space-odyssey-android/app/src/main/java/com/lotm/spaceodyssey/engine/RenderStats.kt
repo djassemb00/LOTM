@@ -1,5 +1,6 @@
 package com.lotm.spaceodyssey.engine
 
+import com.lotm.spaceodyssey.game.DesignConstants
 import com.lotm.spaceodyssey.game.RenderQualityTier
 
 /**

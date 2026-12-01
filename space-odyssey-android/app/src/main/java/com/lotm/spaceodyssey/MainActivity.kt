@@ -75,7 +75,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         val version = IntArray(2)
         if (!android.opengl.EGL14.eglInitialize(display, version, 0, version, 1)) return false
         val attribs = intArrayOf(
-            android.opengl.EGL14.EGL_RENDERABLE_TYPE, android.opengl.EGL14.EGL_OPENGL_ES3_BIT,
+            android.opengl.EGL14.EGL_RENDERABLE_TYPE, 0x00000040,
             android.opengl.EGL14.EGL_SAMPLE_BUFFERS, 1,
             android.opengl.EGL14.EGL_SAMPLES, samples,
             android.opengl.EGL14.EGL_RED_SIZE, 8,

@@ -1501,6 +1501,13 @@ class PlayerState {
     var autopilotTargetDistance: Double = 0.0
     /** (#108) Speed-aware hold distance the autopilot will stop at, metres. */
     var autopilotApproachHoldMeters: Double = 0.0
+    /** (#202) Set when a backend change was requested so the Activity can react. */
+    var backendSwitchRequested: Boolean = false
+    /** (#300) Worst frame time observed across a system transition, ms. */
+    var transitionWorstHitchMs: Float = 0f
+    var transitionsMeasured: Int = 0
+    /** (#217) LOD-table estimate, kept separate from the measured submission count. */
+    var lodEstimatedTriangles: Int = 0
     /** (#179) Set by onTrimMemory/onLowMemory; cleared after the visual tier is shed. */
     var lowMemoryFlag: Boolean = false
 
