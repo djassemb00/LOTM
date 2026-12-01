@@ -62,17 +62,17 @@ object MarketModel {
         // Scarcity: 1.0 when the station holds exactly its target, rising as it empties.
         // A power curve rather than a linear one so the last few tonnes are expensive.
         val ratio = held.toFloat() / target.toFloat()
-        val scarcity = (1.0 / (0.55 + 0.45 * ratio)).coerceIn(0.62f, 2.15f)
+        val scarcity = (1f / (0.55f + 0.45f * ratio)).coerceIn(0.62f, 2.15f)
         // Liquidity damps extreme prices: a deep market barely notices a shortage.
         val depth = (min(liquidityTons, BASE_DAILY_DEPTH_TONS * 2).toFloat() / BASE_DAILY_DEPTH_TONS)
             .coerceIn(0.35f, 2f)
         val damped = 1f + (scarcity - 1f) / depth
         val price = baseValue.toDouble() *
-            regionalBias.coerceIn(0.72f, 1.85f) *
-            damped.coerceIn(0.55f, 2.4f) *
-            econMultiplier.coerceIn(0.6f, 3.2f) *
-            specialisationBias.coerceIn(0.7f, 1.4f) *
-            eventMultiplier.coerceIn(0.5f, 3.5f)
+            regionalBias.coerceIn(0.72f, 1.85f).toDouble() *
+            damped.coerceIn(0.55f, 2.4f).toDouble() *
+            econMultiplier.coerceIn(0.6f, 3.2f).toDouble() *
+            specialisationBias.coerceIn(0.7f, 1.4f).toDouble() *
+            eventMultiplier.coerceIn(0.5f, 3.5f).toDouble()
         return max(price.toLong(), 4L)
     }
 
@@ -92,7 +92,7 @@ object MarketModel {
     fun regionalBias(radiusLy: Double, economyTier: Int): Float {
         val coreFactor = (1.0 - (ln(1.0 + radiusLy / 4_000.0) / ln(1.0 + 50_000.0 / 4_000.0)))
             .coerceIn(0.0, 1.0)
-        val tierFactor = ((economyTier.coerceIn(1, 5) - 3) * 0.07)
+        val tierFactor = ((economyTier.coerceIn(1, 5) - 3) * 0.07f)
         return (0.86f + (coreFactor.toFloat() * 0.52f) + tierFactor).coerceIn(0.78f, 1.62f)
     }
 
@@ -133,7 +133,7 @@ object MarketModel {
      * Returns the expected fraction of cargo delivered intact.
      */
     fun deliveryIntegrity(jumpCount: Int, dangerLevel: Int, hasEscort: Boolean): Float {
-        val base = 1.0 - (jumpCount.coerceAtLeast(0) * 0.012f) - (dangerLevel.coerceIn(0, 5) * 0.035f)
+        val base = 1f - (jumpCount.coerceAtLeast(0) * 0.012f) - (dangerLevel.coerceIn(0, 5) * 0.035f)
         val escort = if (hasEscort) 0.035f else 0f
         return (base + escort).coerceIn(0.55f, 1f)
     }
