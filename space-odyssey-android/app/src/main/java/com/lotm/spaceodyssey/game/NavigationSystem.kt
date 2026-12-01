@@ -37,8 +37,13 @@ object NavigationSystem {
 
     /** Base jump range before payload penalty, light years. */
     fun baseRangeLy(player: PlayerState): Double {
+        // A Vanguard with a stock drive jumps ~90 ly; each engine tier adds ~26 ly and
+        // each FSD tier ~18 ly, which keeps the story routes reachable in a few hops.
+        // Before §2 this value (320 ly) was so far above the story distance scale that
+        // every destination in the game, including a 27 000 ly galactic-core run,
+        // validated as "in range" and the range check was decorative.
         val engineTier = player.upgradeLevel(UpgradeType.ENGINE)
-        return 320.0 + (engineTier - 1) * 95.0 + player.fsdEngLevel * 60.0
+        return 92.0 + (engineTier - 1) * 26.0 + player.fsdEngLevel * 18.0
     }
 
     /**
@@ -65,7 +70,8 @@ object NavigationSystem {
         requiresPermit: Boolean,
         permitGranted: Boolean,
         fsdCooldownSec: Float = 0f,
-        freeJump: Boolean = false
+        freeJump: Boolean = false,
+        ignoreRange: Boolean = false
     ): JumpPlan {
         val distance = from.distanceTo(to)
         val range = effectiveRangeLy(player)
@@ -80,7 +86,7 @@ object NavigationSystem {
         if (requiresPermit && !permitGranted) {
             return JumpPlan(JumpVerdict.NO_PERMIT, distance, 0.0, range, cooldown, false)
         }
-        if (distance > range) {
+        if (!ignoreRange && distance > range) {
             return JumpPlan(JumpVerdict.TOO_FAR, distance, 0.0, range, cooldown, false)
         }
         val cost = if (freeJump) 0.0 else

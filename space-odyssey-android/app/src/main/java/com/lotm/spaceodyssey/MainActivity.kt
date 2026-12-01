@@ -170,6 +170,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
     override fun onPause() {
         saveProgress()
         updateGyroListener(false)
+        // (#177) If the engine asked for a device-derived pause, honour it here rather
+        // than auto-resuming the moment the panel is dismissed.
+        if (engine.autoPauseRequested) engine.paused = true
         glSurfaceView.onPause()
         super.onPause()
     }

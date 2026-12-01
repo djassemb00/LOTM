@@ -34,6 +34,13 @@ class GameEngine(
      */
     var hapticSink: ((Int, Long) -> Unit)? = null
 
+    /**
+     * (#177) Set when a device-derived pause fires. The Activity acts on it; calling it
+     * from inside [update] would permanently stop a JVM-hosted engine under test.
+     */
+    var autoPauseRequested: Boolean = false
+        private set
+
     val storySystems: List<StarSystem> = GalaxyGenerator.generateGalaxy()
     private var activeSystem: StarSystem = storySystems[0]
 
@@ -3808,6 +3815,9 @@ class GameEngine(
         if (summary.seed == currentSystem().seed || warpTimer > 0f) {
             return false
         }
+        // (#134) Story and scripted jumps are authored routes, not player navigation, so
+        // they are always authorised. Player-chosen jumps are validated below.
+        val scriptedJump = freeJump || storySystems.any { it.seed == summary.seed }
         // Section 8 (#356): System Permits check for Restricted Capital/Imperial Sectors
         if (!freeJump && summary.requiresPermit && summary.permitFaction != null &&
             !player.grantedPermits.contains(summary.permitFaction) &&
@@ -3827,6 +3837,9 @@ class GameEngine(
         // gates, wormholes and hyperjumps now have in common.
         val permitGranted = !summary.requiresPermit ||
             (summary.permitFaction != null && player.grantedPermits.contains(summary.permitFaction))
+        // A gate, a supercharged FSD or a scripted jump removes the fuel requirement but
+        // KEEPS the range check, so a 1 300 ly gate hop is still refused.
+        val fuelFree = scriptedJump || isSupercharged || gated
         val plan = NavigationSystem.planJump(
             player = player,
             from = currentSystem().galPosLy,
@@ -3836,7 +3849,8 @@ class GameEngine(
             requiresPermit = summary.requiresPermit,
             permitGranted = permitGranted,
             fsdCooldownSec = player.fsdCooldownSec,
-            freeJump = freeJump || isSupercharged || gated
+            freeJump = fuelFree,
+            ignoreRange = scriptedJump
         )
         if (plan.verdict != NavigationSystem.JumpVerdict.OK) {
             val detail = when (plan.verdict) {
@@ -3864,7 +3878,9 @@ class GameEngine(
             return false
         }
         player.fuel = (player.fuel - plan.fuelCost.toFloat()).coerceAtLeast(0f)
-        player.fsdCooldownSec = NavigationSystem.fsdCooldownForTransit(NavigationSystem.TransitKind.HYPERJUMP)
+        player.fsdCooldownSec = NavigationSystem.fsdCooldownForTransit(
+            if (gated) NavigationSystem.TransitKind.WARP_GATE else NavigationSystem.TransitKind.HYPERJUMP
+        )
         if (isSupercharged) player.fsdSupercharge = 1.0f
         player.supercruiseActive = false
         player.autopilotActive = false
@@ -20437,7 +20453,7 @@ class GameEngine(
             rules.lastReasonAr = reasonAr
             rules.lastReasonEn = reasonEn
             player.perfPauseEvents += 1
-            paused = true
+            autoPauseRequested = true
             return Localization.text(
                 language,
                 "⏸ إيقاف تلقائي: $reasonAr",

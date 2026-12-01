@@ -210,13 +210,27 @@ object PhysicsModel {
         return thrustNewton / (ispSeconds * STANDARD_G)
     }
 
-    /** Fuel cost in "fuel units" for a jump of [distanceLy] carrying [massTons]. */
+    /**
+     * (#135) Fuel cost in "fuel units" for a jump of [distanceLy] carrying [massTons].
+     *
+     * A short intra-neighbourhood hop costs about [baseCost]; cost then grows with
+     * distance and with payload mass, capped at the tank so the UI never quotes a
+     * number that cannot be paid. The old code charged a flat 18 units for every jump,
+     * so hauling 400 t of ore across 90 ly cost exactly as much as a 4 ly hop.
+     */
     fun jumpFuelCost(distanceLy: Double, massTons: Double, tankUnits: Double, baseCost: Double = 18.0): Double {
         if (distanceLy <= 0.0) return 0.0
-        val massFactor = (1.0 + massTons / 220.0).coerceIn(1.0, 2.4)
-        val distanceFactor = (0.35 + distanceLy / 40.0).coerceIn(0.35, 6.0)
-        return (baseCost * massFactor * distanceFactor).coerceAtMost(tankUnits.coerceAtLeast(1.0))
+        val massFactor = (0.85 + massTons / 700.0).coerceIn(0.85, 1.9)
+        val distanceFactor = (modeDistanceFactor(distanceLy) * massFactor)
+        return (baseCost * distanceFactor).coerceAtMost(tankUnits.coerceAtLeast(1.0))
     }
+
+    /**
+     * (#134) Distance multiplier shared by the fuel model and the route planner, so the
+     * range a player sees and the fuel a jump burns can never disagree.
+     * 1.0 at one base jump length (320 ly), 0.55 for a local hop, 1.65 for two ranges.
+     */
+    fun modeDistanceFactor(distanceLy: Double): Double = (distanceLy / 320.0).coerceIn(0.55, 1.65)
 
     // ---- Environment ------------------------------------------------------
 
