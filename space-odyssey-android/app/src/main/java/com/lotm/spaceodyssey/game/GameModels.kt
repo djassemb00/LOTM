@@ -3933,7 +3933,7 @@ class StoryDecision(
     val reputationShift: Int = 0,
     val titleGrantedAr: String = "",
     val titleGrantedEn: String = "",
-    val dayTaken: Int = 0
+    var dayTaken: Int = 0
 )
 
 /** (#651) One of the 20+ story chapters revealing the Gatebuilders' secret. */

@@ -1680,7 +1680,8 @@ class SpaceRenderer(
                     modelMat
                 )
                 s.setMat4("uModel", modelMat)
-                s.setVec3("uTintColor", if (relic.donatedToMuseum) 0.75f, 0.95f, 0.85f else 0.95f, 0.92f, 0.78f)
+                if (relic.donatedToMuseum) s.setVec3("uTintColor", 0.75f, 0.95f, 0.85f)
+                else s.setVec3("uTintColor", 0.95f, 0.92f, 0.78f)
                 s.setFloat("uEmissive", if (relic.scanned) 0.42f else 0.14f)
                 drawLitObject(s, stationModels[(abs(relic.id.hashCode()) % 7)], stationMesh, 0.5f)
             }

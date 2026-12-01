@@ -11382,20 +11382,20 @@ class GameEngine(
             val options = storyDecisionOptions(chapter.index)
             val choice = options.getOrNull(decisionIndex)
                 ?: return Localization.text(language, "خيار غير صالح", "Invalid choice")
-            choice.dayTaken = player.campaignDay
-            player.storyDecisions.add(choice)
-            choice.pathAlignment?.let {
+            val stored = choice.copy(dayTaken = player.campaignDay)
+            player.storyDecisions.add(stored)
+            stored.pathAlignment?.let {
                 player.storyPath = it
                 player.storyHonourPoints += if (it == StoryPath.NOTORIOUS_CORSAIR) -3 else 3
             }
-            if (choice.reputationShift != 0) {
+            if (stored.reputationShift != 0) {
                 adjustFactionRep(
-                    MajorFaction.TERRAN_ALLIANCE, choice.reputationShift,
+                    MajorFaction.TERRAN_ALLIANCE, stored.reputationShift,
                     "قرار قصصي", "Story decision", silent = true
                 )
             }
-            if (choice.titleGrantedAr.isNotEmpty()) {
-                player.storyTitlesEarned.add(choice.titleGrantedAr)
+            if (stored.titleGrantedAr.isNotEmpty()) {
+                player.storyTitlesEarned.add(stored.titleGrantedAr)
             }
             player.campaignSummary.decisionsMade = player.storyDecisions.size
             player.campaignSummary.pathChosen = player.storyPath
@@ -11459,7 +11459,7 @@ class GameEngine(
                 titleGrantedAr = "حارس المعرفة",
                 titleGrantedEn = "Keeper of Knowledge"
             )
-        ).mapIndexed { i, d -> if (i == moral) d.copy(dayTaken = chapterIndex) else d }
+        )
     }
 
     /** (#655-#699) Accept a story contract from the board. */
@@ -12126,7 +12126,7 @@ class GameEngine(
             player.endlessModeUnlocked = true
             player.campaignSummary.endlessModeUnlocked = true
             player.campaignSummary.chaptersCompleted = player.storyChaptersCompleted
-            player.campaignSummary.ancientKeysFound = player.ancientKeys.keysFound
+            player.campaignSummary.artifactsFound = player.ancientKeys.keysFound
             player.campaignSummary.companionsLoyal = player.companions.count { it.loyaltyLevel >= 3 }
             player.campaignSummary.endingTitleAr = when (player.storyPath) {
                 StoryPath.NOTORIOUS_CORSAIR -> "نهاية القرصان: مجرة تخاف اسمك"
