@@ -21,6 +21,7 @@ import com.lotm.spaceodyssey.engine.Vec3d
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -4138,9 +4139,9 @@ class GameEngine(
      * (§4, #324) Cancelling a contract has a documented cost.
      */
     fun cancelMission(missionId: String): String = synchronized(stateLock) {
-        val mission = player.missions.firstOrNull { it.id == missionId }
+        val mission = missions.firstOrNull { it.id == missionId }
             ?: return Localization.text(language, "لا يوجد عقد بهذا المعرّف", "No contract with that id")
-        player.missions.remove(mission)
+        missions.remove(mission)
         val delta = -(2 + mission.difficulty * 2)
         adjustFactionRep(currentSystem().controllingFaction, delta, "إلغاء عقد", "Contract cancelled")
         player.failedMissions += FailedMissionRecord(
@@ -4533,9 +4534,9 @@ class GameEngine(
         player.credits = MarketModel.safeAdd(player.credits.toLong(), earned).toInt()
         player.commissionPaidTotal = MarketModel.safeAdd(player.commissionPaidTotal, fee)
         recordTradeCommitted(res, qty, buying = false)
-        player.totalTradeProfit += earned
+        player.totalTradeProfit += earned.toInt().coerceAtLeast(0)
         player.totalTradedTons += qty
-        if (earned > player.biggestDealCredits) player.biggestDealCredits = earned
+        if (earned > player.biggestDealCredits.toLong()) player.biggestDealCredits = earned.toInt().coerceAtLeast(0)
         // (#401, #436) Selling floods local supply, lowering future prices.
         if (st != null) {
             st.stock[res] = (st.stock[res] ?: 0) + qty
@@ -17021,10 +17022,10 @@ class GameEngine(
     ): String {
         synchronized(stateLock) {
             val grade = MarketModel.missionGrade(accuracyPct, timeSec, parTimeSec, damageTakenPct)
-            val mission = player.missions.firstOrNull { it.id == missionId }
+            val mission = missions.firstOrNull { it.id == missionId }
             val difficulty = mission?.difficulty ?: 3
             val danger = currentSystem().dangerLevel
-            val baseReward = mission?.rewardCredits ?: 18_000L
+            val baseReward = mission?.rewardCredits?.toLong() ?: 18_000L
             val payout = MarketModel.missionPayout(baseReward, difficulty, danger, grade)
             player.credits = MarketModel.safeAdd(player.credits.toLong(), payout).toInt()
             player.missionGrades.add(
@@ -17048,7 +17049,7 @@ class GameEngine(
      * away. Failures are now logged and cost reputation with the issuing faction.
      */
     fun failMission(missionId: String, reasonAr: String, reasonEn: String): String = synchronized(stateLock) {
-        val mission = player.missions.firstOrNull { it.id == missionId }
+        val mission = missions.firstOrNull { it.id == missionId }
         val difficulty = mission?.difficulty ?: 2
         val delta = MarketModel.failureReputationDelta(difficulty)
         val faction = currentSystem().controllingFaction
@@ -17061,7 +17062,7 @@ class GameEngine(
             reputationDelta = delta
         )
         while (player.failedMissions.size > 40) player.failedMissions.removeAt(0)
-        mission?.let { player.missions.remove(it) }
+        mission?.let { missions.remove(it) }
         Localization.text(
             language,
             "❌ فشل العقد: $reasonAr — ${delta} سمعة",
@@ -18399,7 +18400,7 @@ class GameEngine(
                     systemNameAr = sys.nameAr,
                     systemNameEn = sys.nameEn,
                     commodityId = commodity.id,
-                    newPrice = avg,
+                    newPrice = avg.toInt(),
                     reporterCallsign = player.dossier.callsign.ifBlank { "CMDR" }
                 )
             )
