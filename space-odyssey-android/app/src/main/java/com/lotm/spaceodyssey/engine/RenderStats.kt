@@ -284,12 +284,17 @@ class FrameTimeline(private val capacity: Int = 180) {
         return sum / filled
     }
 
-    /** 99th-percentile frame time — the honest "worst case" number. */
+    /**
+     * 99th-percentile frame time — the honest "worst case" number.
+     *
+     * Uses ceil so a 200-sample window takes the 198th value and not the 197th; flooring
+     * made p99 systematically smaller than the maximum it is meant to represent.
+     */
     fun p99Ms(): Float {
         if (filled == 0) return 0f
         val copy = samples.copyOf(filled)
         copy.sort()
-        val idx = ((filled - 1) * 0.99f).toInt().coerceIn(0, filled - 1)
+        val idx = kotlin.math.ceil((filled - 1) * 0.99).toInt().coerceIn(0, filled - 1)
         return copy[idx]
     }
 
