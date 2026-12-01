@@ -22821,10 +22821,10 @@ class GameEngine(
             language,
             "🧩 نماذج: $loaded محمّلاً · ${failures.size} فاشلاً" +
                 (if (firstFailure != null) " · آخر فشل: ${firstFailure.path} — ${firstFailure.messageAr}" else "") +
-                " · أخطاء GL ${RenderStats.glErrors} · شيدرات بديلة ${com.lotm.spaceodyssey.engine.ShaderProgram.fallbackCount}",
+                " · أخطاء GL ${RenderStats.glErrors} · شيدرات بديلة ${com.lotm.spaceodyssey.engine.ShaderProgram.fallbackTotal}",
             "🧩 Models: $loaded loaded · ${failures.size} failed" +
                 (if (firstFailure != null) " · last: ${firstFailure.path} — ${firstFailure.messageEn}" else "") +
-                " · GL errors ${RenderStats.glErrors} · fallback shaders ${com.lotm.spaceodyssey.engine.ShaderProgram.fallbackCount}"
+                " · GL errors ${RenderStats.glErrors} · fallback shaders ${com.lotm.spaceodyssey.engine.ShaderProgram.fallbackTotal}"
         )
     }
 

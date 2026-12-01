@@ -129,6 +129,13 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
     companion object {
         private const val TAG = "ShaderProgram"
 
+        /** (#275) How many programs have degraded to the fallback shader this run. */
+        fun fallbackTotal(): Int = FallbackInfo.count
+
+        fun resetFallbackCount() {
+            FallbackInfo.count = 0
+        }
+
         /**
          * (#275) A deliberately minimal program used when a shader fails to compile.
          *
