@@ -275,8 +275,22 @@ class RenderTest {
 
     @Test
     fun legibilityFloorIsEnforced() {
-        assertTrue(HudTextCache.legibleSp(7.5f) >= HudTextCache.MIN_LEGIBLE_SP)
-        assertEquals(HudTextCache.MIN_LEGIBLE_SP, HudTextCache.legibleSp(1f), 0.001f)
+        // The scale is process-global, so this must not depend on what another test set.
+        val previous = HudTextCache.textScale
+        HudTextCache.textScale = 1f
+        try {
+            assertTrue(HudTextCache.legibleSp(7.5f) >= HudTextCache.MIN_LEGIBLE_SP)
+            assertEquals(HudTextCache.MIN_LEGIBLE_SP, HudTextCache.legibleSp(1f), 0.001f)
+            HudTextCache.textScale = 1.5f
+            assertEquals(
+                "the user scale multiplies the floor",
+                HudTextCache.MIN_LEGIBLE_SP * 1.5f,
+                HudTextCache.legibleSp(1f),
+                0.001f
+            )
+        } finally {
+            HudTextCache.textScale = previous
+        }
     }
 
     @Test
