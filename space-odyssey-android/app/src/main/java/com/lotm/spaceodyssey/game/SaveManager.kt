@@ -4526,8 +4526,16 @@ object SaveManager {
         return LoadedSettings(lang, gyro, assist, muted)
     }
 
-    fun saveToPrefs(context: Context, engine: GameEngine, settings: LoadedSettings) {
-        try {
+    /**
+     * (#81, #82, #86) Persists the run and reports failure instead of swallowing it.
+     *
+     * The old version wrapped everything in an empty `catch (_: Throwable)`; a
+     * serialization bug therefore deleted the player's progress at the next
+     * launch with no trace anywhere. It now returns whether the write succeeded,
+     * and any failure is logged with its cause.
+     */
+    fun saveToPrefs(context: Context, engine: GameEngine, settings: LoadedSettings): Boolean {
+        return try {
             val json = serializeState(
                 engine.player,
                 engine.missions,
@@ -4536,31 +4544,90 @@ object SaveManager {
                 engine.wingman,
                 settings
             )
-            context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            val ok = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_JSON, json)
-                .apply()
-        } catch (_: Throwable) {
+                .commit()
+            lastSaveBytes = json.length
+            lastSaveSucceeded = ok
+            saveAttempts += 1
+            if (ok) saveSuccesses += 1
+            else EngineLog.warn("SaveManager", "SharedPreferences.commit() returned false")
+            ok
+        } catch (e: Exception) {
+            // (#82) No longer silent: a save failure is the single most damaging event in the game.
+            lastSaveSucceeded = false
+            saveFailures += 1
+            EngineLog.error("SaveManager", "save failed", e)
+            false
         }
     }
 
+    /**
+     * (#81, #83) Loads the run, distinguishing "no save yet" from "corrupt save".
+     *
+     * Returning null for both used to look identical to the caller: a corrupted
+     * save silently started a fresh game over the player's progress. A parse
+     * failure is now logged and counted so the UI can offer recovery.
+     */
     fun loadFromPrefs(context: Context, engine: GameEngine): LoadedSettings? {
         return try {
             val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
                 .getString(KEY_JSON, null) ?: return null
-            deserializeState(raw, engine)
-        } catch (_: Throwable) {
+            loadAttempts += 1
+            lastSaveBytes = raw.length
+            val settings = deserializeState(raw, engine)
+            loadSuccesses += 1
+            lastLoadWasCorrupt = false
+            settings
+        } catch (e: Exception) {
+            corruptLoadCount += 1
+            lastLoadWasCorrupt = true
+            EngineLog.error("SaveManager", "save payload is unreadable (${lastSaveBytes} chars)", e)
             null
         }
     }
+
+    /** (#81) True when the last load found data it could not parse. */
+    @Volatile
+    var lastLoadWasCorrupt: Boolean = false
+        private set
+
+    // ---- (#81, #83, #84) Save-health counters surfaced in the diagnostics panel ----
+    @Volatile
+    var saveAttempts: Long = 0L
+        private set
+    @Volatile
+    var saveSuccesses: Long = 0L
+        private set
+    @Volatile
+    var saveFailures: Long = 0L
+        private set
+    @Volatile
+    var loadAttempts: Long = 0L
+        private set
+    @Volatile
+    var loadSuccesses: Long = 0L
+        private set
+    @Volatile
+    var corruptLoadCount: Long = 0L
+        private set
+    @Volatile
+    var lastSaveBytes: Int = 0
+        private set
+    @Volatile
+    var lastSaveSucceeded: Boolean = true
+        private set
 
     fun clearPrefs(context: Context) {
         try {
             context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .clear()
-                .apply()
-        } catch (_: Throwable) {
+                .commit()
+        } catch (e: Exception) {
+            // (#82) Logged rather than swallowed: a failed wipe breaks "new game".
+            EngineLog.error("SaveManager", "clearPrefs failed", e)
         }
     }
 }

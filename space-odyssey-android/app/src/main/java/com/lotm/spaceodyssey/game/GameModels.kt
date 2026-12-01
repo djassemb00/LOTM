@@ -899,7 +899,7 @@ class SpaceStation(
     fun priceTrend(res: ResourceType): Float {
         val hist = priceHistory[res] ?: return 0f
         if (hist.size < 2) return 0f
-        val first = hist.first().price.coerceAtLeast(1)
+        val first = hist.firstOrNull()?.price?.coerceAtLeast(1) ?: return 0f
         return (hist.last().price - first).toFloat() / first * 100f
     }
 }
@@ -1482,6 +1482,13 @@ class PlayerState {
     val upgrades: MutableMap<UpgradeType, Int> = HashMap<UpgradeType, Int>().apply {
         UpgradeType.entries.forEach { put(it, 1) }
     }
+
+    /**
+     * (#78) Safe upgrade read. The map is a plain HashMap that a save loaded from an
+     * older schema can miss a key from; the old `upgrades[type]!!` turned that into an
+     * instant NPE in the middle of the flight loop.
+     */
+    fun upgradeLevel(type: UpgradeType): Int = upgrades[type] ?: 1
     val unlockedShips: MutableSet<ShipHullType> = hashSetOf(ShipHullType.VANGUARD)
 
     var hull: Float = 120f
@@ -2377,14 +2384,14 @@ class PlayerState {
     fun maxFuelCapacity(): Float = maxFuel + extraFuelTanksCount * 40f
 
     fun powerCapacityWatts(): Int {
-        val baseW = 700 + (upgrades[UpgradeType.ENGINE]!! - 1) * 140 + (if (hullType.dryMassTons > 90) 220 else 0)
+        val baseW = 700 + (upgradeLevel(UpgradeType.ENGINE) - 1) * 140 + (if (hullType.dryMassTons > 90) 220 else 0)
         return if (reactorOverclock) (baseW * 1.35f).toInt() else baseW
     }
 
     fun powerUsedWatts(): Int {
         var w = 140 // Core thrusters + life basics
         if (shieldsPowered) w += shieldClass.wattCost + shieldBoostersCount * 45
-        if (weaponsPowered) w += 150 + (upgrades[UpgradeType.WEAPON]!! - 1) * 35
+        if (weaponsPowered) w += 150 + (upgradeLevel(UpgradeType.WEAPON) - 1) * 35
         if (scannerPowered) w += 85
         if (lifeSupportPowered) w += 65
         if (pointDefenseActive) w += 55
@@ -2438,13 +2445,13 @@ class PlayerState {
     fun totalMassTons(): Double = (hullType.dryMassTons * armorComposite.massMult) + cargoMassTons() + shieldBoostersCount * 3.0 + extraFuelTanksCount * 4.0
     fun massAccelFactor(): Double = (hullType.dryMassTons / totalMassTons().coerceAtLeast(1.0)).coerceIn(0.42, 1.0)
     fun remainingDeltaVMps(): Double {
-        val ispBase = 16_000.0 + (upgrades[UpgradeType.ENGINE]!! - 1) * 4_500.0 + fsdEngLevel * 2_500.0
+        val ispBase = 16_000.0 + (upgradeLevel(UpgradeType.ENGINE) - 1) * 4_500.0 + fsdEngLevel * 2_500.0
         return OrbitalMechanics.computeDeltaVMps(ispBase, hullType.dryMassTons, cargoMassTons(), (fuel / maxFuelCapacity()).toDouble())
     }
 
-    fun maxHull(): Float = (hullType.baseHull + (upgrades[UpgradeType.HULL]!! - 1) * 45f) * armorComposite.hullMult
+    fun maxHull(): Float = (hullType.baseHull + (upgradeLevel(UpgradeType.HULL) - 1) * 45f) * armorComposite.hullMult
     fun maxShield(): Float {
-        val base = hullType.baseShield + (upgrades[UpgradeType.SHIELD]!! - 1) * 35f
+        val base = hullType.baseShield + (upgradeLevel(UpgradeType.SHIELD) - 1) * 35f
         val hybridMult = if (unlockedHybridModules.contains(AlienHybridModule.GUARDIAN_SHIELD_MATRIX)) 1.35f else 1.0f
         return (base * shieldClass.capMult + shieldBoostersCount * 28f) * hybridMult
     }
@@ -2459,29 +2466,29 @@ class PlayerState {
         val powerMult = if (powerOverloadPenalty()) 0.70 else 1.0
         val emergMult = if (emergencyBatteryActive && fuel <= 0.1f) 0.35 else 1.0
         val engOverMult = 1.0 + engineerOverdriveCount * 0.08
-        return (hullType.baseMaxSpeed + (upgrades[UpgradeType.ENGINE]!! - 1) * 320.0) * focusMult * massAccelFactor() * coldMult * powerMult * emergMult * engOverMult
+        return (hullType.baseMaxSpeed + (upgradeLevel(UpgradeType.ENGINE) - 1) * 320.0) * focusMult * massAccelFactor() * coldMult * powerMult * emergMult * engOverMult
     }
 
     fun maxSupercruiseC(): Double {
         val focusMult = if (powerFocus == PowerFocus.ENG) 1.25 else 1.0
         val hybridMult = if (unlockedHybridModules.contains(AlienHybridModule.SINGULARITY_FSD_CORE)) 1.20 else 1.0
-        return (60.0 + (upgrades[UpgradeType.ENGINE]!! - 1) * 55.0 + fsdEngLevel * 25.0) * focusMult * hybridMult
+        return (60.0 + (upgradeLevel(UpgradeType.ENGINE) - 1) * 55.0 + fsdEngLevel * 25.0) * focusMult * hybridMult
     }
 
-    fun maxCargo(): Int = hullType.baseCargo + (upgrades[UpgradeType.CARGO]!! - 1) * 14
+    fun maxCargo(): Int = hullType.baseCargo + (upgradeLevel(UpgradeType.CARGO) - 1) * 14
     fun laserDamage(): Float {
         val focusMult = if (powerFocus == PowerFocus.WEP) 1.25f else 1.0f
         val ocMult = if (reactorOverclock) 1.35f else 1.0f
         val hybridMult = if (unlockedHybridModules.contains(AlienHybridModule.CRYSTAL_PLASMA_CONDUIT)) 1.28f else 1.0f
-        return (16f + (upgrades[UpgradeType.WEAPON]!! - 1) * 7f) * focusMult * weaponMountMode.dmgMult * ocMult * hybridMult
+        return (16f + (upgradeLevel(UpgradeType.WEAPON) - 1) * 7f) * focusMult * weaponMountMode.dmgMult * ocMult * hybridMult
     }
     fun fireRate(): Float = if (powerFocus == PowerFocus.WEP) hullType.baseFireRate * 0.72f else hullType.baseFireRate
-    fun miningPower(): Float = 26f + (upgrades[UpgradeType.SCANNER]!! - 1) * 12f
+    fun miningPower(): Float = 26f + (upgradeLevel(UpgradeType.SCANNER) - 1) * 12f
     fun scanRangeMeters(): Double {
-        val base = 4_800.0 + (upgrades[UpgradeType.SCANNER]!! - 1) * 1_200.0
+        val base = 4_800.0 + (upgradeLevel(UpgradeType.SCANNER) - 1) * 1_200.0
         return if (scannerPowered) base * 1.45 else base * 0.45
     }
-    fun maxMissiles(): Int = hullType.missileCap + (upgrades[UpgradeType.WEAPON]!! - 1)
+    fun maxMissiles(): Int = hullType.missileCap + (upgradeLevel(UpgradeType.WEAPON) - 1)
 
     fun usedCargo(): Int = cargo.values.sum()
     fun freeCargo(): Int = (maxCargo() - usedCargo()).coerceAtLeast(0)

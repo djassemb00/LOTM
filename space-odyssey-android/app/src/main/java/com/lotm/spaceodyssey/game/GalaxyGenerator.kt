@@ -580,9 +580,10 @@ object ProceduralGalaxy {
             }
         } else null
 
-        val anchorPlanet = planets.first()
-        val stationOffset = Vec3d(anchorPlanet.radiusMeters + 5_500_000.0, 220_000.0, 0.0)
-        val stationPos = anchorPlanet.pos + stationOffset
+        // (#80) A seed that yields no planets must not crash the generator with first().
+        val anchorPlanet = planets.firstOrNull()
+        val stationOffset = Vec3d((anchorPlanet?.radiusMeters ?: 6_000_000.0) + 5_500_000.0, 220_000.0, 0.0)
+        val stationPos = (anchorPlanet?.pos ?: Vec3d(0.0, 0.0, 0.0)) + stationOffset
         val market = HashMap<ResourceType, Float>()
         for (r in ResourceType.entries) {
             market[r] = (0.75f + rng.nextFloat() * 0.75f).coerceIn(0.65f, 1.85f)
@@ -2433,7 +2434,7 @@ object GalaxyGenerator {
             )
         }
         // (#642) Unarmed racing skippers practising near moons.
-        val moonAnchor = sys.planets.firstOrNull { it.moons.isNotEmpty() }?.moons?.first()?.pos
+        val moonAnchor = sys.planets.firstOrNull { it.moons.isNotEmpty() }?.moons?.firstOrNull()?.pos
         if (moonAnchor != null) {
             for (i in 0 until 2) {
                 sys.trafficVessels.add(
@@ -3509,7 +3510,8 @@ object GalaxyGenerator {
                 var drift = 1f
                 for (day in 0 until 7) {
                     drift *= 1f + (rng.nextFloat() - 0.48f) * 0.06f
-                    hist.add(PriceHistoryPoint(day, (res.baseValue * st.marketMultipliers[res]!! * drift).toInt().coerceAtLeast(10)))
+                    val mult = st.marketMultipliers[res] ?: 1.0f
+                    hist.add(PriceHistoryPoint(day, (res.baseValue * mult * drift).toInt().coerceAtLeast(10)))
                 }
                 st.priceHistory[res] = hist
             }

@@ -22,6 +22,26 @@ class ParticleSystem(capacity: Int = 420) {
     val particles = Array(capacity) { Particle() }
     private var cursor = 0
 
+    /**
+     * (#58) Fraction of emitters currently allowed to fire, driven by the graphics
+     * tier. It used to be possible to set a particle budget in the settings menu and
+     * have absolutely no effect, because nothing outside the settings object read it.
+     * 1.0 = every emission, 0.25 = one in four, 0.0 = particles suppressed.
+     */
+    @Volatile
+    var emissionScale: Float = 1f
+
+    /** (#58) Emissions attempted / actually spawned, for the perf HUD. */
+    @Volatile
+    var emissionsAttempted: Long = 0L
+        private set
+    @Volatile
+    var emissionsSpawned: Long = 0L
+        private set
+
+    /** (#58) Active particle count under the budget currently in force. */
+    fun activeCount(): Int = particles.count { it.active }
+
     private fun spawn(
         pos: Vec3,
         vel: Vec3,
@@ -30,6 +50,11 @@ class ParticleSystem(capacity: Int = 420) {
         maxLife: Float,
         streakLength: Float = 1f
     ) {
+        // (#58) Every emitter funnels through here, so one gate honours the budget for all.
+        emissionsAttempted += 1
+        if (emissionScale <= 0f) return
+        if (emissionScale < 1f && Random.nextFloat() > emissionScale) return
+        emissionsSpawned += 1
         val p = particles[cursor]
         cursor = (cursor + 1) % particles.size
         p.active = true

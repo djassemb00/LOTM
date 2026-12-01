@@ -18,6 +18,7 @@ import android.widget.TextView
 import com.lotm.spaceodyssey.audio.MusicMood
 import com.lotm.spaceodyssey.game.ColorblindMode
 import com.lotm.spaceodyssey.game.ControlScheme
+import com.lotm.spaceodyssey.game.EngineLog
 import com.lotm.spaceodyssey.game.GraphicsBackend
 import com.lotm.spaceodyssey.game.HapticPattern
 import com.lotm.spaceodyssey.game.RenderQualityTier
@@ -252,8 +253,8 @@ object OverlayDialogs {
             else if (sys.hasDysonStructure) append(" | ⬡ Dyson Sphere")
             if (sys.cepheidPeriodSec > 0f) append(" | ✦ Cepheid")
             if (sys.novaThreatActive) append(" | ⚠ NOVA THREAT")
-            if (sys.companionStar != null) {
-                append(if (sys.companionStar!!.isContactBinary) " | ⇄ Contact Binary" else " | ★ Binary")
+            sys.companionStar?.let { comp ->
+                append(if (comp.isContactBinary) " | ⇄ Contact Binary" else " | ★ Binary")
             }
         }
         val facName = Localization.text(lang, sys.controllingFaction.nameAr, sys.controllingFaction.nameEn)
@@ -924,7 +925,7 @@ object OverlayDialogs {
         val paintRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 6, 0, 8) }
         for (paint in ShipPaintJob.entries) {
             val eq = p.paintJob == paint
-            val b = makeButton(ctx, Localization.text(lang, paint.nameAr.split(" ").first(), paint.nameEn.split(" ").first()), if (eq) 0xFF15803D.toInt() else 0xFF1E293B.toInt()) {
+            val b = makeButton(ctx, Localization.text(lang, paint.nameAr.split(" ").firstOrNull() ?: paint.nameAr, paint.nameEn.split(" ").firstOrNull() ?: paint.nameEn), if (eq) 0xFF15803D.toInt() else 0xFF1E293B.toInt()) {
                 if (engine.equipPaintJob(paint)) onChanged()
             }
             paintRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) })
@@ -934,7 +935,7 @@ object OverlayDialogs {
         val thrRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 2, 0, 10) }
         for (tc in ThrusterColor.entries) {
             val eq = p.thrusterColor == tc
-            val b = makeButton(ctx, Localization.text(lang, tc.nameAr.split(" ").first(), tc.nameEn.split(" ").first()), if (eq) 0xFF0E7490.toInt() else 0xFF1E293B.toInt()) {
+            val b = makeButton(ctx, Localization.text(lang, tc.nameAr.split(" ").firstOrNull() ?: tc.nameAr, tc.nameEn.split(" ").firstOrNull() ?: tc.nameEn), if (eq) 0xFF0E7490.toInt() else 0xFF1E293B.toInt()) {
                 if (engine.equipThrusterColor(tc)) onChanged()
             }
             thrRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) })
@@ -946,7 +947,7 @@ object OverlayDialogs {
         val shRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 6, 0, 6) }
         for (sc in ShieldClass.entries) {
             val eq = p.shieldClass == sc
-            val b = makeButton(ctx, Localization.text(lang, sc.nameAr.split(" ").take(2).joinToString(" "), sc.nameEn.split(" ").first()), if (eq) 0xFF15803D.toInt() else 0xFF1E293B.toInt()) {
+            val b = makeButton(ctx, Localization.text(lang, sc.nameAr.split(" ").take(2).joinToString(" "), sc.nameEn.split(" ").firstOrNull() ?: sc.nameEn), if (eq) 0xFF15803D.toInt() else 0xFF1E293B.toInt()) {
                 if (engine.buyOrEquipShieldClass(sc)) onChanged()
             }
             shRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) })
@@ -956,7 +957,7 @@ object OverlayDialogs {
         val armRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 2, 0, 6) }
         for (arm in ArmorComposite.entries) {
             val eq = p.armorComposite == arm
-            val b = makeButton(ctx, Localization.text(lang, arm.nameAr.split(" ").first(), arm.nameEn.split(" ").first()), if (eq) 0xFF15803D.toInt() else 0xFF1E293B.toInt()) {
+            val b = makeButton(ctx, Localization.text(lang, arm.nameAr.split(" ").firstOrNull() ?: arm.nameAr, arm.nameEn.split(" ").firstOrNull() ?: arm.nameEn), if (eq) 0xFF15803D.toInt() else 0xFF1E293B.toInt()) {
                 if (engine.buyOrEquipArmorComposite(arm)) onChanged()
             }
             armRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) })
@@ -966,7 +967,7 @@ object OverlayDialogs {
         val wepRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 2, 0, 10) }
         for (wm in WeaponMountMode.entries) {
             val eq = p.weaponMountMode == wm
-            val b = makeButton(ctx, Localization.text(lang, wm.nameAr.split(" ").first(), wm.nameEn.split(" ").first()), if (eq) 0xFF0284C7.toInt() else 0xFF1E293B.toInt()) {
+            val b = makeButton(ctx, Localization.text(lang, wm.nameAr.split(" ").firstOrNull() ?: wm.nameAr, wm.nameEn.split(" ").firstOrNull() ?: wm.nameEn), if (eq) 0xFF0284C7.toInt() else 0xFF1E293B.toInt()) {
                 if (engine.equipWeaponMountMode(wm)) onChanged()
             }
             wepRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(3, 0, 3, 0) })
@@ -2131,7 +2132,7 @@ object OverlayDialogs {
         box.addView(makeText(ctx, Localization.text(lang, "💬 المحادثات الدبلوماسية والعملاء", "💬 Diplomatic Envoys & Faction Leaders"), 13f, 0xFF34D399.toInt(), true).apply { setPadding(0, 8, 0, 4) })
         val npcRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         for (role in NpcRole.entries) {
-            val btn = makeButton(ctx, "${role.portraitEmoji} ${Localization.text(lang, role.titleAr.split(" ").first(), role.titleEn.split(" ").first())}", 0xFF1E293B.toInt()) {
+            val btn = makeButton(ctx, "${role.portraitEmoji} ${Localization.text(lang, role.titleAr.split(" ").firstOrNull() ?: role.titleAr, role.titleEn.split(" ").firstOrNull() ?: role.titleEn)}", 0xFF1E293B.toInt()) {
                 showNpcRoleDialog(ctx, engine, role, onChanged)
             }
             npcRow.addView(btn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) })
@@ -3583,12 +3584,10 @@ object OverlayDialogs {
                             ), if (pr.completed) 0xFF34D399.toInt() else 0xFF1E293B.toInt()
                         )
                     }
-                    if (sys.orbitalShipyards.isNotEmpty()) {
-                        val y = sys.orbitalShipyards.first()
+                    sys.orbitalShipyards.firstOrNull()?.let { y ->
                         detail(Localization.text(lang, "حوض البناء: ${y.slipways} مسلبة · ${y.buildProgressPct.toInt()}% على ${y.hullUnderConstruction?.nameAr ?: "—"}", "Shipyard: ${y.slipways} slipways · ${y.buildProgressPct.toInt()}% on ${y.hullUnderConstruction?.nameEn ?: "—"}"))
                     }
-                    if (sys.radioArrays.isNotEmpty()) {
-                        val a = sys.radioArrays.first()
+                    sys.radioArrays.firstOrNull()?.let { a ->
                         detail(Localization.text(lang, "مصفوفة راديوية: ${a.dishCount} طبقاً بأذرع ${(a.armLengthMeters / 1000).toInt()} كم — ${a.lastSignalAr.ifBlank { "هادئة" }}", "Radio array: ${a.dishCount} dishes on ${(a.armLengthMeters / 1000).toInt()} km arms — ${a.lastSignalEn.ifBlank { "quiet" }}"))
                     }
                 }
@@ -4060,21 +4059,25 @@ object OverlayDialogs {
                         val alreadyDecided = p.storyDecisions.any { it.chapterIndex == chapter.index }
                         if (!alreadyDecided) {
                             sectionTitle(Localization.text(lang, "قرار مصيري", "Fateful Decision"), 0xFFF59E0B.toInt())
-                            infoCard(Localization.text(lang, options.first().promptAr, options.first().promptEn))
+                            // (#80) A chapter without options must render quietly, not throw.
+                            options.firstOrNull()?.let { first ->
+                                infoCard(Localization.text(lang, first.promptAr, first.promptEn))
+                            }
                             for ((i, opt) in options.withIndex()) {
                                 actionButton(Localization.text(lang, opt.choiceAr, opt.choiceEn)) {
                                     engine.makeStoryDecision(i)
                                 }
                             }
                         } else {
-                            val dec = p.storyDecisions.first { it.chapterIndex == chapter.index }
-                            infoCard(
-                                Localization.text(
-                                    lang,
-                                    "قرارك: ${dec.choiceAr}\n${dec.consequencesAr}",
-                                    "Your choice: ${dec.choiceEn}\n${dec.consequencesEn}"
-                                ), 0xFF22C55E.toInt()
-                            )
+                            p.storyDecisions.firstOrNull { it.chapterIndex == chapter.index }?.let { dec ->
+                                infoCard(
+                                    Localization.text(
+                                        lang,
+                                        "قرارك: ${dec.choiceAr}\n${dec.consequencesAr}",
+                                        "Your choice: ${dec.choiceEn}\n${dec.consequencesEn}"
+                                    ), 0xFF22C55E.toInt()
+                                )
+                            }
                         }
                         actionButton(Localization.btnAdvanceChapter(lang)) { engine.advanceStoryChapter(1) }
                     } else {
@@ -4108,9 +4111,10 @@ object OverlayDialogs {
                     sectionTitle(Localization.storyTabContracts(lang))
                     if (p.storyContracts.isEmpty()) infoCard(Localization.storyNoContracts(lang))
                     // (#695) Contracts grouped by track.
-                    val grouped = p.storyContracts.groupBy { it.kind.trackAr }
+                    val grouped = p.storyContracts.filter { it.kind.trackAr.isNotBlank() }.groupBy { it.kind.trackAr }
                     for ((track, list) in grouped) {
-                        sectionTitle(Localization.text(lang, track, list.first().kind.trackEn), 0xFF38BDF8.toInt())
+                        val first = list.firstOrNull() ?: continue
+                        sectionTitle(Localization.text(lang, track, first.kind.trackEn), 0xFF38BDF8.toInt())
                         for (c in list.take(6)) {
                             val state = when {
                                 c.completed -> "✔"
@@ -5842,6 +5846,20 @@ object OverlayDialogs {
         act("بدء تحميل غير متجمد (#957)", "START ASYNC PRELOAD (#957)") { engine.startAsyncPreload() }
         act("تقدّم مرحلة تحميل (#957)", "ADVANCE PRELOAD STAGE (#957)") { engine.advancePreload() }
         act("توليد المجرة على خيط خلفي (#958)", "OFFLOAD GENERATION (#958)") { engine.offloadGalaxyGeneration() }
+
+        // (#23, #44, #45, #84, #99) Diagnostics that report measured values.
+        section("تشخيصات حقيقية", "HONEST DIAGNOSTICS")
+        act("مخزون التوثيق المُقاس (#44)", "MEASURED DOC INVENTORY (#44)") { engine.documentationInventoryReport() }
+        act("تشخيص وقت التشغيل (#23)", "RUNTIME DIAGNOSTICS (#23)") { engine.runtimeDiagnosticsReport() }
+        act("إرسال الخيوط الحقيقي (#49)", "REAL THREAD DISPATCH (#49)") { engine.backgroundDispatchReport() }
+        act("سجل الأحداث الأخير (#84)", "RECENT ENGINE LOG (#84)") {
+            val lines = EngineLog.recent()
+            if (lines.isEmpty()) {
+                Localization.text(lang, "السجل فارغ", "Log is empty")
+            } else {
+                lines.takeLast(6).joinToString(" · ")
+            }
+        }
 
         section("إعدادات الرسوميات", "GRAPHICS SETTINGS")
         for (tier in RenderQualityTier.entries) {

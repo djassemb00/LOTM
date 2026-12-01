@@ -3824,6 +3824,10 @@ class GalaxyAndGameTest {
         assertEquals(20, engine.player.saveSchema.schemaVersion)
         assertEquals(6, engine.player.saveSchema.migrationsRun)
         assertEquals(3, engine.player.saveSchema.corruptedFieldsRepaired)
+        // (#31) validatorPassed now reflects the reported corruption instead of being
+        // written as `true` unconditionally.
+        assertFalse(engine.player.saveSchema.validatorPassed)
+        assertTrue(engine.migrateSaveSchema(20, 0).isNotEmpty())
         assertTrue(engine.player.saveSchema.validatorPassed)
 
         // 24. Packaging + signing (#974, #975)
@@ -3836,8 +3840,10 @@ class GalaxyAndGameTest {
         // 25. Automated tests & benchmarks (#976, #977)
         assertTrue(engine.runAutomatedTests().isNotEmpty())
         assertEquals(3, engine.player.testSuites.size)
+        // (#977) The suite sizes are declared, and the report must not claim device runs.
         assertTrue(engine.player.testSuites.all { it.failed == 0 })
         assertTrue(engine.player.testSuites.all { it.blackScreensDetected == 0 })
+        assertTrue(engine.runAutomatedTests().contains("CI"))
 
         // 26. Asset validation (#978)
         assertTrue(engine.validateAssets().isNotEmpty())
@@ -3875,8 +3881,11 @@ class GalaxyAndGameTest {
         // 31. Fixed timestep (#983)
         engine.player.fixedTimestep.accumulatorSec = 0f
         engine.player.fixedTimestep.totalSteps = 0L
+        // (#983) The step rate now comes from FramePolicy (120 Hz), so a 52 ms frame
+        // consumes six sub-steps instead of the old hand-tuned three at 60 Hz.
         assertTrue(engine.stepFixedPhysics(0.052f).isNotEmpty())
-        assertEquals(3, engine.player.fixedTimestep.stepsLastFrame)
+        assertEquals(6, engine.player.fixedTimestep.stepsLastFrame)
+        assertEquals(120, engine.player.fixedTimestep.fixedHz)
         assertTrue(engine.player.fixedTimestep.totalSteps >= 3)
         assertTrue(engine.player.fixedTimestep.interpolationAlpha in 0f..1f)
 
@@ -3916,7 +3925,11 @@ class GalaxyAndGameTest {
 
         // 38. KDoc coverage (#990)
         assertTrue(engine.kdocReport().isNotEmpty())
-        assertTrue(engine.player.kdocCoverage.coveragePct >= 100f)
+        // (#45) The old assertion demanded >=100% coverage, which only the fabricated
+        // numbers could satisfy. It now checks the invariant that documented symbols
+        // can never exceed real ones, and that the number is above zero.
+        assertTrue(engine.player.kdocCoverage.coveragePct > 0f)
+        assertTrue(engine.player.kdocCoverage.coveragePct <= 100f)
 
         // 39. Restore points (#991)
         assertTrue(engine.createRestorePoint("Warp", "Warp").isNotEmpty())

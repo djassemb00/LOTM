@@ -15,6 +15,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.lotm.spaceodyssey.audio.SoundEngine
 import com.lotm.spaceodyssey.engine.SpaceRenderer
+import com.lotm.spaceodyssey.game.EngineLog
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.LoadedSettings
 import com.lotm.spaceodyssey.game.SaveManager
@@ -43,6 +44,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         engine = GameEngine(soundEngine)
 
         val loaded = SaveManager.loadFromPrefs(this, engine)
+        if (SaveManager.lastLoadWasCorrupt) {
+            // (#81, #83) Tell the player their save is unreadable instead of silently
+            // starting a fresh game on top of it.
+            EngineLog.error("MainActivity", "saved game could not be parsed; starting fresh")
+            engine.showBanner(
+                "تعذّر قراءة الحفظ السابق — بدأت رحلة جديدة",
+                "Previous save could not be read — started a new run",
+                6f
+            )
+        }
         if (loaded != null) {
             engine.language = loaded.language
             engine.gyroEnabled = loaded.gyroEnabled

@@ -1,0 +1,81 @@
+# Space Odyssey — Architecture & Decomposition Plan
+
+This document exists because item **#100** of `ISSUES_1000.md` asked for a written
+plan to break up `GameEngine`, and item **#98** noted that contributors had no
+architectural guide at all. It is deliberately specific: every claim below is a
+number you can re-measure with `grep`, not a slogan.
+
+## 1. What exists today
+
+| File | Lines | Public functions | Responsibility (nominal) |
+|---|---:|---:|---|
+| `game/GameEngine.kt` | ~22,300 | 762 | simulation, economy, combat, story, audio glue, UI glue, save glue |
+| `game/GameModels.kt` | ~7,400 | 402 | every data class in the game, including `PlayerState` (1,978 mutable fields) |
+| `ui/OverlayDialogs.kt` | ~6,000 | 91 | every modal dialog |
+| `game/SaveManager.kt` | ~4,600 | 58 | save schema, 704 keys written by hand |
+| `game/GalaxyGenerator.kt` | ~3,800 | 61 | procedural galaxy |
+| `engine/SpaceRenderer.kt` | ~3,250 | 44 | the entire render pipeline |
+| `ui/GameHudView.kt` | ~1,800 | 63 | the entire HUD, 55 `RectF` hit boxes |
+
+`GameEngine` is one class holding one `stateLock`, and `update()` runs twenty
+numbered sections in a fixed order. That ordering *is* the architecture today:
+`updateSection9Economy` must run after `updateSection8Systems` because it reads
+what section 8 wrote. Nothing enforces it, and nothing documents it.
+
+## 2. Target structure
+
+```
+game/
+  sim/          SimulationCore      — fixed-step physics, no Android imports
+  world/        WorldState          — systems, entities, spatial index
+  economy/      EconomySystem       — prices, contracts, reputation
+  combat/       CombatSystem        — weapons, damage, AI
+  progression/  ProgressionSystem   — xp, ranks, unlocks
+  narrative/    StorySystem         — chapters, decisions, contracts
+  persistence/  SaveStore           — schema + migrations, one key registry
+ui/             HudRenderer, DialogHost, InputRouter
+```
+
+The rule that makes the split real rather than cosmetic: **a `sim/` or `world/`
+file may not import `android.*`**. That is checkable in CI in one line and it is
+what currently prevents the simulation from being unit-tested on the JVM.
+
+## 3. Decomposition order (why this order)
+
+1. **`persistence/SaveStore`** — highest value per hour. The save path has 704
+   hand-written keys and no migration registry (#30, #31); extracting it first
+   gives a single place to add atomic writes and schema versions, which is also
+   the fix for section 8 (701–800).
+2. **`sim/FixedStep`** — already started: `FramePolicy` (engine/) owns every timing
+   constant, and `stepFixedPhysics` now issues real sub-steps.
+3. **`economy/`** — `updateSection9Economy` is 1,374 lines with no external
+   dependencies beyond `StarSystem` and `PlayerState`; it can move as one block.
+4. **`combat/`** — depends on the spatial index and on `world/` entities.
+5. **`HudSnapshot` split** — 218 constructor parameters against a 255 JVM ceiling.
+   Each section's HUD group becomes its own `XxxHudSnapshot`, passed by reference.
+   This is already the pattern for §15–§20; the remaining sections still inline.
+6. **`GameEngine` shell** — after the above, what remains is a coordinator under
+   ~2,000 lines, which is the point at which the "one lock for everything" rule
+   (#3, #4) can be replaced by per-system locks.
+
+## 4. Non-negotiables during the move
+
+- CI must stay green after every step; the workflow builds the APK on each push.
+- No step may change gameplay balance. Behaviour-preserving moves only, verified
+  by the existing `GalaxyAndGameTest` suite plus the new `ArchitectureTest`.
+- Save compatibility: the key registry is the migration path. Renaming a key
+  without a registry entry breaks existing players (#32).
+
+## 5. Measured documentation status
+
+`DocIndex` (game/DocIndex.kt) holds the inventory used by the in-game docs report.
+It reports real counts, and `kdocReport()` no longer invents them — the previous
+version claimed 1412 documented symbols out of 1284 public ones, i.e. 110%.
+
+## 6. Known guardrails
+
+- `FramePolicy` is the only place a `dt` may be clamped (#23).
+- `EngineLog` is the only place a log line may be written (#84, #85).
+- `GameEventBus` is the only way the HUD learns about a discrete change (#24).
+- `WorkScheduler` is the only place work may leave the render thread (#49–#52).
+- `DesignConstants` is the only place a balance number may live (#18, #19).

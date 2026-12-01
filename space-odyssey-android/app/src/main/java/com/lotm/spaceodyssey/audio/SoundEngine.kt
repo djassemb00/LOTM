@@ -1,5 +1,7 @@
 package com.lotm.spaceodyssey.audio
 
+import com.lotm.spaceodyssey.game.EngineLog
+
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -20,6 +22,11 @@ class SoundEngine {
 
     private val activeTracks = AtomicInteger(0)
     private val sampleRate = 22050
+
+    /** (#81) Counted and logged instead of swallowed, so a dead audio device is diagnosable. */
+    @Volatile
+    var audioFailures: Long = 0L
+        private set
 
     // ---- Section 16: Audio, Music & Sound Mixing (751-800) ----
     val mixer = AudioMixer()
@@ -321,14 +328,20 @@ class SoundEngine {
                     try {
                         t?.stop()
                         t?.release()
-                    } catch (_: Throwable) {
+                    } catch (e: Exception) {
+                        // (#81, #82) Was a silent empty catch; a failed release means a leaked AudioTrack.
+                        EngineLog.warn("SoundEngine", "AudioTrack release failed", e)
                     }
                 }
                 override fun onPeriodicNotification(t: AudioTrack?) {}
             })
             track.play()
-        } catch (_: Throwable) {
-            // Audio hardware unavailable in headless/restricted environment
+        } catch (e: Exception) {
+            // Audio hardware unavailable in headless/restricted environment.
+            // (#81) Narrowed from Throwable to Exception and now logged, so a real
+            // hardware fault is visible instead of vanishing.
+            audioFailures += 1
+            EngineLog.warn("SoundEngine", "playback failed ($audioFailures total)", e)
         }
     }
 

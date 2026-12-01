@@ -20,7 +20,7 @@ object SurfaceSimulation {
         val player = engine.player
         val sys = engine.currentSystem()
         val bodyId = moon?.id ?: planet?.id ?: return
-        val surface = engine.getOrCreateSurface(planet, moon, sys.dangerLevel)
+        val surface = engine.getOrCreateSurface(planet, moon, sys.dangerLevel) ?: return
 
         engine.activeSurface = surface
         player.surfacePlanetId = bodyId

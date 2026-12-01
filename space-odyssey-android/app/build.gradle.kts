@@ -39,6 +39,11 @@ android {
         jvmTarget = "17"
     }
 
+    buildFeatures {
+        // (#86, #87) The app class and StrictMode wiring branch on BuildConfig.DEBUG.
+        buildConfig = true
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = true
     }

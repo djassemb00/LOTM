@@ -5,6 +5,7 @@ import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import com.lotm.spaceodyssey.game.ActiveComet
 import com.lotm.spaceodyssey.game.CameraMode
+import com.lotm.spaceodyssey.game.DesignConstants
 import com.lotm.spaceodyssey.game.CompanionStar
 import com.lotm.spaceodyssey.game.EnemyFaction
 import com.lotm.spaceodyssey.game.EnvoyKind
@@ -23,6 +24,7 @@ import com.lotm.spaceodyssey.game.PlanetSurfaceState
 import com.lotm.spaceodyssey.game.PlanetType
 import com.lotm.spaceodyssey.game.PlanetaryTerrain
 import com.lotm.spaceodyssey.game.PlayerState
+import com.lotm.spaceodyssey.game.RenderQualityTier
 import com.lotm.spaceodyssey.game.VisualEffectKind
 import com.lotm.spaceodyssey.game.ResourceType
 import com.lotm.spaceodyssey.game.ShipHullType
@@ -118,6 +120,60 @@ class SpaceRenderer(
     private var smoothSurfaceCamPos: Vec3 = Vec3(0f, 1380f, 1100f)
 
     private var lastFrameNs = System.nanoTime()
+
+    /**
+     * (#55, #56, #57, #58) The renderer now reads the player's graphics settings.
+     *
+     * Before this the engine happily changed `graphicsSettings`, `frameRate` and
+     * `renderQuality` while the renderer ignored all three — which is why the
+     * quality presets felt like they did nothing. These fields are refreshed once
+     * per frame from the (already locked) engine state.
+     */
+    private var activeQuality: RenderQualityTier = RenderQualityTier.HIGH
+    private var shadowsEnabled: Boolean = true
+    private var particleBudget: Int = 6_000
+    private var postProcessingEnabled: Boolean = true
+
+    /** (#55) Rolling frame governor: skip a frame when the target rate is below device rate. */
+    private var lastPresentedNs = 0L
+    private var skippedFrames: Long = 0L
+
+    /** (#961) Effective target refresh rate, 0 means "uncapped". */
+    private fun targetFrameIntervalNs(): Long {
+        val p = engine.player
+        val fps = if (p.frameRate.batterySaver) p.frameRate.batterySaverFps else p.frameRate.targetFps
+        val clamped = fps.coerceIn(FramePolicy.MIN_TARGET_FPS, FramePolicy.MAX_TARGET_FPS)
+        return 1_000_000_000L / clamped
+    }
+
+    /** (#57) Pulls the active quality tier and its dependent switches out of player state. */
+    private fun refreshGraphicsPolicy() {
+        val g = engine.player.graphicsSettings
+        activeQuality = g.quality
+        shadowsEnabled = g.shadowsEnabled
+        particleBudget = g.particleBudget.coerceAtLeast(128)
+        postProcessingEnabled = g.postProcessing
+    }
+
+    /** (#58) True when the current tier permits the expensive effect passes. */
+    private fun effectsAllowed(): Boolean =
+        postProcessingEnabled && activeQuality != RenderQualityTier.LOW
+
+    /** (#961) Number of live particles the current tier permits. */
+    internal fun effectiveParticleBudget(): Int = particleBudget
+
+    /**
+     * (#58) Pushes the tier's particle budget into the particle system.
+     *
+     * The budget is expressed as a spawn allowance (capacity / budget) rather than a
+     * hard cap, so lowering quality actually thins effects out immediately without
+     * having to reallocate the pool mid-flight.
+     */
+    private fun applyParticleBudget() {
+        val capacity = engine.particles.particles.size.coerceAtLeast(1)
+        val scale = (particleBudget.toFloat() / capacity.toFloat()).coerceIn(0.05f, 1f)
+        engine.particles.emissionScale = scale
+    }
     private var smoothCamPos = Vec3d.ZERO
     private var smoothCamUp = Vec3.UP
     private var smoothFov = 62f
@@ -260,8 +316,24 @@ class SpaceRenderer(
 
     override fun onDrawFrame(gl: GL10?) {
         val now = System.nanoTime()
-        val dt = ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+
+        // (#55, #961) The frame-rate target is finally enforced. When the device can
+        // out-run the requested rate we present nothing and let the previous frame
+        // stand, instead of burning battery drawing frames nobody sees.
+        val interval = targetFrameIntervalNs()
+        if (interval > 0L && lastPresentedNs != 0L && now - lastPresentedNs < interval) {
+            skippedFrames += 1
+            return
+        }
+        lastPresentedNs = now
+
+        val rawDt = (now - lastFrameNs) / 1_000_000_000f
+        val dt = FramePolicy.clampDt(rawDt)
         lastFrameNs = now
+
+        // (#57, #58) Quality policy is read before the scene is built, not after.
+        refreshGraphicsPolicy()
+        applyParticleBudget()
 
         engine.update(dt)
 
@@ -324,7 +396,7 @@ class SpaceRenderer(
             else -> 62f
         } * photoZoom).coerceIn(4f, 92f)
         smoothFov += (targetFov - smoothFov) * (dt * 6f).coerceIn(0f, 1f)
-        Mat4.perspective(smoothFov, aspect, 20f, 350_000f, projFarMat)
+        Mat4.perspective(smoothFov, aspect, 20f, DesignConstants.DRAW_DISTANCE_METERS, projFarMat)
         Mat4.perspective(smoothFov, aspect, 1.5f, 650_000f, projNearMat)
 
         val desiredCamPos: Vec3d

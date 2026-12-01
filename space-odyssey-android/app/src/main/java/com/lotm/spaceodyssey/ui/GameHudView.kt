@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
 import com.lotm.spaceodyssey.game.CameraMode
+import com.lotm.spaceodyssey.game.GameEventBus
 import com.lotm.spaceodyssey.game.FlightDomain
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.HudSnapshot
@@ -185,17 +186,40 @@ class GameHudView(
         NONE, DOCK, WARP, WORMHOLE, ORBITAL, SIGNAL, LAND_PLANET, SURFACE_POI, WELD_SHIP, STARPORT, RANSOM, SECTION8, FESTIVAL_RACE, REFUEL_SHIP
     }
 
+    /**
+     * (#24) Event-driven repaint.
+     *
+     * The view used to invalidate itself on a hard-coded 16 ms timer whether or not
+     * anything had changed, which meant a full 218-field snapshot allocation plus a
+     * complete redraw every frame for a HUD that rarely changes. It now wakes on
+     * engine events, and the timer only runs as a slow keep-alive for values that
+     * move continuously (speed, hull, heat).
+     */
     private val frameInvalidateRunnable = object : Runnable {
         override fun run() {
             invalidate()
-            postDelayed(this, 16L)
+            // 60 ms is imperceptible for bar/telemetry movement and cuts wake-ups by ~4x.
+            postDelayed(this, 60L)
         }
+    }
+
+    private val eventListener = GameEventBus.Listener { _, _ ->
+        // Called on whichever thread published; invalidate() is thread-safe.
+        invalidate()
     }
 
     init {
         isFocusable = true
         isClickable = true
+        GameEventBus.register(eventListener)
         post(frameInvalidateRunnable)
+    }
+
+    override fun onDetachedFromWindow() {
+        // (#86) Without this the view, and through it the activity, could never be collected.
+        GameEventBus.unregister(eventListener)
+        removeCallbacks(frameInvalidateRunnable)
+        super.onDetachedFromWindow()
     }
 
     override fun onDetachedFromWindow() {
