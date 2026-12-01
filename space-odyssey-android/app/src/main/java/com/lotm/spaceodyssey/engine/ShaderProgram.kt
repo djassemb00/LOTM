@@ -12,45 +12,12 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
     var isFallback: Boolean = false
         private set
 
-    /** (#275) Programs that failed to build, so the count is a measurement. */
-    companion object {
-        var fallbackCount: Int = 0
-            private set
-
-        /**
-         * (#275) A deliberately minimal program used when a shader fails to compile.
-         *
-         * Before this, a failed compile left `programId == 0` and every draw using it
-         * quietly did nothing — a black ship, an invisible planet, no error path. The
-         * fallback draws a flat untextured surface so the scene stays legible and the
-         * log says exactly which program degraded.
-         */
-        val FALLBACK_VS = """
-            #version 300 es
-            layout(location = 0) in vec3 aPosition;
-            layout(location = 1) in vec3 aNormal;
-            uniform mat4 uViewProj;
-            uniform mat4 uModel;
-            out vec3 vNormal;
-            void main() {
-                vNormal = mat3(uModel) * aNormal;
-                gl_Position = uViewProj * uModel * vec4(aPosition, 1.0);
-            }
-        """.trimIndent()
-
-        val FALLBACK_FS = """
-            #version 300 es
-            precision highp float;
-            in vec3 vNormal;
-            uniform vec3 uSunDir;
-            uniform vec3 uBaseColor;
-            out vec4 fragColor;
-            void main() {
-                float lambert = max(dot(normalize(vNormal), normalize(uSunDir)), 0.15);
-                fragColor = vec4(uBaseColor * lambert, 1.0);
-            }
-        """.trimIndent()
-    }
+    /** (#275) Programs that degraded to the fallback shader. */
+    // (declared inside the single companion object below)
+    private object FallbackInfo { var count: Int = 0 }
+    var fallbackCount: Int
+        get() = FallbackInfo.count
+        private set(v) { FallbackInfo.count = v }
 
     private val uniformCache = HashMap<String, Int>()
 
@@ -162,6 +129,39 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
     companion object {
         private const val TAG = "ShaderProgram"
 
+        /**
+         * (#275) A deliberately minimal program used when a shader fails to compile.
+         *
+         * Before this, a failed compile left `programId == 0` and every draw using it
+         * quietly did nothing — a black ship, an invisible planet, no error path. The
+         * fallback draws a flat untextured surface so the scene stays legible and the
+         * log says exactly which program degraded.
+         */
+        val FALLBACK_VS = """
+            #version 300 es
+            layout(location = 0) in vec3 aPosition;
+            layout(location = 1) in vec3 aNormal;
+            uniform mat4 uViewProj;
+            uniform mat4 uModel;
+            out vec3 vNormal;
+            void main() {
+                vNormal = mat3(uModel) * aNormal;
+                gl_Position = uViewProj * uModel * vec4(aPosition, 1.0);
+            }
+        """.trimIndent()
+
+        val FALLBACK_FS = """
+            #version 300 es
+            precision highp float;
+            in vec3 vNormal;
+            uniform vec3 uSunDir;
+            uniform vec3 uBaseColor;
+            out vec4 fragColor;
+            void main() {
+                float lambert = max(dot(normalize(vNormal), normalize(uSunDir)), 0.15);
+                fragColor = vec4(uBaseColor * lambert, 1.0);
+            }
+        """.trimIndent()
         // =====================================================================
         // 1. SKYBOX SHADER (Milky Way Galactic Plane + Twinkling Stars + Warp)
         // =====================================================================
