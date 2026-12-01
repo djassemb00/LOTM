@@ -987,14 +987,14 @@ class GalaxyAndGameTest {
         // 1. Diverse commodities, specialization & live supply/demand pricing (#401, #402, #405, #436)
         assertTrue("Must ship dozens of diverse commodities", ResourceType.entries.size >= 28)
         assertTrue("Stations must have an economic specialization", StationSpecialization.entries.size >= 6)
-        val hydroPrice = engine.priceAtCurrentStation(ResourceType.HYDRO_FUEL)
-        station.stock[ResourceType.HYDRO_FUEL] = 2
-        station.demand[ResourceType.HYDRO_FUEL] = 2_500
-        val scarcePrice = engine.priceAtCurrentStation(ResourceType.HYDRO_FUEL)
+        val hydroPrice = engine.priceAtCurrentStation(ResourceType.HYDROGEN_FUEL)
+        station.stock[ResourceType.HYDROGEN_FUEL] = 2
+        station.demand[ResourceType.HYDROGEN_FUEL] = 2_500
+        val scarcePrice = engine.priceAtCurrentStation(ResourceType.HYDROGEN_FUEL)
         assertTrue("Empty stock + high demand must raise the price ($hydroPrice -> $scarcePrice)", scarcePrice > hydroPrice)
-        station.stock[ResourceType.HYDRO_FUEL] = 4_000
-        station.demand[ResourceType.HYDRO_FUEL] = 40
-        assertTrue("Restocked market must be cheaper than the shortage", engine.priceAtCurrentStation(ResourceType.HYDRO_FUEL) < scarcePrice)
+        station.stock[ResourceType.HYDROGEN_FUEL] = 4_000
+        station.demand[ResourceType.HYDROGEN_FUEL] = 40
+        assertTrue("Restocked market must be cheaper than the shortage", engine.priceAtCurrentStation(ResourceType.HYDROGEN_FUEL) < scarcePrice)
 
         // Buying drains supply & raises the local price (#401)
         val before = station.stock[ResourceType.IRON] ?: 0
@@ -1116,8 +1116,9 @@ class GalaxyAndGameTest {
         engine.player.addCargo(ResourceType.ALIEN_RELICS, 2)
         engine.registerStolenCargo(ResourceType.ALIEN_RELICS, 2)
         assertFalse("Stolen lots can't be sold on the open market", engine.sellResource(ResourceType.ALIEN_RELICS, 1))
-        val bmStation = oreSys.stations.first()
-        bmStation.hasBlackMarket = true
+        val bmSys = engine.storySystems.first { s -> s.stations.any { it.hasBlackMarket } }
+        engine.setActiveSystemDirect(bmSys)
+        val bmStation = bmSys.stations.first { it.hasBlackMarket }
         engine.player.pos = bmStation.pos + Vec3d(0.0, 0.0, 300.0)
         assertTrue("Black market must launder stolen relics", engine.sellToBlackMarket(ResourceType.ALIEN_RELICS, 1) > 0)
         assertTrue(
@@ -1134,7 +1135,7 @@ class GalaxyAndGameTest {
 
         // 9. Sieges, sabotage, refinery wear, escorts, mining rights, charity, home station (#419, #421, #424, #435, #438, #440, #441, #448, #449)
         engine.player.credits = 200_000
-        assertTrue(engine.launchMarketSiege(ResourceType.HYDRO_FUEL))
+        assertTrue(engine.launchMarketSiege(ResourceType.HYDROGEN_FUEL))
         assertTrue("Siege must raise prices", engine.currentSystem().marketSieges.isNotEmpty())
         engine.setActiveSystemDirect(engine.storySystems[2])
         if (engine.currentSystem().giantHaulers.any { it.alive }) {
