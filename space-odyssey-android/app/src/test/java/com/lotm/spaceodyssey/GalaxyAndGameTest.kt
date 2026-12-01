@@ -3883,7 +3883,7 @@ class GalaxyAndGameTest {
         // 32. Quaternion renormalisation (#984)
         val orientationBefore = engine.player.orientation
         assertTrue(engine.renormaliseOrientation().isNotEmpty())
-        assertEquals(orientationBefore.w, engine.player.orientation.w, 0.01)
+        assertEquals(orientationBefore.w, engine.player.orientation.w, 0.01f)
         assertTrue(engine.player.quaternionHygiene.renormalisations >= 1)
         assertEquals(1f, engine.player.orientation.forward().length(), 0.001f)
 
