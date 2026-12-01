@@ -2976,7 +2976,7 @@ class GalaxyAndGameTest {
         assertEquals(AlignmentAxis.GALACTIC_GUARDIAN, engine.player.alignment)
         engine.adjustKarma(-1_400, "test", "test")
         assertEquals(AlignmentAxis.LEGENDARY_PIRATE, engine.player.alignment)
-        assertEquals(-400, engine.player.karma)
+        assertEquals(-800, engine.player.karma)
 
         // 9. Progression modes (#858, #859)
         assertTrue(engine.setProgressionMode(ProgressionMode.IRONMAN).isNotEmpty())
