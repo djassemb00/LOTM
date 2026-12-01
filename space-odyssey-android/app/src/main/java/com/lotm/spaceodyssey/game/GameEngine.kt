@@ -12542,7 +12542,9 @@ class GameEngine(
         synchronized(stateLock) {
             val v = player.volumetric
             v.lightShaftsEnabled = !v.lightShaftsEnabled
-            v.godRayStrengthPct = if (v.lightShaftsEnabled) (v.godRayStrengthPct + 10f).coerceAtMost(100f) else 0f
+            if (v.lightShaftsEnabled) {
+                v.godRayStrengthPct = ((if (v.godRayStrengthPct < 10f) 45f else v.godRayStrengthPct) + 10f).coerceAtMost(100f)
+            }
             return Localization.text(
                 language,
                 "الأشعة الإلهية الحجمية: ${if (v.lightShaftsEnabled) "مفعّلة (${v.godRayStrengthPct.toInt()}%)" else "مطفأة"}",
