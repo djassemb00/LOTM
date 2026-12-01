@@ -8199,8 +8199,8 @@ class GameEngine(
                 dayCaptured = player.campaignDay,
                 systemNameAr = sys.nameAr,
                 systemNameEn = sys.nameEn,
-                bodyClassAr = body?.type?.let { Localization.text(Language.AR, planetTypeLabelAr(it), planetTypeLabelEn(it)) } ?: "",
-                bodyClassEn = body?.type?.let { planetTypeLabelEn(it) } ?: ""
+                bodyClassAr = body?.type?.let { Localization.planetTypeLabelAr(it) } ?: "",
+                bodyClassEn = body?.type?.let { Localization.planetTypeLabelEn(it) } ?: ""
             )
             player.photoArchive.add(photo)
             if (player.photoArchive.size > 60) player.photoArchive.removeAt(0)
