@@ -301,6 +301,8 @@ class SpaceRenderer(
         val sys = engine.currentSystem()
         val player = engine.player
         val surface = engine.activeSurface
+        // Section 11 (#516): free photo mode narrows the FOV for cinematic framing.
+        val photoZoom = if (player.photoModeActive) (1f / player.opticalZoomLevel).coerceIn(0.08f, 1f) else 1f
         if (player.flightDomain != FlightDomain.SPACE && surface != null) {
             renderPlanetarySurface(dt, surface)
             return
@@ -310,12 +312,12 @@ class SpaceRenderer(
         val shipUpD = player.orientation.upDouble()
         val shipUp = shipUpD.toVec3()
 
-        val targetFov = when {
+        val targetFov = (when {
             engine.warpTimer > 0f -> 88f
             player.supercruiseActive -> 78f
             engine.boostHeld && player.fuel > 0.5f -> 72f
             else -> 62f
-        }
+        } * photoZoom).coerceIn(4f, 92f)
         smoothFov += (targetFov - smoothFov) * (dt * 6f).coerceIn(0f, 1f)
         Mat4.perspective(smoothFov, aspect, 20f, 350_000f, projFarMat)
         Mat4.perspective(smoothFov, aspect, 1.5f, 650_000f, projNearMat)
@@ -1663,6 +1665,43 @@ class SpaceRenderer(
                 )
                 s.setMat4("uModel", modelMat)
                 drawLitObject(s, wreckModels[dIdx % 9] ?: asteroidModels[dIdx % 9], unitBoxMesh, 0.42f)
+            }
+
+            // Section 11 (#502, #533): Science survey probes & derelict observatory hulks.
+            for (sp in player.surveyProbes) {
+                val body = sys.planets.firstOrNull { it.id == sp.targetId }
+                val anchor = body?.pos ?: sys.planets.firstOrNull()?.pos ?: Vec3d.ZERO
+                val orbitPos = anchor + Vec3d(
+                    body?.radiusMeters?.times(1.35) ?: 90_000.0,
+                    0.0,
+                    0.0
+                )
+                if (orbitPos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                Mat4.composeTRS(
+                    (orbitPos - smoothCamPos).toVec3(),
+                    Quat.fromAxisAngle(Vec3.UP, engine.totalTime * 0.7f),
+                    Vec3(9f, 9f, 9f),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                if (sp.isSuicideDive) s.setVec3("uTintColor", 1.20f, 0.55f, 0.42f) else s.setVec3("uTintColor", 0.50f, 0.75f, 1.25f)
+                s.setFloat("uEmissive", 0.55f)
+                drawLitObject(s, wingmanModel ?: wreckModels[2], octaMesh, 0.8f)
+            }
+            for (obs in sys.observatoryArchives) {
+                if (obs.recovered) continue
+                if (obs.pos.distanceSqTo(smoothCamPos) > localDrawMaxSq) continue
+                val obR = 260f
+                Mat4.composeTRS(
+                    (obs.pos - smoothCamPos).toVec3(),
+                    Quat.fromAxisAngle(Vec3(0.2f, 0.7f, 0.4f), engine.totalTime * 0.06f),
+                    Vec3(obR, obR * 0.4f, obR),
+                    modelMat
+                )
+                s.setMat4("uModel", modelMat)
+                s.setVec3("uTintColor", 0.72f, 0.86f, 1.05f)
+                s.setFloat("uEmissive", 0.10f + 0.06f * sin(engine.totalTime * 2f))
+                drawLitObject(s, stationModels[1] ?: wreckModels[3], stationMesh, 0.5f)
             }
 
             // Section 2 (#99): Deployed Staging Reconnaissance Probes

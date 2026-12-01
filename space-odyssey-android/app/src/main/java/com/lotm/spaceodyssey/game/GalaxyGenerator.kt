@@ -2058,6 +2058,214 @@ object GalaxyGenerator {
         sys.forbiddenResources = forbidden
         populateSection9Economy(sys, rng)
         populateSection10Mining(sys, rng)
+        populateSection11Science(sys, rng)
+    }
+
+    // =========================================================================
+    // Section 11 (#501-#550): Scientific Research, Survey & Astronomy
+    // =========================================================================
+    val CONSTELLATION_NAMES: List<Triple<String, String, String>> = listOf(
+        Triple("الجبار العظيم", "The Great Hunter", "Al-Jabbar"),
+        Triple("الثريا السبعة", "The Seven Sisters", "Al-Thurayya"),
+        Triple("الدب الأكبر", "Great Bear", "Ursa Major"),
+        Triple("سديم الجبار", "Orion Nebula", "M42"),
+        Triple("الأخوات الغزال", "The Gazelle Sisters", "Al-Ghazal"),
+        Triple("مرزم النسر", "Eagle's Mark", "Al-Mirzam"),
+        Triple("نجم البحر", "Star of the Sea", "Al-Najm"),
+        Triple("الفرس المجنح", "The Winged Horse", "Al-Faras")
+    )
+
+    fun populateSection11Science(sys: StarSystem, rng: Random) {
+        // (#515) Stellar metallicity — old halo systems are metal-poor.
+        sys.metallicity = (0.004 + rng.nextFloat() * 0.045).coerceIn(0.001f, 0.06f)
+        if (sys.ageBillionYears > 8.0) sys.metallicity *= 0.55f
+        if (sys.starKind == StarKind.BLACK_HOLE || sys.starKind == StarKind.PULSAR) sys.metallicity *= 1.35f
+
+        // (#540) Habitable zone derived from stellar luminosity.
+        val luv = sys.luminositySolar.coerceIn(0.02, 40.0)
+        sys.habitableZoneInnerAu = Math.sqrt(luv / 1.10)
+        sys.habitableZoneOuterAu = Math.sqrt(luv / 0.53)
+
+        // (#524, #550) Constellations as seen from this galactic coordinate.
+        val baseAz = ((sys.galPosLy.z % 360.0) + 360.0) % 360.0
+        val constellationStart = (sys.index * 3) % CONSTELLATION_NAMES.size
+        for (i in 0 until 4) {
+            val cn = CONSTELLATION_NAMES[(constellationStart + i) % CONSTELLATION_NAMES.size]
+            sys.constellations.add(
+                ConstellationView(
+                    id = "con_${sys.id}_$i",
+                    nameAr = cn.first,
+                    nameEn = cn.second,
+                    starCount = 5 + rng.nextInt(12),
+                    brightestStar = cn.third,
+                    visibilityAzimuthDeg = ((baseAz + i * 41.0) % 360.0).toFloat(),
+                    visibilityAltDeg = 14f + rng.nextFloat() * 66f
+                )
+            )
+        }
+
+        // (#506, #514, #527, #531) Deep-space signals & spacetime anomalies.
+        val signalKinds = listOf(
+            ScienceSignalKind.GRAVITATIONAL_WAVE,
+            ScienceSignalKind.XENO_TRANSMISSION,
+            ScienceSignalKind.RADIO_ECHO,
+            ScienceSignalKind.SPACETIME_ANOMALY
+        )
+        repeat(1 + rng.nextInt(3)) { si ->
+            val kind = signalKinds.random(rng)
+            val band = when (kind) {
+                ScienceSignalKind.GRAVITATIONAL_WAVE -> RadioBand.MICROWAVE
+                ScienceSignalKind.XENO_TRANSMISSION -> RadioBand.RADIO_XENO
+                ScienceSignalKind.RADIO_ECHO -> RadioBand.UHF
+                else -> RadioBand.INFRARED
+            }
+            sys.anomalySites.add(
+                ScienceSignal(
+                    id = "sig_${sys.id}_$si",
+                    kind = kind,
+                    nameAr = "إشارة ${kind.nameAr} #${si + 1}",
+                    nameEn = "${kind.nameEn} #${si + 1}",
+                    band = band,
+                    freqHz = band.baseFreqHz * (0.85f + rng.nextFloat() * 0.3f),
+                    pos = Vec3d(
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 5.0,
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 0.6,
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 5.0
+                    ),
+                    strengthPct = 30f + rng.nextFloat() * 70f
+                )
+            )
+        }
+        if (sys.starKind == StarKind.PULSAR || sys.starKind == StarKind.MAGNETAR || sys.starKind == StarKind.BLACK_HOLE) {
+            sys.gravitationalWaveCount = 1 + rng.nextInt(4)
+        }
+
+        // (#533) Derelict observatory hulks carrying lost scientific archives.
+        if (rng.nextFloat() < 0.45f) {
+            val legacyNames = listOf(
+                "مرصد هابل القديم" to "Derelict Hubble Array",
+                "مرصد كيبلر المحطم" to "Wrecked Kepler Platform",
+                "منظومة تيس الراديوية" to "TESS Radio Array",
+                "مصفوفة غايا البائدة" to "Lost Gaia Interferometer"
+            )
+            val ln = legacyNames.random(rng)
+            val tgt = sys.planets.randomOrNull(rng)
+            sys.observatoryArchives.add(
+                ObservatoryArchive(
+                    id = "obs_${sys.id}",
+                    nameAr = ln.first,
+                    nameEn = ln.second,
+                    pos = Vec3d(
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 3.0,
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 0.25,
+                        (rng.nextDouble() - 0.5) * AstronomicalUnits.AU_METERS * 3.0
+                    ),
+                    lostDataPct = 45 + rng.nextInt(55),
+                    rewardCredits = 2_400 + rng.nextInt(3_600),
+                    targetBodyAr = tgt?.nameAr ?: "جرم مجهول",
+                    targetBodyEn = tgt?.nameEn ?: "Unknown Body"
+                )
+            )
+        }
+
+        // (#504, #505, #511, #513, #520, #535, #544, #546) Science profile for every body.
+        for (p in sys.planets) {
+            val distAu = p.orbitRadiusMeters / AstronomicalUnits.AU_METERS
+            val inHz = distAu in sys.habitableZoneInnerAu..sys.habitableZoneOuterAu
+            val radiusEarths = (p.radiusMeters / AstronomicalUnits.EARTH_RADIUS_METERS).toFloat()
+            val gravity = p.surfaceGravityG()
+            val tempFactor = if (inHz) 0.85f + rng.nextFloat() * 0.15f else 0.30f + rng.nextFloat() * 0.30f
+            val esi = AstroScience.earthSimilarityIndex(radiusEarths, gravity, p.pressureAtm, inHz, tempFactor)
+            val dayHours = (6f + rng.nextFloat() * 60f)
+            val yearDays = AstroScience.orbitalPeriodDays(distAu, sys.massSolar)
+            val profile = BodyScienceProfile(
+                bodyId = p.id,
+                isMoon = false,
+                nitrogenPct = if (p.type == PlanetType.DESERT) 2f else 55f + rng.nextFloat() * 30f,
+                oxygenPct = if (p.type == PlanetType.TERRAN || p.type == PlanetType.OCEAN) 18f + rng.nextFloat() * 8f else rng.nextFloat() * 2f,
+                methanePct = if (p.type == PlanetType.GAS_GIANT || p.type == PlanetType.ICE) 1f + rng.nextFloat() * 6f else rng.nextFloat() * 0.6f,
+                co2Pct = if (p.type == PlanetType.VOLCANIC || p.type == PlanetType.DESERT) 60f + rng.nextFloat() * 35f else rng.nextFloat() * 4f,
+                earthSimilarityIndex = esi,
+                hasMicrobialLife = inHz && rng.nextFloat() < 0.35f,
+                hasCloudMicrobes = p.type == PlanetType.GAS_GIANT && rng.nextFloat() < 0.22f,
+                hasFungalForests = p.type == PlanetType.TERRAN && rng.nextFloat() < 0.28f,
+                hasBioReefs = p.type == PlanetType.OCEAN && rng.nextFloat() < 0.4f,
+                metallicity = sys.metallicity * (0.8f + rng.nextFloat() * 0.4f),
+                magneticFieldGauss = 0.05f + rng.nextFloat() * 1.6f,
+                magneticPoleOffsetDeg = 3f + rng.nextFloat() * 22f,
+                escapeVelocityMps = AstroScience.escapeVelocity(gravity, radiusEarths),
+                equatorialSpinMps = AstroScience.equatorialSpin(radiusEarths, dayHours),
+                surfacePressureAtm = p.pressureAtm,
+                dayLengthHours = dayHours,
+                yearLengthDays = yearDays.toFloat(),
+                windSpeedMps = if (p.type == PlanetType.GAS_GIANT) 180f + rng.nextFloat() * 1_300f else rng.nextFloat() * 120f,
+                pressureAtAltitude = String.format(
+                    "0 km: %.2f atm · 10 km: %.2f atm · 30 km: %.2f atm",
+                    p.pressureAtm,
+                    p.pressureAtm * 0.32f,
+                    p.pressureAtm * 0.04f
+                ),
+                inHabitableZone = inHz,
+                hasGravitationalAnomaly = rng.nextFloat() < 0.16f,
+                hasWobbleDetected = p.moons.isEmpty() && rng.nextFloat() < 0.20f,
+                ringWaterPct = if (p.hasRings && p.type == PlanetType.ICE) 40f + rng.nextFloat() * 40f else 0f,
+                ringIronPct = if (p.hasRings) 15f + rng.nextFloat() * 45f else 0f,
+                ringCrystalPct = if (p.hasRings) rng.nextFloat() * 30f else 0f
+            )
+            sys.bodyScienceProfiles[p.id] = profile
+            // (#519) Orrery entry with the real orbital period.
+            sys.orreryBodies.add(
+                OrreryBody(
+                    bodyId = p.id,
+                    nameAr = p.nameAr,
+                    nameEn = p.nameEn,
+                    auFromStar = distAu,
+                    radiusEarths = radiusEarths.toDouble(),
+                    orbitalPeriodDays = yearDays,
+                    phaseRad = p.orbitAngle,
+                    color = p.colorA
+                )
+            )
+            for (m in p.moons) {
+                val mRadiusEarths = (m.radiusMeters / AstronomicalUnits.EARTH_RADIUS_METERS).toFloat()
+                val mGravity = (m.radiusMeters / AstronomicalUnits.EARTH_RADIUS_METERS).toFloat() * 0.55f
+                sys.bodyScienceProfiles[m.id] = BodyScienceProfile(
+                    bodyId = m.id,
+                    isMoon = true,
+                    nitrogenPct = 12f + rng.nextFloat() * 20f,
+                    oxygenPct = rng.nextFloat() * 3f,
+                    methanePct = if (m.type == PlanetType.ICE) 5f + rng.nextFloat() * 20f else rng.nextFloat(),
+                    co2Pct = rng.nextFloat() * 12f,
+                    earthSimilarityIndex = AstroScience.earthSimilarityIndex(mRadiusEarths, mGravity, 0.0001f, false, 0.25f + rng.nextFloat() * 0.2f),
+                    metallicity = sys.metallicity,
+                    magneticFieldGauss = rng.nextFloat() * 0.2f,
+                    magneticPoleOffsetDeg = rng.nextFloat() * 30f,
+                    escapeVelocityMps = AstroScience.escapeVelocity(mGravity, mRadiusEarths),
+                    equatorialSpinMps = AstroScience.equatorialSpin(mRadiusEarths, 12f + rng.nextFloat() * 80f),
+                    surfacePressureAtm = 0.0001f,
+                    dayLengthHours = 12f + rng.nextFloat() * 80f,
+                    yearLengthDays = AstroScience.orbitalPeriodDays(m.orbitRadiusFromParentMeters / AstronomicalUnits.AU_METERS, sys.massSolar).toFloat(),
+                    windSpeedMps = 0f,
+                    pressureAtAltitude = "0 km: ~0 atm (exosphere)",
+                    inHabitableZone = false,
+                    hasWobbleDetected = rng.nextFloat() < 0.1f
+                )
+                sys.orreryBodies.add(
+                    OrreryBody(
+                        bodyId = m.id,
+                        nameAr = m.nameAr,
+                        nameEn = m.nameEn,
+                        auFromStar = (m.orbitRadiusFromParentMeters / AstronomicalUnits.AU_METERS) + distAu,
+                        radiusEarths = mRadiusEarths.toDouble(),
+                        orbitalPeriodDays = m.orbitRadiusFromParentMeters / 1_000_000.0,
+                        phaseRad = m.orbitAngle,
+                        isMoon = true,
+                        parentId = p.id,
+                        color = m.colorA
+                    )
+                )
+            }
+        }
     }
 
     // =========================================================================

@@ -1353,6 +1353,16 @@ class StarSystem(
     val neutronDebrisDisks: MutableList<NeutronDebrisDisk> = mutableListOf(),
     val miningTrucks: MutableList<MiningTruck> = mutableListOf(),
     val warpGateMiningBeacons: MutableList<MiningBeacon> = mutableListOf(),
+    // Section 11: Scientific Research, Survey & Astronomy runtime state
+    var metallicity: Float = 0.019f,
+    var gravitationalWaveCount: Int = 0,
+    val bodyScienceProfiles: MutableMap<String, BodyScienceProfile> = HashMap(),
+    val orreryBodies: MutableList<OrreryBody> = mutableListOf(),
+    val constellations: MutableList<ConstellationView> = mutableListOf(),
+    val observatoryArchives: MutableList<ObservatoryArchive> = mutableListOf(),
+    val anomalySites: MutableList<ScienceSignal> = mutableListOf(),
+    var habitableZoneInnerAu: Double = 0.95,
+    var habitableZoneOuterAu: Double = 1.37,
     var extractionSiteTier: ExtractionSiteTier = ExtractionSiteTier.LOW,
     val miningBeacons: MutableList<MiningBeacon> = mutableListOf(),
     val rivalMiners: MutableList<RivalMiner> = mutableListOf(),
@@ -1685,6 +1695,63 @@ class PlayerState {
     var lastMiningWarning: String? = null
     var parasiteAttacks: Int = 0 // (#495)
     var bioEnergyCharged: Float = 0f // (#491)
+
+    // ---------------------------------------------------------------------
+    // Section 11: Scientific Research, Survey & Astronomy (501-550)
+    // ---------------------------------------------------------------------
+    var activeRadioBand: RadioBand = RadioBand.VHF // (#501)
+    var fssFrequencyTuned: Float = 148f
+    var fssTunedPlanets: Int = 0 // (#501)
+    var fssDiscoveries: Int = 0
+    var bodyScienceProfiles: MutableMap<String, BodyScienceProfile> = HashMap() // (#504, #505)
+    var discoveries: MutableList<DiscoveryRecord> = mutableListOf() // (#509, #510)
+    var surveyProbes: MutableList<SurveyProbe> = mutableListOf() // (#502, #542)
+    var surfaceMappedBodies: MutableSet<String> = HashSet() // (#502, #503)
+    var mapCoveragePct: MutableMap<String, Int> = HashMap() // (#503)
+    var scienceSignals: MutableList<ScienceSignal> = mutableListOf() // (#506, #514, #527, #531)
+    var triangulations: MutableList<SignalTriangulation> = mutableListOf() // (#514)
+    var photoArchive: MutableList<PhotoCapture> = mutableListOf() // (#516, #517)
+    var photoModeActive: Boolean = false
+    var photoAperture: Float = 2.8f // (#516)
+    var photoExposure: Float = 0.5f
+    var photoSaturation: Float = 1.0f
+    var orreryBodies: MutableList<OrreryBody> = mutableListOf() // (#519)
+    var scienceEvents: MutableList<ScienceEvent> = mutableListOf() // (#521, #522, #529, #537)
+    var labSamples: MutableList<LabSample> = mutableListOf() // (#523)
+    var labAnalysisBoost: Float = 1.0f
+    var constellationViews: MutableList<ConstellationView> = mutableListOf() // (#524)
+    var observatoryArchives: MutableList<ObservatoryArchive> = mutableListOf() // (#533)
+    var scienceRoutes: MutableList<ScienceRouteSuggestion> = mutableListOf() // (#536)
+    var customWaypoints: MutableList<CustomWaypoint> = mutableListOf() // (#539)
+    var expeditionLog: MutableList<ExpeditionLogEntry> = mutableListOf() // (#545)
+    var multiSpectralCaptures: Int = 0 // (#508)
+    var xenologyDecodedInscriptions: Int = 0 // (#512)
+    var cosmicRadiationDose: Float = 12f // (#518) mSv
+    var furthestDistanceLy: Float = 0f // (#529)
+    var recordTitles: MutableSet<String> = HashSet() // (#537)
+    var rarePhenomenaLogged: MutableSet<String> = HashSet() // (#548)
+    var historicNamesHonored: MutableSet<String> = HashSet() // (#549)
+    var starfieldEpochLy: Float = 0f // (#550) accumulated light-year travel shifting constellations
+    var scienceCreditsEarned: Int = 0 // (#510)
+    var opticalZoomLevel: Float = 1f // (#507)
+    var geigerTickTimer: Float = 0f
+    var deepSpaceScanCount: Int = 0 // (#506)
+    var bioSignaturesFound: Int = 0 // (#511)
+    var gravitationalWaveFixes: Int = 0
+    var scienceTutorialStep: Int = 0
+    var codesCorrectedSamples: Int = 0
+    var predictedEclipses: Int = 0
+    var spectralCapturesTaken: Int = 0
+    var supernovaWatchActive: Boolean = false
+    var constellationIndex: Int = 0
+    var campaignDay: Int = 1
+    var scanTuningProgress: Float = 0f
+    var fssTargetId: String? = null
+    var cmbMapScans: Int = 0 // (#538)
+    var goldilocksDetections: Int = 0 // (#540)
+    var iceCoreSamples: Int = 0 // (#541)
+    var stellarMetallicityAvg: Float = 0.02f // (#515)
+    var archivedBodyClasses: MutableMap<String, String> = HashMap()
 
     fun worstWear(): WearComponent? = wearComponents.maxByOrNull { it.wearPct }
 
@@ -2036,7 +2103,34 @@ data class HudSnapshot(
     val miningSessionCredits: Int = 0,
     val limpetsOwned: Int = 6,
     val darkMatterScoopActive: Boolean = false,
-    val miningWarning: String? = null
+    val miningWarning: String? = null,
+    // Section 11 HUD Snapshot Fields — Scientific Research, Survey & Astronomy
+    val activeRadioBand: RadioBand = RadioBand.VHF,
+    val radioFreqHz: Float = 148f,
+    val fssLockTarget: String? = null,
+    val fssTuningPct: Int = 0,
+    val scanCoveragePct: Int = 0,
+    val orbitalMapActive: Boolean = false,
+    val earthSimilarityIndex: Float = 0f,
+    val bioSignatureLabel: String? = null,
+    val metallicityPct: Float = 0f,
+    val geigerDoseMsv: Float = 12f,
+    val radiationDanger: Boolean = false,
+    val gravitationalWaveNear: Boolean = false,
+    val xenoSignalNear: Boolean = false,
+    val derelictObservatoryNear: String? = null,
+    val photoModeActive: Boolean = false,
+    val opticalZoom: Float = 1f,
+    val predictedEventLabel: String? = null,
+    val predictedEventHours: Float = 0f,
+    val goldilocksBodyNear: String? = null,
+    val constellationName: String? = null,
+    val discoveriesCount: Int = 0,
+    val furthestDistanceLy: Float = 0f,
+    val labSamplesHeld: Int = 0,
+    val scienceCredits: Int = 0,
+    val anomalyDetectorPulse: Boolean = false,
+    val triangulationProgress: Int = 0
 )
 
 // =========================================================================
@@ -2672,3 +2766,280 @@ class MiningBeacon(
     var scanned: Boolean = false,
     var richness: Float = 1f
 )
+
+// =========================================================================
+// Section 11: Scientific Research, Survey & Astronomy (501-550)
+// =========================================================================
+
+/** (#501, #506, #531) Tunable radio band used by the FSS. */
+enum class RadioBand(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val baseFreqHz: Float
+) {
+    HF("hf", "نطاق عالي التردد 3–30 MHz", "High Frequency 3–30 MHz", 21f),
+    VHF("vhf", "نطاق VHF 30–300 MHz", "VHF 30–300 MHz", 148f),
+    UHF("uhf", "نطاق UHF 300 MHz–1 GHz", "UHF 300 MHz–1 GHz", 640f),
+    MICROWAVE("shf", "نطاق الميكروويف 1–30 GHz", "Microwave 1–30 GHz", 12_000f),
+    INFRARED("ir", "نطاق الأشعة تحت الحمراء", "Infrared Band", 320_000f),
+    RADIO_XENO("xeno", "نطاق الإشارات الأجنبية المجهولة", "Xeno Signal Band", 4_270f);
+
+    companion object {
+        fun fromId(id: String?): RadioBand = entries.firstOrNull { it.id == id } ?: VHF
+    }
+}
+
+/** (#504, #505, #511, #513, #520, #535, #544) Full scientific profile of a body. */
+class BodyScienceProfile(
+    val bodyId: String,
+    val isMoon: Boolean = false,
+    val nitrogenPct: Float = 78f,
+    val oxygenPct: Float = 21f,
+    val methanePct: Float = 1f,
+    val co2Pct: Float = 0f,
+    val earthSimilarityIndex: Float = 0f,
+    val hasMicrobialLife: Boolean = false,
+    val hasCloudMicrobes: Boolean = false,
+    val hasFungalForests: Boolean = false,
+    val hasBioReefs: Boolean = false,
+    val metallicity: Float = 0f,
+    val magneticFieldGauss: Float = 0.5f,
+    val magneticPoleOffsetDeg: Float = 11f,
+    val escapeVelocityMps: Float = 11_200f,
+    val equatorialSpinMps: Float = 465f,
+    val surfacePressureAtm: Float = 1f,
+    val dayLengthHours: Float = 24f,
+    val yearLengthDays: Float = 365f,
+    val windSpeedMps: Float = 25f,
+    val pressureAtAltitude: String = "",
+    val inHabitableZone: Boolean = false,
+    val hasGravitationalAnomaly: Boolean = false,
+    val hasWobbleDetected: Boolean = false,
+    val ringWaterPct: Float = 0f,
+    val ringIronPct: Float = 0f,
+    val ringCrystalPct: Float = 0f,
+    var sampled: Boolean = false
+)
+
+/** (#509) First-discovery credit attached to a body. */
+data class DiscoveryRecord(
+    val bodyId: String,
+    val bodyNameAr: String,
+    val bodyNameEn: String,
+    val systemNameAr: String,
+    val systemNameEn: String,
+    val commanderName: String = "CMDR ODYSSEY",
+    val lyFromStart: Float = 0f,
+    val valueCredits: Int = 0,
+    val isFirstDiscovery: Boolean = true,
+    val scannedAtDay: Int = 1,
+    val bodyClassAr: String = "",
+    val bodyClassEn: String = ""
+)
+
+/** (#502, #542) Probe launched to map a surface or dive into a gas giant / black hole. */
+class SurveyProbe(
+    val id: String,
+    val targetId: String,
+    val targetNameAr: String,
+    val targetNameEn: String,
+    val isSuicideDive: Boolean = false,
+    var progressPct: Float = 0f,
+    var life: Float = 90f,
+    var consumed: Boolean = false,
+    var lastTransmissionAr: String = "",
+    var lastTransmissionEn: String = ""
+)
+
+/** (#506, #518, #527, #531) Deep-space signal / wave detection. */
+class ScienceSignal(
+    val id: String,
+    val kind: ScienceSignalKind,
+    val nameAr: String,
+    val nameEn: String,
+    val band: RadioBand,
+    val freqHz: Float,
+    var pos: Vec3d,
+    var strengthPct: Float = 60f,
+    var triangulationCount: Int = 0,
+    var decoded: Boolean = false,
+    var sourceResolved: Boolean = false
+)
+
+enum class ScienceSignalKind(
+    val nameAr: String,
+    val nameEn: String
+) {
+    GRAVITATIONAL_WAVE("موجة ثقالية", "Gravitational Wave"),
+    XENO_TRANSMISSION("بث أجنبي مجهول", "Xeno Transmission"),
+    RADIO_ECHO("صدى راديوي", "Radio Echo"),
+    SPACETIME_ANOMALY("شذوذ زمكاني", "Spacetime Anomaly"),
+    RELIC_OBSERVATORY("حطام مرصد قديم", "Derelict Observatory")
+}
+
+/** (#507, #516, #517) Long-range optical telescope & photo archive. */
+class PhotoCapture(
+    val id: String,
+    val titleAr: String,
+    val titleEn: String,
+    val targetNameAr: String,
+    val targetNameEn: String,
+    val zoomLevel: Float,
+    val exposure: Float,
+    val saturation: Float,
+    val dayCaptured: Int,
+    val bodyClassAr: String = "",
+    val bodyClassEn: String = "",
+    val systemNameAr: String = "",
+    val systemNameEn: String = ""
+)
+
+/** (#514, #530) Broadcast triangulation fix. */
+class SignalTriangulation(
+    val signalId: String,
+    var fixesDone: Int = 0,
+    var originLy: Vec3d = Vec3d.ZERO,
+    var solved: Boolean = false
+)
+
+/** (#519, #513) Interactive orrery entry with real orbital math. */
+class OrreryBody(
+    val bodyId: String,
+    val nameAr: String,
+    val nameEn: String,
+    val auFromStar: Double,
+    val radiusEarths: Double,
+    val orbitalPeriodDays: Double,
+    val phaseRad: Double,
+    val isMoon: Boolean = false,
+    val parentId: String? = null,
+    val color: Vec3 = Vec3(0.7f, 0.8f, 1.0f)
+)
+
+/** (#521, #522, #529, #537, #542) Timed scientific event & prediction. */
+class ScienceEvent(
+    val id: String,
+    val kind: ScienceEventKind,
+    val nameAr: String,
+    val nameEn: String,
+    val predictionAr: String,
+    val predictionEn: String,
+    var hoursUntil: Float,
+    var observed: Boolean = false,
+    val rewardCredits: Int = 900
+)
+
+enum class ScienceEventKind(
+    val nameAr: String,
+    val nameEn: String
+) {
+    ECLIPSE("كسوف", "Eclipse"),
+    COMET_PASSAGE("مرور مذنب", "Comet Passage"),
+    PLANET_COLLISION("تصادم كوكبين", "Planetary Collision"),
+    COMET_MOON_IMPACT("اصطدام مذنب بقمر", "Comet–Moon Impact"),
+    SUPERNOVA_FLASH("وميض مستعر", "Supernova Flash"),
+    NEUTRON_MERGER("اندماج نجوم نيوترونية", "Neutron Star Merger")
+}
+
+/** (#523) Mobile research lab sample. */
+class LabSample(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val originBodyAr: String,
+    val originBodyEn: String,
+    val baseValue: Int,
+    var analysed: Boolean = false,
+    var analysisBoost: Float = 1f
+)
+
+/** (#524) Constellation as seen from the current galactic position. */
+class ConstellationView(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val starCount: Int,
+    val brightestStar: String,
+    val visibilityAzimuthDeg: Float,
+    val visibilityAltDeg: Float
+)
+
+/** (#533) Derelict observatory archive recovery. */
+class ObservatoryArchive(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val pos: Vec3d,
+    val lostDataPct: Int,
+    var recovered: Boolean = false,
+    val rewardCredits: Int = 3_200,
+    val targetBodyAr: String = "",
+    val targetBodyEn: String = ""
+)
+
+/** (#536) Scientific routing suggestion toward an unsurveyed system. */
+data class ScienceRouteSuggestion(
+    val systemIndex: Int,
+    val systemNameAr: String,
+    val systemNameEn: String,
+    val distanceLy: Float,
+    val reasonAr: String,
+    val reasonEn: String,
+    val rewardPotential: Int
+)
+
+/** (#539) Player waypoint & note pinned to a system. */
+class CustomWaypoint(
+    val id: String,
+    val systemSeed: Long,
+    val labelAr: String,
+    val labelEn: String,
+    var noteAr: String,
+    var noteEn: String,
+    val color: Int = 0xFF22D3EE.toInt()
+)
+
+/** (#545) Personal expedition log entry. */
+data class ExpeditionLogEntry(
+    val day: Int,
+    val titleAr: String,
+    val titleEn: String,
+    val distanceLy: Float,
+    val bodiesScanned: Int
+)
+
+/** (#505, #513, #520, #525, #526, #544) Shared astronomy math used by the generator & engine. */
+object AstroScience {
+    fun earthSimilarityIndex(radiusEarths: Float, gravityG: Float, pressureAtm: Float, inHabitableZone: Boolean, tempFactor: Float): Float {
+        val rTerm = 1f - kotlin.math.abs(radiusEarths - 1f) / kotlin.math.max(1f, radiusEarths + 1f)
+        val gTerm = 1f - kotlin.math.abs(gravityG - 1f) / kotlin.math.max(1f, gravityG + 1f)
+        val pTerm = if (pressureAtm <= 0.001f) 0.15f else (1f - kotlin.math.abs(pressureAtm - 1f) / (pressureAtm + 1f))
+        val tTerm = tempFactor.coerceIn(0f, 1f)
+        val base = (rTerm * 0.33f + gTerm * 0.24f + pTerm * 0.18f + tTerm * 0.25f).coerceIn(0f, 1f)
+        val hzBonus = if (inHabitableZone) 0.10f else 0f
+        return (base + hzBonus).coerceIn(0f, 1f)
+    }
+
+    fun escapeVelocity(gravityG: Float, radiusEarths: Float): Float =
+        (11_186.0 * Math.sqrt((gravityG * radiusEarths).toDouble())).toFloat()
+
+    fun equatorialSpin(radiusEarths: Float, dayLengthHours: Float): Float {
+        val radius = radiusEarths * 6_371_000.0
+        val omega = 2.0 * Math.PI / (dayLengthHours.coerceAtLeast(0.5) * 3600.0)
+        return (radius * omega).toFloat()
+    }
+
+    fun orbitalPeriodDays(auFromStar: Double, starMassSolar: Double): Double =
+        365.25 * Math.sqrt((auFromStar * auFromStar * auFromStar) / starMassSolar.coerceAtLeast(0.05))
+
+    /** (#525) Light travel time from the current position to a body, in formatted units. */
+    fun lightTravelSeconds(distanceLy: Double): Double = distanceLy * 365.25 * 24.0 * 3600.0
+
+    /** (#526) Keplerian orbital velocity at 1 AU scaled by stellar mass. */
+    fun orbitalVelocityKms(auFromStar: Double, starMassSolar: Double): Double =
+        29.78 * Math.sqrt(starMassSolar.coerceAtLeast(0.05) / auFromStar.coerceAtLeast(0.01))
+
+    /** (#525) Parsecs from light-years. */
+    fun parsecs(ly: Double): Double = ly / 3.26156
+}

@@ -28,6 +28,7 @@ interface HudCallbacks {
     fun onNavClicked()
     fun onMissionsClicked()
     fun onMiningClicked()
+    fun onScienceClicked()
     fun onMenuClicked()
 }
 
@@ -140,6 +141,7 @@ class GameHudView(
     private val btnMap = RectF()
     private val btnQuests = RectF()
     private val btnMining = RectF()
+    private val btnScience = RectF()
     private val btnMenu = RectF()
 
     // Context action button
@@ -251,6 +253,7 @@ class GameHudView(
         btnQuests.set(btnMenu.left - 6f * d - topBtnW, topY, btnMenu.left - 6f * d, topY + topBtnH)
         // Section 10: Advanced Mining dialog button sits beside Missions.
         btnMining.set(btnQuests.left - 6f * d - 62f * d, topY + topBtnH + 5f * d, btnQuests.left - 6f * d, topY + topBtnH + 28f * d)
+        btnScience.set(btnMining.left, btnMining.top - 5f * d - 23f * d, btnMining.right, btnMining.top - 5f * d)
         btnMap.set(btnQuests.left - 6f * d - topBtnW, topY, btnQuests.left - 6f * d, topY + topBtnH)
         btnNav.set(btnMap.left - 6f * d - topBtnW, topY, btnMap.left - 6f * d, topY + topBtnH)
         btnCam.set(btnNav.left - 6f * d - topBtnW, topY, btnNav.left - 6f * d, topY + topBtnH)
@@ -844,6 +847,7 @@ class GameHudView(
         drawMiniBtn(btnMap, Localization.btnMap(snap.language))
         drawMiniBtn(btnQuests, Localization.btnMissions(snap.language))
         drawMiniBtn(btnMining, Localization.btnMiningDialog(snap.language), snap.miningHeatPct > 80f)
+        drawMiniBtn(btnScience, Localization.btnScienceDialog(snap.language), snap.radiationDanger)
         drawMiniBtn(btnMenu, Localization.btnPause(snap.language))
         textPaint.textAlign = Paint.Align.LEFT
     }
@@ -1073,6 +1077,7 @@ class GameHudView(
             btnMap.contains(x, y) -> { callbacks.onMapClicked(); return }
             btnQuests.contains(x, y) -> { callbacks.onMissionsClicked(); return }
             btnMining.contains(x, y) -> { callbacks.onMiningClicked(); return }
+            btnScience.contains(x, y) -> { callbacks.onScienceClicked(); return }
             btnMenu.contains(x, y) -> { callbacks.onMenuClicked(); return }
             btnPwr.contains(x, y) -> { engine.cyclePowerFocus(); return }
             btnAuto.contains(x, y) -> { engine.toggleAutopilot(); return }

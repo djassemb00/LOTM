@@ -81,6 +81,7 @@ class GameEngine(
     var truckHailAvailable: Boolean = false
     var binaryCollisionTimer: Float = 30f
     var bioEnergyCharged: Float = 0f
+    var trackBeamProgress: Float = 0f
 
     @Volatile private var pendingYawDelta: Float = 0f
     @Volatile private var pendingPitchDelta: Float = 0f
@@ -649,6 +650,7 @@ class GameEngine(
             updateSection8Systems(dt, sys)
             updateSection9Economy(dt, sys)
             updateSection10Mining(dt, sys)
+            updateSection11Science(dt, sys)
             updateWingman(dt, sys)
             updateProbesAndDebris(dt, sys)
             updateWeaponsAndMining(dt, sys)
@@ -7844,6 +7846,1283 @@ class GameEngine(
         }
     }
 
+
+    // =========================================================================
+    // Section 11: Scientific Research, Survey & Astronomy (501-550)
+    // =========================================================================
+
+    /** Master Section 11 tick: probes, events, radiation, epoch & records. */
+    private fun updateSection11Science(dt: Float, sys: StarSystem) {
+        // (#502, #503, #542) Survey probes map surfaces then expire / send final data.
+        val it0 = player.surveyProbes.iterator()
+        while (it0.hasNext()) {
+            val probe = it0.next()
+            probe.life -= dt
+            if (probe.isSuicideDive) {
+                probe.progressPct = (probe.progressPct + dt * 14f).coerceAtMost(100f)
+                if (probe.progressPct >= 100f && !probe.consumed) {
+                    probe.consumed = true
+                    player.credits += 1_650
+                    player.scienceCreditsEarned += 1_650
+                    gainXp(180)
+                    player.deepSpaceScanCount += 1
+                    showBanner(
+                        Localization.text(
+                            language,
+                            "آخر بث من المسبار الانتحاري: ${probe.lastTransmissionAr} (+1,650 CR)",
+                            "Final transmission from the suicide probe: ${probe.lastTransmissionEn} (+1,650 CR)"
+                        ),
+                        3.6f
+                    )
+                }
+            } else {
+                probe.progressPct = (probe.progressPct + dt * 22f).coerceAtMost(100f)
+                val prev = player.mapCoveragePct[probe.targetId] ?: 0
+                val next = probe.progressPct.toInt().coerceIn(prev, 100)
+                player.mapCoveragePct[probe.targetId] = next
+                if (next >= 100 && prev < 100) {
+                    player.surfaceMappedBodies.add(probe.targetId)
+                    player.planetsScannedCount += 1
+                    player.credits += 520
+                    player.scienceCreditsEarned += 520
+                    gainXp(110)
+                    showBanner(
+                        Localization.text(
+                            language,
+                            "خريطة سطحية مكتملة 100%: ${probe.targetNameAr} (+520 CR)",
+                            "Surface map 100% complete: ${probe.targetNameEn} (+520 CR)"
+                        ),
+                        3.2f
+                    )
+                }
+            }
+            if (probe.life <= 0f || (probe.consumed && probe.progressPct >= 100f)) it0.remove()
+        }
+
+        // (#521, #522, #529, #537) Countdown to predicted science events.
+        if (player.scienceEvents.isEmpty()) seedScienceEvents(sys)
+        for (ev in player.scienceEvents) {
+            if (ev.observed) continue
+            if (ev.hoursUntil > 0f) ev.hoursUntil = (ev.hoursUntil - dt / 60f).coerceAtLeast(0f)
+        }
+
+        // (#518) Continuous cosmic radiation dosage near hostile stars.
+        player.geigerTickTimer -= dt
+        if (player.geigerTickTimer <= 0f) {
+            player.geigerTickTimer = 4f
+            val dose = when (sys.starKind) {
+                StarKind.PULSAR, StarKind.MAGNETAR -> 62f
+                StarKind.NOVA_REMNANT, StarKind.QUASAR -> 48f
+                StarKind.BLACK_HOLE -> 26f
+                StarKind.WOLF_RAYET, StarKind.BLUE_SUPERGIANT -> 18f
+                else -> 6f
+            }
+            player.cosmicRadiationDose = (player.cosmicRadiationDose * 0.7f + dose * 0.3f)
+        }
+
+        // (#550) Starfield epochs shift as we cross 100 ly steps.
+        updateStarfieldEpoch()
+
+        // (#524) Slowly rotate the visible constellation as the sky drifts.
+        val cons = sys.constellations
+        if (cons.isNotEmpty() && Random.nextFloat() < dt * 0.02f) {
+            player.constellationIndex = (player.constellationIndex + 1) % cons.size
+        }
+    }
+
+    /** (#504, #505) Science profile for any body, generating it on demand. */
+    fun scienceProfile(bodyId: String): BodyScienceProfile? {
+        val sys = currentSystem()
+        sys.bodyScienceProfiles[bodyId]?.let { return it }
+        val planet = sys.planets.firstOrNull { it.id == bodyId }
+        val moon = sys.planets.firstNotNullOfOrNull { p -> p.moons.firstOrNull { it.id == bodyId } }
+        val radiusEarths = when {
+            planet != null -> (planet.radiusMeters / AstronomicalUnits.EARTH_RADIUS_METERS).toFloat()
+            moon != null -> (moon.radiusMeters / AstronomicalUnits.EARTH_RADIUS_METERS).toFloat()
+            else -> 1f
+        }
+        val gravity = planet?.surfaceGravityG() ?: 0.3f
+        val pressure = planet?.pressureAtm ?: 0.0001f
+        val distAu = planet?.let { it.orbitRadiusMeters / AstronomicalUnits.AU_METERS } ?: 1.0
+        val inHz = distAu in sys.habitableZoneInnerAu..sys.habitableZoneOuterAu
+        val profile = BodyScienceProfile(
+            bodyId = bodyId,
+            isMoon = moon != null,
+            earthSimilarityIndex = AstroScience.earthSimilarityIndex(radiusEarths, gravity, pressure, inHz, if (inHz) 0.9f else 0.35f),
+            metallicity = sys.metallicity,
+            escapeVelocityMps = AstroScience.escapeVelocity(gravity, radiusEarths),
+            equatorialSpinMps = AstroScience.equatorialSpin(radiusEarths, 24f),
+            surfacePressureAtm = pressure,
+            inHabitableZone = inHz,
+            yearLengthDays = AstroScience.orbitalPeriodDays(distAu, sys.massSolar).toFloat()
+        )
+        sys.bodyScienceProfiles[bodyId] = profile
+        return profile
+    }
+
+    /** (#501, #531) Retune the FSS to another radio band. */
+    fun cycleRadioBand(): String {
+        synchronized(stateLock) {
+            val all = RadioBand.entries
+            val next = all[(player.activeRadioBand.ordinal + 1) % all.size]
+            player.activeRadioBand = next
+            player.fssFrequencyTuned = next.baseFreqHz
+            soundEngine?.playClick()
+            val msg = Localization.text(
+                language,
+                "ضبط التردد: ${next.nameAr} (${next.baseFreqHz.toInt()} MHz)",
+                "Frequency tuned: ${next.nameEn} (${next.baseFreqHz.toInt()} MHz)"
+            )
+            showBanner(msg, 2.4f)
+            return msg
+        }
+    }
+
+    /** (#501) Fine-tune the FSS beam until it locks a body signature. */
+    fun adjustFssTuning(delta: Float): String {
+        synchronized(stateLock) {
+            player.fssFrequencyTuned = (player.fssFrequencyTuned + delta).coerceIn(3f, 400_000f)
+            return Localization.text(
+                language,
+                "تردد الماسح: ${player.fssFrequencyTuned.toInt()} MHz",
+                "Scanner frequency: ${player.fssFrequencyTuned.toInt()} MHz"
+            )
+        }
+    }
+
+    /** (#501) Full Spectrum System Scanner — lock every planet in the system. */
+    fun runFullSpectrumScan(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            player.scanTuningProgress = (player.scanTuningProgress + 0.55f).coerceAtMost(1f)
+            if (player.scanTuningProgress < 1f) {
+                val msg = Localization.text(
+                    language,
+                    "معايرة FSS ${(player.scanTuningProgress * 100).toInt()}% — استمر في الضبط",
+                    "FSS tuning ${(player.scanTuningProgress * 100).toInt()}% — keep adjusting"
+                )
+                showBanner(msg, 2.0f)
+                return msg
+            }
+            player.scanTuningProgress = 0f
+            var found = 0
+            for (p in sys.planets) {
+                if (!p.scanned) {
+                    p.scanned = true
+                    found += 1
+                    registerDiscovery(p.id, p.nameAr, p.nameEn, false)
+                }
+                scienceProfile(p.id)
+            }
+            player.fssTunedPlanets += found
+            player.fssDiscoveries += found
+            player.deepSpaceScanCount += 1
+            gainXp(40 + found * 25)
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "الماسح الطيفي الكامل: تم رصد $found جرم جديد (إجمالي ${sys.planets.size})",
+                "Full Spectrum Scan: $found new bodies resolved (${sys.planets.size} total)"
+            )
+            showBanner(msg, 3.2f)
+            return msg
+        }
+    }
+
+    /** (#509, #510) Registers first-discovery credit, rewards & archive entry. */
+    private fun registerDiscovery(bodyId: String, nameAr: String, nameEn: String, isMoon: Boolean) {
+        val sys = currentSystem()
+        if (player.discoveries.any { it.bodyId == bodyId }) return
+        val distLy = distanceFromStartLyLy().toFloat()
+        val value = (400 + distLy * 26f + sys.dangerLevel * 90).toInt().coerceAtLeast(200)
+        player.discoveries.add(
+            DiscoveryRecord(
+                bodyId = bodyId,
+                bodyNameAr = nameAr,
+                bodyNameEn = nameEn,
+                systemNameAr = sys.nameAr,
+                systemNameEn = sys.nameEn,
+                lyFromStart = distLy,
+                valueCredits = value,
+                scannedAtDay = player.campaignDay,
+                bodyClassAr = if (isMoon) "قمر" else "كوكب",
+                bodyClassEn = if (isMoon) "Moon" else "Planet"
+            )
+        )
+        player.scienceCreditsEarned += 0
+    }
+
+    /** (#529) Distance travelled from the starting system, in light-years. */
+    fun distanceFromStartLyLy(): Double {
+        val start = storySystems.firstOrNull()?.galPosLy ?: return 0.0
+        val cur = currentSystem().galPosLy
+        return cur.distanceTo(start)
+    }
+
+    /** Simple holder for the best mapping-probe target. */
+    private data class ScanTarget(
+        val bodyId: String,
+        val displayName: String,
+        val thirdName: String,
+        val fullyMapped: Boolean
+    )
+
+    /** (#502, #503) Launch a surface mapping probe on a planet / moon. */
+    fun launchSurfaceMappingProbe(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val target = nearestScannableBody()
+                ?: return Localization.text(language, "لا يوجد جرم في مدى مسح الخرائط", "No body within mapping range")
+            if (target.fullyMapped) {
+                // Already fully mapped — launch a suicide dive instead (#542).
+                return launchSuicideProbe(target.bodyId, target.displayName)
+            }
+            val probe = SurveyProbe(
+                id = "mapprobe_${player.surveyProbes.size}_${Random.nextInt(9999)}",
+                targetId = target.first,
+                targetNameAr = target.second,
+                targetNameEn = target.thirdName,
+                progressPct = 0f,
+                life = 120f
+            )
+            player.surveyProbes.add(probe)
+            player.mapCoveragePct[target.bodyId] = (player.mapCoveragePct[target.bodyId] ?: 0)
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "مسبار رسم الخرائط السطحية أُطلق نحو ${target.displayName}",
+                "Detailed surface mapping probe launched toward ${target.displayName}"
+            )
+            showBanner(msg, 2.8f)
+            return msg
+        }
+    }
+
+    /** Nearest planet/moon whose map coverage is below 100% (or full for dive probes). */
+    private fun nearestScannableBody(): ScanTarget? {
+        val sys = currentSystem()
+        val planet = sys.planets
+            .filter { it.pos.distanceTo(player.pos) <= it.orbitalScanRangeMeters() * 1.6 }
+            .minByOrNull { it.pos.distanceSqTo(player.pos) }
+        if (planet != null) {
+            val mapped = (player.mapCoveragePct[planet.id] ?: 0) >= 100
+            return ScanTarget(planet.id, Localization.text(language, planet.nameAr, planet.nameEn), planet.nameEn, mapped)
+        }
+        for (p in sys.planets) {
+            for (m in p.moons) {
+                if (m.pos.distanceTo(player.pos) <= m.orbitalScanRangeMeters() * 1.8) {
+                    val mapped = (player.mapCoveragePct[m.id] ?: 0) >= 100
+                    return ScanTarget(m.id, Localization.text(language, m.nameAr, m.nameEn), m.nameEn, mapped)
+                }
+            }
+        }
+        return null
+    }
+
+    /** (#542) Suicide science probe dives into a gas giant or black hole for final data. */
+    fun launchSuicideProbe(bodyId: String, bodyName: String): String {
+        synchronized(stateLock) {
+            val probe = SurveyProbe(
+                id = "diveprobe_${player.surveyProbes.size}_${Random.nextInt(9999)}",
+                targetId = bodyId,
+                targetNameAr = bodyName,
+                targetNameEn = bodyName,
+                isSuicideDive = true,
+                progressPct = 0f,
+                life = 45f,
+                lastTransmissionAr = "الغلاف العلوي: ضغط 0.4 atm، رياح 320 م/ث",
+                lastTransmissionEn = "Upper atmosphere: 0.4 atm, winds 320 m/s"
+            )
+            player.surveyProbes.add(probe)
+            soundEngine?.playMissile()
+            val msg = Localization.text(
+                language,
+                "مسبار انتحاري علمي أُطلق نحو $bodyName — سيرسل بياناته الأخيرة قبل التحطم",
+                "Suicide science probe launched into $bodyName — it will transmit final data before impact"
+            )
+            showBanner(msg, 3.2f)
+            return msg
+        }
+    }
+
+    /** (#507, #516) Optical telescope zoom control. */
+    fun adjustOpticalZoom(delta: Float): String {
+        synchronized(stateLock) {
+            player.opticalZoomLevel = (player.opticalZoomLevel + delta).coerceIn(1f, 40f)
+            return Localization.text(
+                language,
+                "تكبير التلسكوب: ${String.format("%.1f", player.opticalZoomLevel)}×",
+                "Optical zoom: ${String.format("%.1f", player.opticalZoomLevel)}×"
+            )
+        }
+    }
+
+    /** (#516, #517) Free photo mode toggling. */
+    fun togglePhotoMode(): String {
+        synchronized(stateLock) {
+            player.photoModeActive = !player.photoModeActive
+            val msg = Localization.text(
+                language,
+                if (player.photoModeActive) "وضع التصوير الحر: الواجهة مخفية — اضبط العدسة والألوان" else "تم الخروج من وضع التصوير",
+                if (player.photoModeActive) "Free Photo Mode: HUD hidden — tune aperture and colour" else "Photo mode closed"
+            )
+            showBanner(msg, 2.4f)
+            return msg
+        }
+    }
+
+    fun adjustPhotoAperture(delta: Float): String {
+        synchronized(stateLock) {
+            player.photoAperture = (player.photoAperture + delta).coerceIn(1.2f, 22f)
+            return Localization.text(
+                language,
+                "فتحة العدسة f/${String.format("%.1f", player.photoAperture)}",
+                "Aperture f/${String.format("%.1f", player.photoAperture)}"
+            )
+        }
+    }
+
+    /** (#517) Capture a photo into the permanent planetary archive. */
+    fun capturePhoto(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val body = sys.planets.minByOrNull { it.pos.distanceSqTo(player.pos) }
+            val photo = PhotoCapture(
+                id = "photo_${player.photoArchive.size}_${Random.nextInt(9999)}",
+                titleAr = if (body != null) "صورة ${body.nameAr}" else "لقطة نجمية في ${sys.nameAr}",
+                titleEn = if (body != null) "Photo of ${body.nameEn}" else "Starfield over ${sys.nameEn}",
+                targetNameAr = body?.nameAr ?: sys.nameAr,
+                targetNameEn = body?.nameEn ?: sys.nameEn,
+                zoomLevel = player.opticalZoomLevel,
+                exposure = player.photoExposure,
+                saturation = player.photoSaturation,
+                dayCaptured = player.campaignDay,
+                systemNameAr = sys.nameAr,
+                systemNameEn = sys.nameEn,
+                bodyClassAr = body?.type?.let { Localization.text(Language.AR, it.nameAr, it.nameEn) } ?: "",
+                bodyClassEn = body?.type?.let { it.nameEn } ?: ""
+            )
+            player.photoArchive.add(photo)
+            if (player.photoArchive.size > 60) player.photoArchive.removeAt(0)
+            player.scienceCreditsEarned += 120
+            player.credits += 120
+            gainXp(15)
+            soundEngine?.playClick()
+            val msg = Localization.text(
+                language,
+                "تم حفظ الصورة في أرشيف ${player.photoArchive.size} لقطة (+120 CR)",
+                "Photo archived (${player.photoArchive.size} total, +120 CR)"
+            )
+            showBanner(msg, 2.6f)
+            return msg
+        }
+    }
+
+    /** (#508) Multi-spectral sample capture (IR / UV / X-ray plates). */
+    fun captureMultiSpectral(): String {
+        synchronized(stateLock) {
+            val body = currentSystem().planets.minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?: return Localization.text(language, "لا يوجد جرم للتصوير الطيفي", "No body for spectral imaging")
+            player.multiSpectralCaptures += 1
+            player.spectralCapturesTaken += 1
+            val profile = scienceProfile(body.id)
+            player.bioSignaturesFound += if (profile?.hasMicrobialLife == true) 1 else 0
+            gainXp(35)
+            player.credits += 260
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "تصوير طيفي (IR/UV/أشعة X) لـ ${body.nameAr}: +260 CR | ESI ${String.format("%.3f", profile?.earthSimilarityIndex ?: 0f)}",
+                "Multi-spectral imaging (IR/UV/X-ray) of ${body.nameEn}: +260 CR | ESI ${String.format("%.3f", profile?.earthSimilarityIndex ?: 0f)}"
+            )
+            showBanner(msg, 3.0f)
+            return msg
+        }
+    }
+
+    /** (#506, #514, #531) Sweep the deep-space bands for signals. */
+    fun scanForDeepSpaceSignals(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            player.deepSpaceScanCount += 1
+            val band = player.activeRadioBand
+            val matched = sys.anomalySites.filter { it.band == band && !it.decoded }
+            for (s in matched) {
+                if (player.scienceSignals.none { it.id == s.id }) player.scienceSignals.add(s)
+                s.strengthPct = (s.strengthPct + 8f).coerceAtMost(100f)
+            }
+            if (matched.isEmpty()) {
+                val msg = Localization.text(
+                    language,
+                    "لا إشارات في ${band.nameAr} — جرّب نطاقاً آخر",
+                    "No signals in ${band.nameEn} — try another band"
+                )
+                showBanner(msg, 2.4f)
+                return msg
+            }
+            player.gravitationalWaveFixes += matched.count { it.kind == ScienceSignalKind.GRAVITATIONAL_WAVE }
+            gainXp(30)
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "رصد ${matched.size} إشارة في ${band.nameAr} (أقوى ${matched.maxOf { it.strengthPct }.toInt()}%)",
+                "Detected ${matched.size} signal(s) on ${band.nameEn} (peak ${matched.maxOf { it.strengthPct }.toInt()}%)"
+            )
+            showBanner(msg, 3.0f)
+            return msg
+        }
+    }
+
+    /** (#514) Triangulate a signal from three fixes to solve its origin. */
+    fun triangulateSignal(): String {
+        synchronized(stateLock) {
+            val signal = player.scienceSignals.firstOrNull { !it.sourceResolved }
+                ?: return Localization.text(language, "لا إشارات غير محلولة — امسح أولاً", "No unsolved signals — scan first")
+            signal.triangulationCount += 1
+            player.triangulations.add(
+                SignalTriangulation(signalId = signal.id, fixesDone = signal.triangulationCount)
+            )
+            soundEngine?.playClick()
+            if (signal.triangulationCount < 3) {
+                val msg = Localization.text(
+                    language,
+                    "تثليث الاتجاه: ${signal.triangulationCount}/3 — تحرك لنقطة أخرى",
+                    "Triangulation: ${signal.triangulationCount}/3 — move to another fix point"
+                )
+                showBanner(msg, 2.4f)
+                return msg
+            }
+            signal.sourceResolved = true
+            signal.decoded = true
+            player.xenologyDecodedInscriptions += 1
+            player.credits += 980
+            player.scienceCreditsEarned += 980
+            gainXp(140)
+            val msg = Localization.text(
+                language,
+                "تم حل مصدر ${signal.nameAr}! +980 CR — إحداثيات مصدر محدد",
+                "Origin of ${signal.nameEn} solved! +980 CR — source coordinates locked"
+            )
+            showBanner(msg, 3.4f)
+            return msg
+        }
+    }
+
+    /** (#512) Xenology analyser — decode ancient inscriptions on ruins worlds. */
+    fun decodeXenoInscription(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val ruins = sys.planets.firstOrNull {
+                it.type == PlanetType.RUINS && it.pos.distanceTo(player.pos) < it.orbitalScanRangeMeters() * 2.2
+            } ?: return Localization.text(language, "اقترب من عالم آثار لكشف النقوش", "Approach a Ruins world to decode inscriptions")
+            player.xenologyDecodedInscriptions += 1
+            player.alienLexiconWords += 3
+            player.credits += 720
+            player.scienceCreditsEarned += 720
+            gainXp(110)
+            soundEngine?.playScanComplete()
+            val phrases = listOf(
+                "«نحن الذين بنينا الأبراج قبل أن تبرد النجوم»" to "'We who raised the towers before the stars grew cold'",
+                "«الخريطة لا تنتهي عند الحافة، بل تبدأ»" to "'The map does not end at the rim — it begins there'",
+                "«احذروا الصمت بين الترددات»" to "'Beware the silence between frequencies'"
+            )
+            val ph = phrases.random()
+            val msg = Localization.text(
+                language,
+                "نقش مفكوك من ${ruins.nameAr}: ${ph.first} (+720 CR، +3 مفردات)",
+                "Inscription decoded on ${ruins.nameEn}: ${ph.second} (+720 CR, +3 lexicon)"
+            )
+            showBanner(msg, 3.6f)
+            return msg
+        }
+    }
+
+    /** (#518) Geiger counter reading near pulsars / novae. */
+    fun measureRadiationDose(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val distStar = player.pos.length()
+            val proximity = (sys.sunRadiusMeters * 12.0 / distStar.coerceAtLeast(1.0)).coerceIn(0.0, 8.0)
+            val starFactor = when (sys.starKind) {
+                StarKind.PULSAR, StarKind.MAGNETAR -> 9f
+                StarKind.NOVA_REMNANT, StarKind.QUASAR -> 7f
+                StarKind.BLACK_HOLE -> 5f
+                StarKind.WOLF_RAYET, StarKind.BLUE_SUPERGIANT -> 3.4f
+                else -> 1f
+            }
+            val dose = (2.5 * proximity * starFactor + 8.0).toFloat()
+            player.cosmicRadiationDose = dose
+            player.geigerTickTimer = 1.6f
+            if (dose > 40f) {
+                player.shield = (player.shield - dose * 0.35f).coerceAtLeast(0f)
+                player.shieldRegenDelay = 2f
+            }
+            soundEngine?.playAlert()
+            val msg = Localization.text(
+                language,
+                "عدّاد جايجر: ${String.format("%.1f", dose)} ملي سيفرت — ${if (dose > 40f) "خطر حيوي!" else "ضمن الحدود"}" ,
+                "Geiger counter: ${String.format("%.1f", dose)} mSv — ${if (dose > 40f) "BIOLOGICAL HAZARD!" else "within limits"}"
+            )
+            showBanner(msg, 2.8f)
+            return msg
+        }
+    }
+
+    /** (#523) Collect a field sample and analyse it in the mobile lab for 3× value. */
+    fun collectLabSample(): String {
+        synchronized(stateLock) {
+            val body = nearestScannableBody()
+                ?: return Localization.text(language, "لا جرم قريب لأخذ عينة", "No body nearby to sample")
+            val base = 320 + Random.nextInt(680)
+            player.labSamples.add(
+                LabSample(
+                    id = "sample_${player.labSamples.size}_${Random.nextInt(9999)}",
+                    nameAr = "عينة سطحية من ${body.displayName}",
+                    nameEn = "Surface sample from ${body.thirdName}",
+                    originBodyAr = body.displayName,
+                    originBodyEn = body.thirdName,
+                    baseValue = base
+                )
+            )
+            player.iceCoreSamples += if (Random.nextFloat() < 0.35f) 1 else 0
+            soundEngine?.playClick()
+            val msg = Localization.text(
+                language,
+                "عينة ميدانية محفوظة (${player.labSamples.size} في المختبر) — حلّلها لتضاعف قيمتها ×3",
+                "Field sample stored (${player.labSamples.size} in lab) — analyse to triple its value"
+            )
+            showBanner(msg, 2.8f)
+            return msg
+        }
+    }
+
+    fun analyseLabSamples(): String {
+        synchronized(stateLock) {
+            val pending = player.labSamples.filter { !it.analysed }
+            if (pending.isEmpty()) {
+                return Localization.text(language, "لا عينات بانتظار التحليل", "No samples awaiting analysis")
+            }
+            var total = 0
+            for (s in pending) {
+                s.analysed = true
+                s.analysisBoost = 3f
+                total += s.baseValue * 3
+            }
+            player.labAnalysisBoost = 3f
+            player.credits += total
+            player.scienceCreditsEarned += total
+            player.codesCorrectedSamples += pending.size
+            gainXp(pending.size * 55)
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "تحليل ${pending.size} عينة في المختبر المتنقل: +$total CR (قيمة مضاعفة ×3)",
+                "Analysed ${pending.size} samples in the mobile lab: +$total CR (triple value)"
+            )
+            showBanner(msg, 3.2f)
+            return msg
+        }
+    }
+
+    /** (#521) Deploy three scientific observation satellites around a hazard star/planet. */
+    fun deployObservationSatellites(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            if (player.credits < 4_500) {
+                return Localization.text(language, "تكلفة منظومة الأقمار 4,500 CR", "The satellite constellation costs 4,500 CR")
+            }
+            player.credits -= 4_500
+            for (i in 0 until 3) {
+                deployedProbes.add(
+                    DeployedProbe(
+                        id = "obs_sat_${totalTime.toInt()}_$i",
+                        pos = Vec3d(
+                            sys.sunRadiusMeters * (2.2 + i * 0.5),
+                            0.0,
+                            0.0
+                        ),
+                        vel = Vec3d(0.0, 0.0, 0.0),
+                        orientation = player.orientation,
+                        life = 240f
+                    )
+                )
+            }
+            player.credits += 1_800
+            gainXp(150)
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "نشر 3 أقمار رصد صناعية حول النجم — تدفّق بيانات +1,800 CR و+150 خبرة",
+                "3 observation satellites deployed around the star — data feed +1,800 CR & +150 XP"
+            )
+            showBanner(msg, 3.4f)
+            return msg
+        }
+    }
+
+    /** (#522, #529, #537) Predict the next scientific event in this system. */
+    fun predictNextScienceEvent(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            if (player.scienceEvents.none { !it.observed }) seedScienceEvents(sys)
+            val ev = player.scienceEvents.filter { !it.observed }.minByOrNull { it.hoursUntil }
+                ?: return Localization.text(language, "لا أحداث متوقعة حالياً", "No upcoming events predicted")
+            player.predictedEclipses += if (ev.kind == ScienceEventKind.ECLIPSE || ev.kind == ScienceEventKind.COMET_PASSAGE) 1 else 0
+            soundEngine?.playClick()
+            val msg = Localization.text(
+                language,
+                "توقع علمي: ${ev.nameAr} خلال ${String.format("%.1f", ev.hoursUntil)} ساعة — ${ev.predictionAr}",
+                "Prediction: ${ev.nameEn} in ${String.format("%.1f", ev.hoursUntil)} h — ${ev.predictionEn}"
+            )
+            showBanner(msg, 3.4f)
+            return msg
+        }
+    }
+
+    fun seedScienceEvents(sys: StarSystem) {
+        player.scienceEvents.clear()
+        val candidates = mutableListOf(
+            ScienceEvent(
+                id = "ev_eclipse_${sys.id}",
+                kind = ScienceEventKind.ECLIPSE,
+                nameAr = "كسوف قمري في ${sys.nameAr}",
+                nameEn = "Lunar eclipse in ${sys.nameEn}",
+                predictionAr = "يمر القمر في ظل الكوكب الأم لمدة 42 دقيقة",
+                predictionEn = "The moon crosses the parent planet's shadow for 42 minutes",
+                hoursUntil = 3.5f,
+                rewardCredits = 1_400
+            ),
+            ScienceEvent(
+                id = "ev_comet_${sys.id}",
+                kind = ScienceEventKind.COMET_PASSAGE,
+                nameAr = "مرور مذنب قريب",
+                nameEn = "Comet close approach",
+                predictionAr = "الحضيض على مسافة 0.31 AU من النجم",
+                predictionEn = "Perihelion at 0.31 AU from the star",
+                hoursUntil = 6.2f,
+                rewardCredits = 1_150
+            ),
+            ScienceEvent(
+                id = "ev_collision_${sys.id}",
+                kind = ScienceEventKind.PLANET_COLLISION,
+                nameAr = "تصادم كوكبين نادر",
+                nameEn = "Rare planetary collision",
+                predictionAr = "كوكبان صخريان في مسار تصادم بعد أيام",
+                predictionEn = "Two rocky worlds on a collision course within days",
+                hoursUntil = 19.0f,
+                rewardCredits = 4_200
+            )
+        )
+        if (sys.starKind == StarKind.PULSAR || sys.starKind == StarKind.MAGNETAR) {
+            candidates.add(
+                ScienceEvent(
+                    id = "ev_merger_${sys.id}",
+                    kind = ScienceEventKind.NEUTRON_MERGER,
+                    nameAr = "اندماج نجوم نيوترونية",
+                    nameEn = "Neutron star merger",
+                    predictionAr = "موجات ثقالية متوقعة عند 1.4 كيلوهرتز",
+                    predictionEn = "Gravitational waves expected at 1.4 kHz",
+                    hoursUntil = 11.5f,
+                    rewardCredits = 5_500
+                )
+            )
+        }
+        player.scienceEvents.addAll(candidates)
+    }
+
+    /** (#522) Observe a predicted event when it actually happens. */
+    fun observeScienceEvent(): String {
+        synchronized(stateLock) {
+            val ev = player.scienceEvents.filter { !it.observed && it.hoursUntil <= 0.3f }.minByOrNull { it.hoursUntil }
+                ?: return Localization.text(
+                    language,
+                    "لا حدث جاهز للرصد — انتظر العد التنازلي",
+                    "No event ready to observe — wait for the countdown"
+                )
+            ev.observed = true
+            player.credits += ev.rewardCredits
+            player.scienceCreditsEarned += ev.rewardCredits
+            gainXp(180)
+            player.rarePhenomenaLogged.add(ev.nameEn)
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "تم رصد ${ev.nameAr}! +${ev.rewardCredits} CR مسجّلة في سجل الظواهر النادرة",
+                "Observed ${ev.nameEn}! +${ev.rewardCredits} CR logged in the rare phenomena archive"
+            )
+            showBanner(msg, 3.6f)
+            return msg
+        }
+    }
+
+    /** (#529) Astronomy records awarded for superlative discoveries. */
+    fun astronomyRecords(): List<String> {
+        val sys = currentSystem()
+        val largest = sys.planets.maxByOrNull { it.radiusMeters }
+        val smallest = sys.planets.minByOrNull { it.radiusMeters }
+        val fastest = sys.planets.minByOrNull { it.orbitSpeed }
+        return listOf(
+            Localization.text(
+                language,
+                "أكبر عملاق غازي: ${largest?.nameAr ?: "—"} (${((largest?.radiusMeters ?: 0.0) / AstronomicalUnits.EARTH_RADIUS_METERS).toInt()} R⊕)",
+                "Largest giant: ${largest?.nameEn ?: "—"} (${((largest?.radiusMeters ?: 0.0) / AstronomicalUnits.EARTH_RADIUS_METERS).toInt()} R⊕)"
+            ),
+            Localization.text(
+                language,
+                "أصغر جرم: ${smallest?.nameAr ?: "—"}",
+                "Smallest body: ${smallest?.nameEn ?: "—"}"
+            ),
+            Localization.text(
+                language,
+                "أسرع مدار: ${fastest?.nameAr ?: "—"}",
+                "Fastest orbit: ${fastest?.nameEn ?: "—"}"
+            ),
+            Localization.text(
+                language,
+                "أبعد مسافة عن نقطة البداية: ${String.format("%.2f", player.furthestDistanceLy)} سنة ضوئية",
+                "Furthest distance from start: ${String.format("%.2f", player.furthestDistanceLy)} ly"
+            )
+        )
+    }
+
+    fun claimAstronomyRecord(): String {
+        synchronized(stateLock) {
+            val list = astronomyRecords()
+            val title = list.random()
+            if (player.recordTitles.add(title)) {
+                player.credits += 1_500
+                player.scienceCreditsEarned += 1_500
+                gainXp(120)
+                showBanner(Localization.text(language, "رقم قياسي فلكي جديد: $title (+1,500 CR)", "New astronomical record: $title (+1,500 CR)"), 3.4f)
+                return Localization.text(language, "سُجّل رقم قياسي فلكي: $title", "Astronomical record logged: $title")
+            }
+            return Localization.text(language, "كل الأرقام القياسية في هذا النظام مسجّلة", "All records in this system are already logged")
+        }
+    }
+
+    /** (#536) Scientific routing toward the nearest unsurveyed system. */
+    fun scienceRoutingSuggestions(): List<ScienceRouteSuggestion> {
+        val cur = currentSystem()
+        return storySystems
+            .filter { it.index != cur.index }
+            .map { s ->
+                val d = s.galPosLy.distanceTo(cur.galPosLy).toFloat()
+                val reason = when {
+                    s.starKind == StarKind.PULSAR || s.starKind == StarKind.MAGNETAR ->
+                        "نجم نيوتروني — قياس موجات ثقالية ونيوترونيوم" to "Neutron star — gravitational waves & neutronium"
+                    s.starKind == StarKind.BLACK_HOLE ->
+                        "ثقب أسود — معايرة CMB واختبارات نسبية" to "Black hole — CMB calibration & relativity tests"
+                    s.planets.any { it.type == PlanetType.RUINS } ->
+                        "عالم آثار — نقوش أجنبية قابلة للفك" to "Ruins world — decodable xeno inscriptions"
+                    s.planets.any { it.type == PlanetType.TERRAN } ->
+                        "عالم صالح للسكن — مؤشر ESI مرتفع" to "Habitable world — high ESI"
+                    else -> "مسح طيفي شامل لبيانات جديدة" to "Full spectral survey for fresh data"
+                }
+                ScienceRouteSuggestion(
+                    systemIndex = s.index,
+                    systemNameAr = s.nameAr,
+                    systemNameEn = s.nameEn,
+                    distanceLy = d,
+                    reasonAr = reason.first,
+                    reasonEn = reason.second,
+                    rewardPotential = (1_200 + (8_000f / d.coerceAtLeast(1f)).coerceAtMost(6_000f)).toInt()
+                )
+            }
+            .sortedBy { it.distanceLy }
+            .take(4)
+    }
+
+    /** (#539) Drop a custom waypoint with a personal note. */
+    fun addCustomWaypoint(labelAr: String, labelEn: String, noteAr: String, noteEn: String): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            player.customWaypoints.add(
+                CustomWaypoint(
+                    id = "wp_${player.customWaypoints.size}_${Random.nextInt(9999)}",
+                    systemSeed = sys.seed,
+                    labelAr = labelAr.ifBlank { sys.nameAr },
+                    labelEn = labelEn.ifBlank { sys.nameEn },
+                    noteAr = noteAr,
+                    noteEn = noteEn
+                )
+            )
+            soundEngine?.playClick()
+            return Localization.text(
+                language,
+                "تم تدوين علامة على ${sys.nameAr}: ${labelAr.ifBlank { sys.nameAr }}",
+                "Waypoint pinned to ${sys.nameEn}: ${labelEn.ifBlank { sys.nameEn }}"
+            )
+        }
+    }
+
+    /** (#545) Export the personal expedition log as a journey record. */
+    fun exportExpeditionLog(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            player.expeditionLog.add(
+                ExpeditionLogEntry(
+                    day = player.campaignDay,
+                    titleAr = "المحطة في ${sys.nameAr}",
+                    titleEn = "Station log: ${sys.nameEn}",
+                    distanceLy = player.furthestDistanceLy,
+                    bodiesScanned = player.planetsScannedCount
+                )
+            )
+            if (player.expeditionLog.size > 100) player.expeditionLog.removeAt(0)
+            if (player.expeditionLog.size % 5 == 0) {
+                player.credits += 600
+                player.scienceCreditsEarned += 600
+            }
+            soundEngine?.playClick()
+            return Localization.text(
+                language,
+                "سجل الرحلة يحتوي ${player.expeditionLog.size} مدخلاً عبر ${String.format("%.1f", player.furthestDistanceLy)} سنة ضوئية",
+                "Expedition log now holds ${player.expeditionLog.size} entries across ${String.format("%.1f", player.furthestDistanceLy)} ly"
+            )
+        }
+    }
+
+    /** (#524, #550) Constellation visible overhead from this galactic coordinate. */
+    fun currentConstellation(): ConstellationView? =
+        currentSystem().constellations.getOrNull(player.constellationIndex)
+
+    /** (#525) Distance/light-travel summary between the ship and a body. */
+    private fun lightTravelLabel(meters: Double): String {
+        val seconds = meters / AstronomicalUnits.SPEED_OF_LIGHT
+        return when {
+            seconds < 1.0 -> Localization.text(language, "أقل من ثانية ضوئية", "sub-light-second")
+            seconds < 60.0 -> Localization.text(language, "${seconds.toInt()} ثانية ضوئية", "${seconds.toInt()} light-seconds")
+            seconds < 3_600.0 -> Localization.text(language, "${(seconds / 60).toInt()} دقيقة ضوئية", "${(seconds / 60).toInt()} light-minutes")
+            else -> Localization.text(language, "${String.format("%.2f", seconds / 3_600.0)} ساعة ضوئية", "${String.format("%.2f", seconds / 3_600.0)} light-hours")
+        }
+    }
+
+    /** (#513, #519) Full orrery readout for the current system. */
+    fun orreryReport(): List<String> {
+        val sys = currentSystem()
+        if (sys.orreryBodies.isEmpty()) return emptyList()
+        return sys.orreryBodies.sortedBy { it.auFromStar }.map { b ->
+            val au = String.format("%.3f AU", b.auFromStar)
+            val r = String.format("%.3f R⊕", b.radiusEarths)
+            val period = if (b.isMoon) Localization.text(language, "قمر تابع", "satellite") else
+                Localization.text(language, "${String.format("%.1f", b.orbitalPeriodDays)} يوم", "${String.format("%.1f", b.orbitalPeriodDays)} d")
+            Localization.text(
+                language,
+                "${b.nameAr}: $au · $r · $period",
+                "${b.nameEn}: $au · $r · $period"
+            )
+        }
+    }
+
+    /** (#520) Deep comparison card for a body's physical parameters. */
+    fun bodyComparisonCard(bodyId: String): String {
+        val sys = currentSystem()
+        val p = sys.planets.firstOrNull { it.id == bodyId }
+            ?: sys.planets.firstNotNullOfOrNull { pl -> pl.moons.firstOrNull { it.id == bodyId }?.let { pl to it } }?.second
+            ?: return Localization.text(language, "جرم غير معروف", "Unknown body")
+        val prof = scienceProfile(bodyId)
+        val nameAr = when (p) {
+            is Planet -> p.nameAr
+            is Moon -> p.nameAr
+            else -> bodyId
+        }
+        val nameEn = when (p) {
+            is Planet -> p.nameEn
+            is Moon -> p.nameEn
+            else -> bodyId
+        }
+        val radiusEarths = when (p) {
+            is Planet -> p.radiusMeters / AstronomicalUnits.EARTH_RADIUS_METERS
+            is Moon -> p.radiusMeters / AstronomicalUnits.EARTH_RADIUS_METERS
+            else -> 1.0
+        }
+        return Localization.text(
+            language,
+            "$nameAr\nالحجم: ${String.format("%.3f", radiusEarths)} R⊕ (الأرض = 1.000)\n" +
+                "الكتلة: ${String.format("%.4f", radiusEarths * radiusEarths * radiusEarths)} M⊕ · الجاذبية: ${String.format("%.2f", (p as? Planet)?.surfaceGravityG() ?: 0.3f)}g\n" +
+                "الضغط: ${String.format("%.3f", prof?.surfacePressureAtm ?: 0f)} atm · اليوم: ${String.format("%.1f", prof?.dayLengthHours ?: 0f)} س\n" +
+                "السنة: ${String.format("%.1f", prof?.yearLengthDays ?: 0f)} يوم · ESI: ${String.format("%.3f", prof?.earthSimilarityIndex ?: 0f)}",
+            "$nameEn\nRadius: ${String.format("%.3f", radiusEarths)} R⊕ (Earth = 1.000)\n" +
+                "Mass: ${String.format("%.4f", radiusEarths * radiusEarths * radiusEarths)} M⊕ · Gravity: ${String.format("%.2f", (p as? Planet)?.surfaceGravityG() ?: 0.3f)}g\n" +
+                "Pressure: ${String.format("%.3f", prof?.surfacePressureAtm ?: 0f)} atm · Day: ${String.format("%.1f", prof?.dayLengthHours ?: 0f)} h\n" +
+                "Year: ${String.format("%.1f", prof?.yearLengthDays ?: 0f)} d · ESI: ${String.format("%.3f", prof?.earthSimilarityIndex ?: 0f)}"
+        )
+    }
+
+    /** (#512, #533) Scan a derelict observatory to recover its lost archive. */
+    fun recoverObservatoryArchive(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val obs = sys.observatoryArchives.firstOrNull { !it.recovered }
+                ?: return Localization.text(language, "لا مرصد محطم قريب", "No derelict observatory nearby")
+            if (obs.pos.distanceTo(player.pos) > player.scanRangeMeters() * 2.5) {
+                return Localization.text(language, "اقترب من المرصد المحطم", "Approach the derelict observatory")
+            }
+            obs.recovered = true
+            player.observatoryArchives.add(obs)
+            player.credits += obs.rewardCredits
+            player.scienceCreditsEarned += obs.rewardCredits
+            player.planetsScannedCount += 1
+            gainXp(220)
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "استُعيد ${obs.lostDataPct}% من أرشيف ${obs.nameAr} — بيانات ${obs.targetBodyAr} (+${obs.rewardCredits} CR)",
+                "Recovered ${obs.lostDataPct}% of ${obs.nameEn}'s archive — data on ${obs.targetBodyEn} (+${obs.rewardCredits} CR)"
+            )
+            showBanner(msg, 3.6f)
+            return msg
+        }
+    }
+
+    /** (#533) Hubble / Kepler / TESS-style archive interrogation list. */
+    fun observatoryArchiveList(): List<String> = currentSystem().observatoryArchives.map {
+        Localization.text(
+            language,
+            "${it.nameAr} — بيانات مفقودة ${it.lostDataPct}% — ${if (it.recovered) "مُستعادة" else "بانتظار الاستعادة"}",
+            "${it.nameEn} — ${it.lostDataPct}% data lost — ${if (it.recovered) "recovered" else "awaiting recovery"}"
+        )
+    }
+
+    /** (#550) Starfield epoch shifts as the ship jumps 100+ ly. */
+    private fun updateStarfieldEpoch() {
+        val travelled = distanceFromStartLyLy()
+        if (travelled > player.furthestDistanceLy) player.furthestDistanceLy = travelled.toFloat()
+        val epoch = (travelled / 100.0).toFloat()
+        if (epoch > player.starfieldEpochLy + 0.5f) {
+            player.starfieldEpochLy = epoch
+            player.constellationIndex = (player.constellationIndex + 1) % currentSystem().constellations.size.coerceAtLeast(1)
+        }
+    }
+
+    /** (#527) Spacetime anomaly detector pulse. */
+    fun spaceTimeAnomalyDetected(): Boolean {
+        val sys = currentSystem()
+        return sys.anomalySites.any {
+            it.kind == ScienceSignalKind.SPACETIME_ANOMALY &&
+                it.pos.distanceTo(player.pos) < player.scanRangeMeters() * 6.0
+        } || sys.wormholes.any { it.pos.distanceTo(player.pos) < 400_000.0 }
+    }
+
+    /** (#538) Cosmic microwave background calibration scan. */
+    fun scanCmbMap(): String {
+        synchronized(stateLock) {
+            player.cmbMapScans += 1
+            player.credits += 340
+            player.scienceCreditsEarned += 340
+            gainXp(45)
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "معايرة خلفية الكون الميكروية: بصمة 2.725 K مسجّلة (+340 CR)",
+                "CMB calibration: 2.725 K background fingerprint logged (+340 CR)"
+            )
+            showBanner(msg, 2.8f)
+            return msg
+        }
+    }
+
+    /** (#540) Goldilocks-zone detection of nearby worlds. */
+    fun detectGoldilocksBodies(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val hz = sys.planets.filter {
+                (it.orbitRadiusMeters / AstronomicalUnits.AU_METERS) in sys.habitableZoneInnerAu..sys.habitableZoneOuterAu
+            }
+            if (hz.isEmpty()) {
+                val msg = Localization.text(
+                    language,
+                    "لا كواكب في المنطقة الصالحة للسكن (${String.format("%.2f", sys.habitableZoneInnerAu)}–${String.format("%.2f", sys.habitableZoneOuterAu)} AU)",
+                    "No worlds in the Goldilocks zone (${String.format("%.2f", sys.habitableZoneInnerAu)}–${String.format("%.2f", sys.habitableZoneOuterAu)} AU)"
+                )
+                showBanner(msg, 2.8f)
+                return msg
+            }
+            player.goldilocksDetections += hz.size
+            val names = hz.joinToString(" · ") { Localization.text(language, it.nameAr, it.nameEn) }
+            val msg = Localization.text(
+                language,
+                "${hz.size} كوكب في المنطقة الصالحة للسكن: $names",
+                "${hz.size} world(s) in the habitable zone: $names"
+            )
+            showBanner(msg, 3.2f)
+            return msg
+        }
+    }
+
+    /** (#541) Extract a historical ice core from a comet or frozen moon. */
+    fun extractIceCore(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val comet = sys.comets.minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?.takeIf { it.pos.distanceTo(player.pos) < it.scanRangeMeters() }
+            val iceMoon = sys.planets.flatMap { it.moons }
+                .filter { it.type == PlanetType.ICE }
+                .minByOrNull { it.pos.distanceSqTo(player.pos) }
+                ?.takeIf { it.pos.distanceTo(player.pos) < it.orbitalScanRangeMeters() * 1.4 }
+            if (comet == null && iceMoon == null) {
+                return Localization.text(language, "اقترب من مذنب أو قمر جليدي", "Approach a comet or icy moon")
+            }
+            player.iceCoreSamples += 1
+            player.addCargo(ResourceType.PURE_WATER, 2)
+            val age = 4_100 + Random.nextInt(1_900)
+            player.credits += 860
+            player.scienceCreditsEarned += 860
+            gainXp(90)
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "نواة جليدية تاريخية مستخرجة: عمرها ~$age مليون سنة (+860 CR)",
+                "Historic ice core extracted: ~$age million years old (+860 CR)"
+            )
+            showBanner(msg, 3.2f)
+            return msg
+        }
+    }
+
+    /** (#534) Hold the focused beam on a moving body — track and sample. */
+    fun trackAndSample(): String {
+        synchronized(stateLock) {
+            val target = nearestScannableBody()
+                ?: return Localization.text(language, "لا جرم في مدى التتبع", "No body within tracking range")
+            val profile = scienceProfile(target.bodyId)
+            val seconds = 2.5f
+            trackBeamProgress = (trackBeamProgress + 0.4f).coerceAtMost(1f)
+            soundEngine?.playScanComplete()
+            if (trackBeamProgress < 1f) {
+                val msg = Localization.text(
+                    language,
+                    "تثبيت الحزمة على ${target.displayName}: ${(trackBeamProgress * 100).toInt()}% (${String.format("%.1f", seconds)} ث)",
+                    "Beam locked on ${target.displayName}: ${(trackBeamProgress * 100).toInt()}% (${String.format("%.1f", seconds)} s)"
+                )
+                showBanner(msg, 2.0f)
+                return msg
+            }
+            trackBeamProgress = 0f
+            player.planetsScannedCount += 1
+            player.credits += 480
+            player.scienceCreditsEarned += 480
+            gainXp(70)
+            val msg = Localization.text(
+                language,
+                "اكتمل التتبع السريع لـ ${target.displayName} — بيانات مدارية دقيقة (+480 CR، POI ${player.planetsScannedCount})",
+                "Fast-track sampling of ${target.displayName} complete — precise orbital data (+480 CR)"
+            )
+            showBanner(msg, 3.0f)
+            return msg
+        }
+    }
+
+    /** (#511) Biological signature survey. */
+    fun surveyBioSignatures(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val candidates = sys.planets.mapNotNull { p -> sys.bodyScienceProfiles[p.id]?.let { p to it } }
+                .filter { (_, prof) ->
+                    prof.hasMicrobialLife || prof.hasCloudMicrobes || prof.hasFungalForests || prof.hasBioReefs
+                }
+            if (candidates.isEmpty()) {
+                return Localization.text(language, "لا توقيعات بيولوجية في هذا النظام", "No biosignatures in this system")
+            }
+            val (body, prof) = candidates.random()
+            val kind = when {
+                prof.hasBioReefs -> "شعاب حيوية فضائية" to "space bio-reefs"
+                prof.hasFungalForests -> "غابات فطرية" to "fungal forests"
+                prof.hasCloudMicrobes -> "ميكروبات سحابية" to "cloud microbes"
+                else -> "ميكروبات دقيقة" to "microbial life"
+            }
+            player.bioSignaturesFound += 1
+            player.credits += 640
+            player.scienceCreditsEarned += 640
+            gainXp(85)
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "توقيع بيولوجي مؤكد على ${body.nameAr}: ${kind.first}! (+640 CR)",
+                "Biosignature confirmed on ${body.nameEn}: ${kind.second}! (+640 CR)"
+            )
+            showBanner(msg, 3.4f)
+            return msg
+        }
+    }
+
+    /** (#548) Log a rare astronomical phenomenon. */
+    fun logRarePhenomenon(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val phenomena = mutableListOf(
+                "رؤية كوكبين يتصادمان" to "Two planets seen colliding",
+                "مذنب يصطدم بقمر" to "Comet impacting a moon",
+                "توهج مستعر أعظم" to "Supernova flash",
+                "قوس مغناطيسي نجمي" to "Stellar magnetic arc",
+                "عدسة جاذبية مجرية" to "Galactic gravitational lens"
+            )
+            val pick = phenomena.random()
+            val key = pick.second
+            if (!player.rarePhenomenaLogged.add(key)) {
+                player.rarePhenomenaLogged.add("${key} #${player.rarePhenomenaLogged.size}")
+            }
+            player.credits += 1_100
+            player.scienceCreditsEarned += 1_100
+            gainXp(130)
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "وثّقت ظاهرة نادرة في ${sys.nameAr}: ${pick.first} (+1,100 CR)",
+                "Rare phenomenon documented in ${sys.nameEn}: ${pick.second} (+1,100 CR)"
+            )
+            showBanner(msg, 3.4f)
+            return msg
+        }
+    }
+
+    /** (#549) Honor historic astronomers & landmarks by naming discoveries after them. */
+    fun honorHistoricName(): String {
+        synchronized(stateLock) {
+            val names = listOf(
+                "البتاني" to "Al-Battani",
+                "ابن الشاطر" to "Ibn al-Shatir",
+                "الزرقالي" to "Al-Zarqali",
+                "مرصد سمرقند" to "Samarkand Observatory",
+                "ثابت بن قرة" to "Thabit ibn Qurra",
+                "عبد الرحمن الصوفي" to "Abd al-Rahman al-Sufi"
+            )
+            val n = names.random()
+            player.historicNamesHonored.add(n.second)
+            player.credits += 900
+            player.scienceCreditsEarned += 900
+            gainXp(110)
+            soundEngine?.playClick()
+            val msg = Localization.text(
+                language,
+                "أُطلق اسم ${n.first} على جرم مكتشف تكريماً للتراث الفلكي (+900 CR)",
+                "A newly discovered body is named after ${n.second}, honoring the astronomical heritage (+900 CR)"
+            )
+            showBanner(msg, 3.4f)
+            return msg
+        }
+    }
+
+    /** (#547) Interactive codex: 3D-model list of everything surveyed. */
+    fun codexModelList(): List<String> {
+        val sys = currentSystem()
+        val entries = mutableListOf<String>()
+        for (p in sys.planets) {
+            if (p.scanned) entries.add(Localization.text(language, "كوكب ${p.nameAr} — نموذج دوراني", "Planet ${p.nameEn} — rotatable 3D model"))
+            for (m in p.moons) {
+                if (m.scanned) entries.add(Localization.text(language, "قمر ${m.nameAr} — نموذج دوراني", "Moon ${m.nameEn} — rotatable 3D model"))
+            }
+        }
+        return entries
+    }
+
+    /** (#543) Wobble detection: invisible moons revealed by parent-star wobble. */
+    fun detectWobbleMoons(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val wobblers = sys.bodyScienceProfiles.entries.filter { it.value.hasWobbleDetected && !it.key.contains("_m") }
+            if (wobblers.isEmpty()) {
+                return Localization.text(language, "لا تذبذب مدارياً مرصوداً", "No orbital wobble detected")
+            }
+            val id = wobblers.random().key
+            val parent = sys.planets.firstOrNull { it.id == id }
+            val newMoonId = "${id}_hiddenmoon"
+            if (player.surfaceMappedBodies.contains(newMoonId)) {
+                return Localization.text(language, "القمر الخفي معروف بالفعل", "The hidden moon is already charted")
+            }
+            player.surfaceMappedBodies.add(newMoonId)
+            player.discoveries.add(
+                DiscoveryRecord(
+                    bodyId = newMoonId,
+                    bodyNameAr = "قمر خفي حول ${parent?.nameAr ?: "كوكب"}",
+                    bodyNameEn = "Hidden moon of ${parent?.nameEn ?: "planet"}",
+                    systemNameAr = sys.nameAr,
+                    systemNameEn = sys.nameEn,
+                    valueCredits = 1_900,
+                    bodyClassAr = "قمر مستنتج",
+                    bodyClassEn = "Inferred Moon"
+                )
+            )
+            player.credits += 1_900
+            player.scienceCreditsEarned += 1_900
+            gainXp(170)
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "كشف التذبذب: قمر غير مرئي حول ${parent?.nameAr ?: "كوكب"} (+1,900 CR)",
+                "Wobble detection: an invisible moon found around ${parent?.nameEn ?: "a planet"} (+1,900 CR)"
+            )
+            showBanner(msg, 3.6f)
+            return msg
+        }
+    }
+
+    /** (#544) Atmospheric wind & pressure profile at multiple altitudes. */
+    fun atmosphericProfile(bodyId: String? = null): String {
+        val sys = currentSystem()
+        val id = bodyId ?: sys.planets.minByOrNull { it.pos.distanceSqTo(player.pos) }?.id ?: return ""
+        val prof = scienceProfile(id) ?: return ""
+        val body = sys.planets.firstOrNull { it.id == id }
+        return Localization.text(
+            language,
+            "${body?.nameAr ?: "جرم"}\nالضغط على الارتفاعات: ${prof.pressureAtAltitude}\nسرعة الرياح السطحية: ${String.format("%.0f", prof.windSpeedMps)} م/ث\nالمجال المغناطيسي: ${String.format("%.2f", prof.magneticFieldGauss)} غاوس (انحراف القطب ${String.format("%.1f", prof.magneticPoleOffsetDeg)}°)",
+            "${body?.nameEn ?: "Body"}\nPressure by altitude: ${prof.pressureAtAltitude}\nSurface wind speed: ${String.format("%.0f", prof.windSpeedMps)} m/s\nMagnetic field: ${String.format("%.2f", prof.magneticFieldGauss)} Gauss (pole offset ${String.format("%.1f", prof.magneticPoleOffsetDeg)}°)"
+        )
+    }
+
+    /** (#535) Spherical map of a planet's magnetic field. */
+    fun magneticFieldMap(bodyId: String? = null): String {
+        val sys = currentSystem()
+        val id = bodyId ?: sys.planets.minByOrNull { it.pos.distanceSqTo(player.pos) }?.id ?: return ""
+        val prof = scienceProfile(id) ?: return ""
+        val strength = prof.magneticFieldGauss
+        val shield = when {
+            strength > 1.2f -> Localization.text(language, "درع مغناطيسي قوي", "Strong magnetosphere")
+            strength > 0.35f -> Localization.text(language, "درع متوسط", "Moderate magnetosphere")
+            else -> Localization.text(language, "درع ضعيف — إشعاع سطحي", "Weak — surface irradiation")
+        }
+        return Localization.text(
+            language,
+            "خريطة مغناطيسية كروية: $strength غاوس · $shield · ميل القطب ${String.format("%.1f", prof.magneticPoleOffsetDeg)}°",
+            "Spherical magnetic map: $strength Gauss · $shield · pole tilt ${String.format("%.1f", prof.magneticPoleOffsetDeg)}°"
+        )
+    }
+
+    /** (#546) Ring spectrography before entering the ring plane. */
+    fun ringSpectrography(bodyId: String? = null): String {
+        val sys = currentSystem()
+        val ringed = sys.planets.filter { it.hasRings }
+        val body = bodyId?.let { id -> ringed.firstOrNull { it.id == id } }
+            ?: ringed.minByOrNull { it.pos.distanceSqTo(player.pos) }
+            ?: return Localization.text(language, "لا حلقات كوكبية في هذا النظام", "No planetary rings in this system")
+        val prof = scienceProfile(body.id)
+        return Localization.text(
+            language,
+            "طيف حلقات ${body.nameAr}: ماء ${String.format("%.0f", prof?.ringWaterPct ?: 0f)}% · حديد ${String.format("%.0f", prof?.ringIronPct ?: 0f)}% · بلورات ${String.format("%.0f", prof?.ringCrystalPct ?: 0f)}%",
+            "Ring spectrum of ${body.nameEn}: water ${String.format("%.0f", prof?.ringWaterPct ?: 0f)}% · iron ${String.format("%.0f", prof?.ringIronPct ?: 0f)}% · crystals ${String.format("%.0f", prof?.ringCrystalPct ?: 0f)}%"
+        )
+    }
+
+    /** (#532) Radio telescope: thermal comparison of binary vs single stars. */
+    fun compareStarThermal(): String {
+        val sys = currentSystem()
+        val binary = sys.companionStar
+        if (binary == null) {
+            return Localization.text(
+                language,
+                "نجم مفرد: ${sys.tempKelvin}K — لا نجم مرافق; طيف حراري مسجّل",
+                "Single star: ${sys.tempKelvin}K — no companion; thermal spectrum logged"
+            )
+        }
+        player.credits += 420
+        player.scienceCreditsEarned += 420
+        return Localization.text(
+            language,
+            "مقارنة ثنائية: النجم الأساسي ${sys.tempKelvin}K مقابل المرافق ${binary.nameAr} — فرق حراري مسجّل (+420 CR)",
+            "Binary comparison: primary ${sys.tempKelvin}K vs companion ${binary.nameEn} — thermal delta logged (+420 CR)"
+        )
+    }
+
     fun createHudSnapshot(): HudSnapshot = synchronized(stateLock) {
         val sys = currentSystem()
         val blips = ArrayList<RadarBlip>(64)
@@ -8349,8 +9628,84 @@ class GameEngine(
                 acidCorrosionPct > 25f -> Localization.text(language, "تآكل حمضي على الدرع!", "ACIDIC SHIELD CORROSION!")
                 player.miningHeatPct > 92f -> Localization.text(language, "ليزر التعدين محموم!", "MINING LASER OVERHEATING!")
                 else -> null
-            }
+            },
+            // Section 11 HUD: Scientific Research, Survey & Astronomy
+            activeRadioBand = player.activeRadioBand,
+            radioFreqHz = player.fssFrequencyTuned,
+            fssLockTarget = if (isOnSurface) null else nearestScannableBody()?.displayName,
+            fssTuningPct = (player.scanTuningProgress * 100f).toInt().coerceIn(0, 100),
+            scanCoveragePct = nearestScannableBody()?.let { player.mapCoveragePct[it.bodyId] ?: 0 } ?: 0,
+            orbitalMapActive = !isOnSurface && player.surfaceMappedBodies.isNotEmpty(),
+            earthSimilarityIndex = nearestScannableBody()?.let { scienceProfile(it.bodyId)?.earthSimilarityIndex ?: 0f } ?: 0f,
+            bioSignatureLabel = nearestScannableBody()?.let { t ->
+                scienceProfile(t.bodyId)?.let { pr ->
+                    when {
+                        pr.hasBioReefs -> Localization.text(language, "شعاب حيوية فضائية", "Space bio-reefs")
+                        pr.hasFungalForests -> Localization.text(language, "غابات فطرية", "Fungal forests")
+                        pr.hasCloudMicrobes -> Localization.text(language, "ميكروبات سحابية", "Cloud microbes")
+                        pr.hasMicrobialLife -> Localization.text(language, "ميكروبات دقيقة", "Microbial life")
+                        else -> null
+                    }
+                }
+            },
+            metallicityPct = sys.metallicity * 100f,
+            geigerDoseMsv = player.cosmicRadiationDose,
+            radiationDanger = player.cosmicRadiationDose > 40f,
+            gravitationalWaveNear = sys.gravitationalWaveCount > 0 && player.pos.length() < sys.sunRadiusMeters * 90.0,
+            xenoSignalNear = sys.anomalySites.any {
+                it.kind == ScienceSignalKind.XENO_TRANSMISSION &&
+                    it.pos.distanceTo(player.pos) < player.scanRangeMeters() * 12.0
+            },
+            derelictObservatoryNear = if (isOnSurface) null else sys.observatoryArchives
+                .firstOrNull { !it.recovered && it.pos.distanceTo(player.pos) < player.scanRangeMeters() * 4.0 }
+                ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+            photoModeActive = player.photoModeActive,
+            opticalZoom = player.opticalZoomLevel,
+            predictedEventLabel = player.scienceEvents
+                .filter { !it.observed }
+                .minByOrNull { it.hoursUntil }
+                ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+            predictedEventHours = player.scienceEvents.filter { !it.observed }.minOfOrNull { it.hoursUntil } ?: 0f,
+            goldilocksBodyNear = sys.planets
+                .firstOrNull { (it.orbitRadiusMeters / AstronomicalUnits.AU_METERS) in sys.habitableZoneInnerAu..sys.habitableZoneOuterAu }
+                ?.let { Localization.text(language, it.nameAr, it.nameEn) },
+            constellationName = currentConstellation()?.let { Localization.text(language, it.nameAr, it.nameEn) },
+            discoveriesCount = player.discoveries.size,
+            furthestDistanceLy = player.furthestDistanceLy,
+            labSamplesHeld = player.labSamples.count { !it.analysed },
+            scienceCredits = player.scienceCreditsEarned,
+            anomalyDetectorPulse = spaceTimeAnomalyDetected(),
+            triangulationProgress = player.scienceSignals.firstOrNull { !it.sourceResolved }?.triangulationCount ?: 0
         )
+    }
+
+    /** (#510) Sell discovery data at a station astronomy bureau — value scales with distance. */
+    fun sellDiscoveryData(): String {
+        synchronized(stateLock) {
+            if (player.discoveries.isEmpty()) {
+                return Localization.text(language, "لا توجد بيانات اكتشاف للبيع", "No discovery data to sell")
+            }
+            val dist = distanceFromStartLyLy().toFloat()
+            val multiplier = (1f + (dist / 4_000f)).coerceIn(1f, 3.4f)
+            var total = 0
+            for (d in player.discoveries) {
+                total += (d.valueCredits * multiplier).toInt()
+            }
+            player.credits += total
+            player.scienceCreditsEarned += total
+            val count = player.discoveries.size
+            player.discoveries.clear()
+            player.scienceCreditsEarned += 0
+            gainXp(count * 20)
+            soundEngine?.playScanComplete()
+            val msg = Localization.text(
+                language,
+                "بِعت بيانات $count اكتشاف في مكتب علم الفلك: +$total CR (معامل المسافة ×${String.format("%.2f", multiplier)})",
+                "Sold $count discovery records to the astronomy bureau: +$total CR (distance ×${String.format("%.2f", multiplier)})"
+            )
+            showBanner(msg, 3.4f)
+            return msg
+        }
     }
 
     /** Nearest asteroid within mining reach — drives the Section 10 HUD cards. */

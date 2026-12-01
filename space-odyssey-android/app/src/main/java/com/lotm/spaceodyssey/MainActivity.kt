@@ -165,6 +165,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         }
     }
 
+    override fun onScienceClicked() {
+        runOnUiThread {
+            OverlayDialogs.showScienceDialog(this, engine) { saveProgress() }
+        }
+    }
+
     override fun onMenuClicked() {
         runOnUiThread {
             OverlayDialogs.showPauseMenu(

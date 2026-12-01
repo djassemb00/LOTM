@@ -3031,4 +3031,325 @@ object OverlayDialogs {
         dialog.show()
     }
 
+
+    // =========================================================================
+    // Section 11: Scientific Research, Survey & Astronomy dialog (501-550)
+    // =========================================================================
+    fun showScienceDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
+        engine.clearHeldInputs()
+        engine.paused = true
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF050B18.toInt())
+            setPadding(24, 18, 24, 14)
+        }
+        lateinit var dialog: AlertDialog
+
+        root.addView(makeText(ctx, Localization.scienceDialogTitle(engine.language), 16f, 0xFF38BDF8.toInt(), true))
+        val statusTv = makeText(ctx, "", 11.5f, 0xFF94A3B8.toInt())
+        root.addView(statusTv)
+
+        val tabRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        root.addView(tabRow)
+        val bodyScroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (ctx.resources.displayMetrics.heightPixels * 0.54f).toInt().coerceAtLeast(280)
+            ).apply { topMargin = 10 }
+        }
+        val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        bodyScroll.addView(body)
+        root.addView(bodyScroll)
+
+        val tabLabels = listOf(
+            Localization.sciTabScanner(engine.language),
+            Localization.sciTabSurvey(engine.language),
+            Localization.sciTabSignals(engine.language),
+            Localization.sciTabLab(engine.language),
+            Localization.sciTabArchive(engine.language),
+            Localization.sciTabCareer(engine.language)
+        )
+        val shortLabels = listOf(
+            Localization.text(engine.language, "ماسح", "SCAN"),
+            Localization.text(engine.language, "مسح", "SURVEY"),
+            Localization.text(engine.language, "إشارات", "SIGNALS"),
+            Localization.text(engine.language, "مختبر", "LAB"),
+            Localization.text(engine.language, "أرشيف", "ARCHIVE"),
+            Localization.text(engine.language, "سجل", "LOG")
+        )
+        var activeTab = 0
+
+        fun refreshStatus() {
+            val lang = engine.language
+            val p = engine.player
+            statusTv.text = Localization.text(
+                lang,
+                "نطاق ${p.activeRadioBand.baseFreqHz.toInt()} MHz • اكتشافات ${p.discoveries.size} • ESI عالمي • إشعاع ${p.cosmicRadiationDose.toInt()} mSv • تلسكوب ${String.format("%.0f", p.opticalZoomLevel)}×",
+                "Band ${p.activeRadioBand.baseFreqHz.toInt()} MHz • ${p.discoveries.size} discoveries • ${p.cosmicRadiationDose.toInt()} mSv • ${String.format("%.0f", p.opticalZoomLevel)}× scope"
+            )
+        }
+
+        fun sectionTitle(txt: String, color: Int = 0xFF38BDF8.toInt()) {
+            body.addView(makeText(ctx, txt, 13f, color, true).apply { setPadding(0, 6, 0, 4) })
+        }
+
+        fun actionButton(label: String, color: Int = 0xFF0E7490.toInt(), onAction: () -> String) {
+            val b = makeButton(ctx, label, bgColor = color) {
+                statusTv.text = onAction()
+                onSaved()
+            }
+            b.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 6 }
+            body.addView(b)
+        }
+
+        fun detail(txt: String) {
+            body.addView(makeText(ctx, txt, 11.5f, 0xFFCBD5E1.toInt()).apply { setPadding(0, 2, 0, 6) })
+        }
+
+        fun infoCard(txt: String, stroke: Int = 0xFF1E293B.toInt()) {
+            val tv = makeText(ctx, txt, 11.5f, 0xFFF1F5F9.toInt())
+            tv.background = sciFiCardBg(0xFF0B1224.toInt(), stroke)
+            tv.setPadding(14, 10, 14, 10)
+            tv.layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 8 }
+            body.addView(tv)
+        }
+
+        fun buildTab() {
+            val lang = engine.language
+            root.layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            body.removeAllViews()
+            val p = engine.player
+            val sys = engine.currentSystem()
+            when (activeTab) {
+                0 -> {
+                    sectionTitle(Localization.sciTabScanner(lang))
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "النطاق النشط: ${p.activeRadioBand.nameAr}\nالتردد: ${p.fssFrequencyTuned.toInt()} MHz\nمعايرة FSS: ${(p.scanTuningProgress * 100).toInt()}%\nأجرام ممسوحة: ${p.fssTunedPlanets}",
+                            "Active band: ${p.activeRadioBand.nameEn}\nFrequency: ${p.fssFrequencyTuned.toInt()} MHz\nFSS tuning: ${(p.scanTuningProgress * 100).toInt()}%\nBodies resolved: ${p.fssTunedPlanets}"
+                        ), 0xFF38BDF8.toInt()
+                    )
+                    actionButton(Localization.btnCycleBand(lang)) { engine.cycleRadioBand() }
+                    actionButton(Localization.btnFssTune(lang)) { engine.adjustFssTuning(18f) }
+                    actionButton(Localization.btnFssScan(lang), 0xFF166534.toInt()) { engine.runFullSpectrumScan() }
+                    actionButton(Localization.btnZoom(lang)) { engine.adjustOpticalZoom(2f) }
+                    actionButton(Localization.btnThermalCompare(lang)) { engine.compareStarThermal() }
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "${Localization.sciMetallicityLabel(lang, sys.metallicity)}\n" +
+                                "المنطقة الصالحة للسكن: ${String.format("%.2f", sys.habitableZoneInnerAu)}–${String.format("%.2f", sys.habitableZoneOuterAu)} AU\n" +
+                                "موجات ثقالية: ${sys.gravitationalWaveCount}",
+                            "Stellar metallicity: ${String.format("%.3f", sys.metallicity)}\n" +
+                                "Habitable zone: ${String.format("%.2f", sys.habitableZoneInnerAu)}–${String.format("%.2f", sys.habitableZoneOuterAu)} AU\n" +
+                                "Gravitational-wave events: ${sys.gravitationalWaveCount}"
+                        )
+                    )
+                    for (line in engine.orreryReport().take(8)) detail("• $line")
+                }
+                1 -> {
+                    sectionTitle(Localization.sciTabSurvey(lang))
+                    actionButton(Localization.btnMapProbe(lang)) { engine.launchSurfaceMappingProbe() }
+                    actionButton(Localization.btnSuicideProbe(lang), 0xFF7C3AED.toInt()) {
+                        val body = sys.planets.minByOrNull { it.pos.distanceSqTo(engine.player.pos) }
+                        if (body == null) Localization.text(lang, "لا جرم قريب", "No body nearby")
+                        else engine.launchSuicideProbe(body.id, Localization.text(lang, body.nameAr, body.nameEn))
+                    }
+                    actionButton(Localization.btnTrackSample(lang)) { engine.trackAndSample() }
+                    actionButton(Localization.btnBioSurvey(lang)) { engine.surveyBioSignatures() }
+                    actionButton(Localization.btnGoldilocks(lang)) { engine.detectGoldilocksBodies() }
+                    actionButton(Localization.btnWobble(lang)) { engine.detectWobbleMoons() }
+                    actionButton(Localization.btnIceCore(lang)) { engine.extractIceCore() }
+                    sectionTitle(Localization.sciOrreryTitle(lang), 0xFFF59E0B.toInt())
+                    for (line in engine.orreryReport()) detail("• $line")
+                    if (p.surfaceMappedBodies.isNotEmpty()) {
+                        detail(Localization.text(lang, "أجرام خرائطها مكتملة: ${p.surfaceMappedBodies.size}", "Fully mapped bodies: ${p.surfaceMappedBodies.size}"))
+                    }
+                }
+                2 -> {
+                    sectionTitle(Localization.sciTabSignals(lang))
+                    actionButton(Localization.btnDeepScan(lang)) { engine.scanForDeepSpaceSignals() }
+                    actionButton(Localization.btnTriangulate(lang)) { engine.triangulateSignal() }
+                    actionButton(Localization.btnXenoDecode(lang)) { engine.decodeXenoInscription() }
+                    actionButton(Localization.btnGeiger(lang), 0xFFF59E0B.toInt()) { engine.measureRadiationDose() }
+                    actionButton(Localization.btnCmbScan(lang), 0xFF7C3AED.toInt()) { engine.scanCmbMap() }
+                    sectionTitle(Localization.sciSignalTitle(lang), 0xFF34D399.toInt())
+                    val signals = sys.anomalySites
+                    if (signals.isEmpty()) detail(Localization.text(lang, "لا إشارات في هذا النظام", "No signals in this system"))
+                    for (s in signals.take(6)) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${s.nameAr}\n${s.band.nameAr} @ ${s.freqHz.toInt()} MHz • قوة ${s.strengthPct.toInt()}% • تثليث ${s.triangulationCount}/3${if (s.sourceResolved) " ✓" else ""}",
+                                "${s.nameEn}\n${s.band.nameEn} @ ${s.freqHz.toInt()} MHz • strength ${s.strengthPct.toInt()}% • triangulation ${s.triangulationCount}/3${if (s.sourceResolved) " ✓" else ""}"
+                            ), if (s.sourceResolved) 0xFF34D399.toInt() else 0xFF1E293B.toInt()
+                        )
+                    }
+                    detail(
+                        Localization.text(
+                            lang,
+                            "الماسح الكاشف للشذوذ الزمكاني: ${if (engine.spaceTimeAnomalyDetected()) "يهتز — مصدر قريب!" else "هادئ"}",
+                            "Spacetime anomaly detector: ${if (engine.spaceTimeAnomalyDetected()) "vibrating — source nearby!" else "quiet"}"
+                        )
+                    )
+                }
+                3 -> {
+                    sectionTitle(Localization.sciTabLab(lang))
+                    actionButton(Localization.btnLabCollect(lang)) { engine.collectLabSample() }
+                    actionButton(Localization.btnLabAnalyse(lang), 0xFF166534.toInt()) { engine.analyseLabSamples() }
+                    actionButton(Localization.btnDeploySatellites(lang)) { engine.deployObservationSatellites() }
+                    actionButton(Localization.btnPredictEvent(lang)) { engine.predictNextScienceEvent() }
+                    actionButton(Localization.btnObserveEvent(lang), 0xFFF59E0B.toInt()) { engine.observeScienceEvent() }
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "عينات في المختبر: ${p.labSamples.size} (غير محللة ${p.labSamples.count { !it.analysed }})\nقيمة مضاعفة ×${p.labAnalysisBoost.toInt()} • أنوية جليدية: ${p.iceCoreSamples}",
+                            "Samples in lab: ${p.labSamples.size} (${p.labSamples.count { !it.analysed }} unanalysed)\nAnalysis boost ×${p.labAnalysisBoost.toInt()} • ice cores: ${p.iceCoreSamples}"
+                        ), 0xFF34D399.toInt()
+                    )
+                    for (s in p.labSamples.takeLast(5)) {
+                        detail(
+                            Localization.text(
+                                lang,
+                                "• ${s.nameAr} — ${s.baseValue} CR ${if (s.analysed) "(محللة ×3)" else "(بانتظار)"}",
+                                "• ${s.nameEn} — ${s.baseValue} CR ${if (s.analysed) "(analysed ×3)" else "(pending)"}"
+                            )
+                        )
+                    }
+                    sectionTitle(Localization.text(lang, "أحداث علمية متوقعة", "Predicted Science Events"), 0xFFF59E0B.toInt())
+                    for (ev in p.scienceEvents) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${ev.nameAr}\n${ev.predictionAr}\nالعد التنازلي: ${String.format("%.1f", ev.hoursUntil)} ساعة • ${ev.rewardCredits} CR",
+                                "${ev.nameEn}\n${ev.predictionEn}\nCountdown: ${String.format("%.1f", ev.hoursUntil)} h • ${ev.rewardCredits} CR"
+                            ), if (ev.observed) 0xFF34D399.toInt() else 0xFF1E293B.toInt()
+                        )
+                    }
+                }
+                4 -> {
+                    sectionTitle(Localization.sciTabArchive(lang))
+                    actionButton(Localization.btnPhotoMode(lang)) { engine.togglePhotoMode() }
+                    actionButton(Localization.btnPhotoCapture(lang)) { engine.capturePhoto() }
+                    actionButton(Localization.btnAperture(lang)) { engine.adjustPhotoAperture(1.4f) }
+                    actionButton(Localization.btnMultiSpectral(lang)) { engine.captureMultiSpectral() }
+                    actionButton(Localization.btnObservatory(lang)) { engine.recoverObservatoryArchive() }
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "أرشيف الصور: ${p.photoArchive.size} لقطة • طيفي: ${p.multiSpectralCaptures}\nفتحة f/${String.format("%.1f", p.photoAperture)} • ${if (p.photoModeActive) "وضع التصوير مفعّل" else "الواجهة عادية"}",
+                            "Photo archive: ${p.photoArchive.size} shots • spectral: ${p.multiSpectralCaptures}\nf/${String.format("%.1f", p.photoAperture)} • ${if (p.photoModeActive) "photo mode active" else "normal HUD"}"
+                        ), 0xFF7C3AED.toInt()
+                    )
+                    for (ph in p.photoArchive.takeLast(6)) {
+                        detail(
+                            Localization.text(
+                                lang,
+                                "• ${ph.titleAr} — ${ph.systemNameAr} (يوم ${ph.dayCaptured}) ×${String.format("%.1f", ph.zoomLevel)}",
+                                "• ${ph.titleEn} — ${ph.systemNameEn} (day ${ph.dayCaptured}) ×${String.format("%.1f", ph.zoomLevel)}"
+                            )
+                        )
+                    }
+                    sectionTitle(Localization.text(lang, "مراصد محطمة", "Derelict Observatories"), 0xFFF59E0B.toInt())
+                    if (sys.observatoryArchives.isEmpty()) detail(Localization.text(lang, "لا مراصد محطمة هنا", "No derelict observatories here"))
+                    for (line in engine.observatoryArchiveList()) detail("• $line")
+                    detail(engine.ringSpectrography())
+                    detail(engine.magneticFieldMap())
+                    detail(engine.atmosphericProfile())
+                }
+                else -> {
+                    sectionTitle(Localization.sciTabCareer(lang))
+                    infoCard(
+                        Localization.text(
+                            lang,
+                            "اكتشافات مسجّلة: ${p.discoveries.size} • قيمة علمية مكتسبة: ${p.scienceCreditsEarned} CR\n" +
+                                "أبعد مسافة: ${String.format("%.1f", p.furthestDistanceLy)} سنة ضوئية • أجرام ممسوحة: ${p.planetsScannedCount}\n" +
+                                "كوكبة مرئية: ${engine.currentConstellation()?.nameAr ?: "—"}",
+                            "Discovery records: ${p.discoveries.size} • science credits earned: ${p.scienceCreditsEarned} CR\n" +
+                                "Furthest travelled: ${String.format("%.1f", p.furthestDistanceLy)} ly • bodies scanned: ${p.planetsScannedCount}\n" +
+                                "Constellation overhead: ${engine.currentConstellation()?.nameEn ?: "—"}"
+                        ), 0xFF38BDF8.toInt()
+                    )
+                    actionButton(Localization.btnSellDiscoveryData(lang), 0xFF166534.toInt()) { engine.sellDiscoveryData() }
+                    actionButton(Localization.btnRecords(lang)) { engine.claimAstronomyRecord() }
+                    actionButton(Localization.btnRarePhenomena(lang)) { engine.logRarePhenomenon() }
+                    actionButton(Localization.btnHonorName(lang)) { engine.honorHistoricName() }
+                    actionButton(Localization.btnExportLog(lang)) { engine.exportExpeditionLog() }
+                    for (line in engine.astronomyRecords()) detail("• $line")
+                    sectionTitle(Localization.sciRoutesTitle(lang), 0xFFF59E0B.toInt())
+                    for (r in engine.scienceRoutingSuggestions()) {
+                        infoCard(
+                            Localization.text(
+                                lang,
+                                "${r.systemNameAr} — ${String.format("%.1f", r.distanceLy)} سنة ضوئية\n${r.reasonAr} (ربح متوقع ${r.rewardPotential} CR)",
+                                "${r.systemNameEn} — ${String.format("%.1f", r.distanceLy)} ly\n${r.reasonEn} (potential ${r.rewardPotential} CR)"
+                            )
+                        )
+                    }
+                    sectionTitle(Localization.sciCodexTitle(lang), 0xFF34D399.toInt())
+                    val models = engine.codexModelList()
+                    if (models.isEmpty()) detail(Localization.text(lang, "امسح أجراماً لإضافتها للكوديكس", "Scan bodies to fill the codex"))
+                    for (m in models.take(10)) detail("• $m")
+                    sectionTitle(Localization.sciWaypointTitle(lang), 0xFF7C3AED.toInt())
+                    if (p.customWaypoints.isEmpty()) {
+                        detail(Localization.text(lang, "لا علامات مخصصة بعد", "No custom waypoints yet"))
+                    } else {
+                        for (w in p.customWaypoints.takeLast(6)) detail("• ${w.labelAr.ifBlank { w.noteAr }}")
+                    }
+                    if (p.expeditionLog.isNotEmpty()) {
+                        detail(Localization.text(lang, "سجل الرحلة: ${p.expeditionLog.size} مدخل", "Expedition log: ${p.expeditionLog.size} entries"))
+                    }
+                }
+            }
+            refreshStatus()
+            body.addView(
+                makeButton(ctx, Localization.text(lang, "إضافة علامة هنا", "Pin waypoint here"), bgColor = 0xFF1E293B.toInt()) {
+                    statusTv.text = engine.addCustomWaypoint(
+                        "علامة ${sys.nameAr}",
+                        "Marker ${sys.nameEn}",
+                        "ملاحظة على ${sys.nameAr}",
+                        "Note on ${sys.nameEn}"
+                    )
+                    onSaved()
+                }
+            )
+        }
+
+        fun rebuildTabs() {
+            tabRow.removeAllViews()
+            for (i in tabLabels.indices) {
+                val b = makeButton(
+                    ctx, shortLabels[i],
+                    bgColor = if (i == activeTab) 0xFF0E7490.toInt() else 0xFF1E293B.toInt()
+                ) {
+                    activeTab = i
+                    rebuildTabs()
+                    buildTab()
+                }
+                b.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = 4
+                }
+                tabRow.addView(b)
+            }
+        }
+
+        rebuildTabs()
+        buildTab()
+
+        dialog = AlertDialog.Builder(ctx)
+            .setView(root)
+            .setPositiveButton(Localization.text(engine.language, "إغلاق", "CLOSE"), null)
+            .create()
+        dialog.setOnDismissListener {
+            engine.paused = false
+            onSaved()
+        }
+        dialog.show()
+    }
+
 }

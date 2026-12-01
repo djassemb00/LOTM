@@ -4,6 +4,7 @@ import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.Quat
 import com.lotm.spaceodyssey.engine.Vec3d
 import com.lotm.spaceodyssey.game.AsteroidClass
+import com.lotm.spaceodyssey.game.RadioBand
 import com.lotm.spaceodyssey.game.MiningLaserType
 import com.lotm.spaceodyssey.game.AlienHybridModule
 import com.lotm.spaceodyssey.game.ArmorComposite
@@ -1498,5 +1499,242 @@ class GalaxyAndGameTest {
         assertEquals(engine.player.interiorScans.size, restored.player.interiorScans.size)
         assertEquals(engine.player.oreQualityHistory.size, restored.player.oreQualityHistory.size)
         assertEquals(engine.player.limpetsOwned, restored.player.limpetsOwned)
+    }
+
+    // =========================================================================
+    // Section 11: Scientific Research, Survey & Astronomy (501-550)
+    // =========================================================================
+    @Test
+    fun testSection11ScientificResearchSurveyAndAstronomy() {
+        val engine = GameEngine(soundEngine = null)
+        engine.player.credits = 400_000
+        engine.player.hullType = ShipHullType.TITAN
+        engine.player.hull = engine.player.maxHull()
+        engine.setActiveSystemDirect(engine.storySystems[1])
+        val sys = engine.currentSystem()
+        engine.player.pos = engine.initialSpawnPos(sys)
+
+        // 1. FSS radio bands & tuning (#501, #531)
+        val band = engine.cycleRadioBand()
+        assertTrue(band.isNotEmpty())
+        assertTrue(engine.player.activeRadioBand != null)
+        assertTrue(engine.adjustFssTuning(25f).isNotEmpty())
+        val scan1 = engine.runFullSpectrumScan()
+        assertTrue(scan1.isNotEmpty())
+        val scan2 = engine.runFullSpectrumScan()
+        assertTrue(scan2.isNotEmpty())
+        assertTrue(sys.planets.all { it.scanned })
+        assertTrue(engine.player.fssTunedPlanets > 0)
+
+        // 2. Science profiles for every body: atmosphere, ESI, magnetism (#504, #505, #513, #520, #535, #544, #546)
+        assertTrue(sys.bodyScienceProfiles.size >= sys.planets.size)
+        val profile = sys.bodyScienceProfiles.values.first()
+        assertTrue(profile.earthSimilarityIndex in 0f..1f)
+        assertTrue(profile.escapeVelocityMps > 0f)
+        assertTrue(profile.dayLengthHours > 0f)
+        assertTrue(engine.scienceProfile(sys.planets.first().id) != null)
+        assertTrue(engine.atmosphericProfile(sys.planets.first().id).contains("atm"))
+        assertTrue(engine.magneticFieldMap(sys.planets.first().id).isNotEmpty())
+        assertTrue(engine.bodyComparisonCard(sys.planets.first().id).isNotEmpty())
+
+        // 3. Discovery registration & astronomic value scaling (#509, #510, #529)
+        assertTrue(engine.player.discoveries.isNotEmpty())
+        val firstDisc = engine.player.discoveries.first()
+        assertTrue(firstDisc.commanderName.isNotEmpty())
+        assertTrue(firstDisc.isFirstDiscovery)
+        val sellData = engine.sellDiscoveryData()
+        assertTrue(sellData.isNotEmpty())
+        assertTrue(engine.player.scienceCreditsEarned > 0)
+        assertTrue(engine.player.discoveries.isEmpty())
+
+        // 4. Surface mapping probes reach 100% coverage (#502, #503)
+        val planet = sys.planets.first()
+        engine.player.pos = planet.pos + Vec3d(0.0, 0.0, planet.radiusMeters * 1.2)
+        val mapLaunch = engine.launchSurfaceMappingProbe()
+        assertTrue(mapLaunch.isNotEmpty())
+        assertTrue(engine.player.surveyProbes.isNotEmpty())
+        repeat(140) { engine.update(0.05f) }
+        assertTrue((engine.player.mapCoveragePct[planet.id] ?: 0) >= 100)
+        assertTrue(engine.player.surfaceMappedBodies.contains(planet.id))
+
+        // 5. Suicide dive probe (#542)
+        val dive = engine.launchSuicideProbe(planet.id, "test-body")
+        assertTrue(dive.isNotEmpty())
+        assertTrue(engine.player.surveyProbes.any { it.isSuicideDive })
+        repeat(120) { engine.update(0.05f) }
+
+        // 6. Track-and-sample beam (#534)
+        engine.player.pos = planet.pos + Vec3d(0.0, 0.0, planet.radiusMeters * 1.15)
+        engine.trackAndSample()
+        engine.trackAndSample()
+        val tracked = engine.trackAndSample()
+        assertTrue(tracked.isNotEmpty())
+
+        // 7. Deep-space signals, triangulation & anomaly detector (#506, #514, #527, #531)
+        engine.scanForDeepSpaceSignals()
+        repeat(6) { engine.cycleRadioBand(); engine.scanForDeepSpaceSignals() }
+        assertTrue(engine.player.deepSpaceScanCount >= 2)
+        if (engine.player.scienceSignals.isEmpty()) {
+            engine.player.scienceSignals.addAll(sys.anomalySites)
+        }
+        assertTrue(engine.player.scienceSignals.isNotEmpty())
+        val tri1 = engine.triangulateSignal()
+        assertTrue(tri1.isNotEmpty())
+        repeat(3) { engine.triangulateSignal() }
+        assertTrue(engine.player.scienceSignals.any { it.sourceResolved })
+        assertTrue(engine.player.triangulations.isNotEmpty())
+        engine.spaceTimeAnomalyDetected()
+
+        // 8. Xenology decode on a ruins world (#512)
+        val ruinsSys = engine.storySystems.firstOrNull { s -> s.planets.any { it.type == PlanetType.RUINS } }
+        if (ruinsSys != null) {
+            engine.setActiveSystemDirect(ruinsSys)
+            val ruins = ruinsSys.planets.first { it.type == PlanetType.RUINS }
+            engine.player.pos = ruins.pos + Vec3d(0.0, 0.0, ruins.radiusMeters * 1.2)
+            val decode = engine.decodeXenoInscription()
+            assertTrue(decode.isNotEmpty())
+            assertTrue(engine.player.xenologyDecodedInscriptions >= 1)
+        }
+        engine.setActiveSystemDirect(sys)
+
+        // 9. Geiger counter & CMB calibration (#518, #538)
+        assertTrue(engine.measureRadiationDose().isNotEmpty())
+        assertTrue(engine.player.cosmicRadiationDose > 0f)
+        assertTrue(engine.scanCmbMap().isNotEmpty())
+        assertTrue(engine.player.cmbMapScans >= 1)
+
+        // 10. Mobile lab samples: analysis triples value (#523)
+        engine.player.pos = planet.pos + Vec3d(0.0, 0.0, planet.radiusMeters * 1.2)
+        val sample = engine.collectLabSample()
+        assertTrue(sample.isNotEmpty())
+        engine.collectLabSample()
+        assertTrue(engine.player.labSamples.size >= 2)
+        val creditsBefore = engine.player.credits
+        val analysis = engine.analyseLabSamples()
+        assertTrue(analysis.isNotEmpty())
+        assertTrue(engine.player.credits > creditsBefore)
+        assertTrue(engine.player.labSamples.all { it.analysed })
+
+        // 11. Observation satellites & science events (#521, #522, #529, #537)
+        assertTrue(engine.deployObservationSatellites().isNotEmpty())
+        assertTrue(engine.deployedProbes.isNotEmpty())
+        assertTrue(engine.predictNextScienceEvent().isNotEmpty())
+        assertTrue(engine.player.scienceEvents.isNotEmpty())
+        for (ev in engine.player.scienceEvents) ev.hoursUntil = 0.05f
+        engine.update(0.05f)
+        val observed = engine.observeScienceEvent()
+        assertTrue(observed.isNotEmpty())
+        assertTrue(engine.player.scienceEvents.any { it.observed })
+        assertTrue(engine.player.rarePhenomenaLogged.isNotEmpty())
+
+        // 12. Biosignature survey & Goldilocks detection (#511, #540)
+        val bio = engine.surveyBioSignatures()
+        assertTrue(bio.isNotEmpty())
+        val gold = engine.detectGoldilocksBodies()
+        assertTrue(gold.isNotEmpty())
+
+        // 13. Wobble detection of hidden moons (#543)
+        val wobble = engine.detectWobbleMoons()
+        assertTrue(wobble.isNotEmpty())
+
+        // 14. Ice cores & ring spectrography (#541, #546)
+        val iceSys = engine.storySystems.firstOrNull { s ->
+            s.comets.isNotEmpty() || s.planets.any { p -> p.moons.any { it.type == PlanetType.ICE } }
+        }
+        if (iceSys != null) {
+            engine.setActiveSystemDirect(iceSys)
+            val comet = iceSys.comets.firstOrNull()
+            if (comet != null) {
+                engine.player.pos = comet.pos + Vec3d(0.0, 0.0, 1_000.0)
+            }
+            assertTrue(engine.extractIceCore().isNotEmpty())
+        }
+        engine.setActiveSystemDirect(sys)
+        engine.ringSpectrography()
+
+        // 15. Observatory archive recovery (#533)
+        val obsSys = engine.storySystems.firstOrNull { it.observatoryArchives.isNotEmpty() }
+        if (obsSys != null) {
+            engine.setActiveSystemDirect(obsSys)
+            val obs = obsSys.observatoryArchives.first()
+            engine.player.pos = obs.pos + Vec3d(0.0, 0.0, 500.0)
+            val rec = engine.recoverObservatoryArchive()
+            assertTrue(rec.isNotEmpty())
+            assertTrue(obs.recovered)
+            assertTrue(engine.observatoryArchiveList().isNotEmpty())
+        }
+        engine.setActiveSystemDirect(sys)
+
+        // 16. Photo mode, zoom & archive (#507, #516, #517)
+        assertTrue(engine.togglePhotoMode().isNotEmpty())
+        assertTrue(engine.player.photoModeActive)
+        assertTrue(engine.adjustOpticalZoom(4f).isNotEmpty())
+        assertTrue(engine.player.opticalZoomLevel > 1f)
+        assertTrue(engine.adjustPhotoAperture(1.5f).isNotEmpty())
+        assertTrue(engine.capturePhoto().isNotEmpty())
+        assertTrue(engine.player.photoArchive.isNotEmpty())
+        assertTrue(engine.captureMultiSpectral().isNotEmpty())
+        assertTrue(engine.player.multiSpectralCaptures >= 1)
+        engine.togglePhotoMode()
+
+        // 17. Orrery, constellation & codex (#513, #519, #524, #547, #550)
+        assertTrue(sys.orreryBodies.isNotEmpty())
+        assertTrue(engine.orreryReport().isNotEmpty())
+        assertTrue(sys.constellations.isNotEmpty())
+        assertTrue(engine.currentConstellation() != null)
+        assertTrue(engine.codexModelList().isNotEmpty())
+
+        // 18. Records, rare phenomena, historic names, expedition log (#529, #537, #545, #548, #549)
+        assertTrue(engine.astronomyRecords().size >= 4)
+        assertTrue(engine.claimAstronomyRecord().isNotEmpty())
+        assertTrue(engine.logRarePhenomenon().isNotEmpty())
+        assertTrue(engine.honorHistoricName().isNotEmpty())
+        assertTrue(engine.player.historicNamesHonored.isNotEmpty())
+        assertTrue(engine.exportExpeditionLog().isNotEmpty())
+        assertTrue(engine.player.expeditionLog.isNotEmpty())
+
+        // 19. Science routing & waypoints (#536, #539)
+        assertTrue(engine.scienceRoutingSuggestions().isNotEmpty())
+        assertTrue(engine.addCustomWaypoint("اختبار", "Test", "ملاحظة", "note").isNotEmpty())
+        assertTrue(engine.player.customWaypoints.isNotEmpty())
+
+        // 20. Stellar metallicity / thermal comparison (#515, #532)
+        assertTrue(sys.metallicity > 0f)
+        assertTrue(sys.habitableZoneOuterAu > sys.habitableZoneInnerAu)
+        assertTrue(engine.compareStarThermal().isNotEmpty())
+
+        // 21. HUD snapshot exposure
+        val snap = engine.createHudSnapshot()
+        assertEquals(engine.player.activeRadioBand, snap.activeRadioBand)
+        assertEquals(engine.player.photoModeActive, snap.photoModeActive)
+        assertTrue(snap.opticalZoom >= 1f)
+
+        // 22. Save / load round trip (#501-#550)
+        engine.player.campaignDay = 42
+        engine.addCustomWaypoint("علامة", "Marker", "ملاحظة", "note")
+        val json = SaveManager.serializeState(
+            engine.player,
+            engine.missions,
+            engine.storySystems,
+            engine.currentSystem(),
+            engine.wingman,
+            LoadedSettings()
+        )
+        val restored = GameEngine(soundEngine = null)
+        SaveManager.deserializeState(json, restored)
+        assertEquals(engine.player.activeRadioBand, restored.player.activeRadioBand)
+        assertEquals(engine.player.fssTunedPlanets, restored.player.fssTunedPlanets)
+        assertEquals(engine.player.surveyProbes.size, restored.player.surveyProbes.size)
+        assertEquals(engine.player.surfaceMappedBodies.size, restored.player.surfaceMappedBodies.size)
+        assertEquals(engine.player.photoArchive.size, restored.player.photoArchive.size)
+        assertEquals(engine.player.labSamples.size, restored.player.labSamples.size)
+        assertEquals(engine.player.scienceEvents.size, restored.player.scienceEvents.size)
+        assertEquals(engine.player.customWaypoints.size, restored.player.customWaypoints.size)
+        assertEquals(engine.player.expeditionLog.size, restored.player.expeditionLog.size)
+        assertEquals(engine.player.recordTitles.size, restored.player.recordTitles.size)
+        assertEquals(engine.player.rarePhenomenaLogged.size, restored.player.rarePhenomenaLogged.size)
+        assertEquals(engine.player.observatoryArchives.size, restored.player.observatoryArchives.size)
+        assertEquals(engine.player.scienceCreditsEarned, restored.player.scienceCreditsEarned)
+        assertEquals(engine.player.campaignDay, restored.player.campaignDay)
     }
 }

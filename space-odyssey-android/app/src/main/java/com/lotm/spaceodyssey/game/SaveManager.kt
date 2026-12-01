@@ -3,6 +3,18 @@ package com.lotm.spaceodyssey.game
 import android.content.Context
 import com.lotm.spaceodyssey.engine.Vec3d
 import com.lotm.spaceodyssey.game.AsteroidInterior
+import com.lotm.spaceodyssey.game.CustomWaypoint
+import com.lotm.spaceodyssey.game.DiscoveryRecord
+import com.lotm.spaceodyssey.game.ExpeditionLogEntry
+import com.lotm.spaceodyssey.game.LabSample
+import com.lotm.spaceodyssey.game.ObservatoryArchive
+import com.lotm.spaceodyssey.game.PhotoCapture
+import com.lotm.spaceodyssey.game.RadioBand
+import com.lotm.spaceodyssey.game.ScienceEvent
+import com.lotm.spaceodyssey.game.ScienceEventKind
+import com.lotm.spaceodyssey.game.ScienceSignal
+import com.lotm.spaceodyssey.game.ScienceSignalKind
+import com.lotm.spaceodyssey.game.SurveyProbe
 import com.lotm.spaceodyssey.game.AsteroidMapListing
 import com.lotm.spaceodyssey.game.CometHarvestState
 import com.lotm.spaceodyssey.game.MiningContest
@@ -509,6 +521,206 @@ object SaveManager {
             sec10CometArr.put(o)
         }
         root.put("mineComets", sec10CometArr)
+
+        // ------------------------------------------------------------------
+        // Section 11: Scientific Research, Survey & Astronomy (501-550)
+        // ------------------------------------------------------------------
+        root.put("sciBand", player.activeRadioBand.id)
+        root.put("sciFreq", player.fssFrequencyTuned.toDouble())
+        root.put("sciTuneProgress", player.scanTuningProgress.toDouble())
+        root.put("sciTunedPlanets", player.fssTunedPlanets)
+        root.put("sciDiscoveries", player.fssDiscoveries)
+        root.put("sciDeepScans", player.deepSpaceScanCount)
+        root.put("sciBioFound", player.bioSignaturesFound)
+        root.put("sciGwFixes", player.gravitationalWaveFixes)
+        root.put("sciMultiSpectral", player.multiSpectralCaptures)
+        root.put("sciXenoDecoded", player.xenologyDecodedInscriptions)
+        root.put("sciRadiation", player.cosmicRadiationDose.toDouble())
+        root.put("sciFurthestLy", player.furthestDistanceLy.toDouble())
+        root.put("sciScienceCredits", player.scienceCreditsEarned)
+        root.put("sciZoom", player.opticalZoomLevel.toDouble())
+        root.put("sciPhotoMode", player.photoModeActive)
+        root.put("sciAperture", player.photoAperture.toDouble())
+        root.put("sciExposure", player.photoExposure.toDouble())
+        root.put("sciSaturation", player.photoSaturation.toDouble())
+        root.put("sciCmb", player.cmbMapScans)
+        root.put("sciGoldilocks", player.goldilocksDetections)
+        root.put("sciIceCores", player.iceCoreSamples)
+        root.put("sciMetallicity", player.stellarMetallicityAvg.toDouble())
+        root.put("sciCampaignDay", player.campaignDay)
+        root.put("sciLabBoost", player.labAnalysisBoost.toFloat().toDouble())
+        root.put("sciTutorialStep", player.scienceTutorialStep)
+        root.put("sciConstellationIdx", player.constellationIndex)
+        root.put("sciStarfieldEpoch", player.starfieldEpochLy.toDouble())
+        root.put("sciPredictedEclipses", player.predictedEclipses)
+        root.put("sciSpectralTaken", player.spectralCapturesTaken)
+        root.put("sciSamplesCorrected", player.codesCorrectedSamples)
+
+        val sciDiscArr = JSONArray()
+        for (d in player.discoveries) {
+            val o = JSONObject()
+            o.put("bodyId", d.bodyId)
+            o.put("nameAr", d.bodyNameAr)
+            o.put("nameEn", d.bodyNameEn)
+            o.put("sysAr", d.systemNameAr)
+            o.put("sysEn", d.systemNameEn)
+            o.put("ly", d.lyFromStart.toDouble())
+            o.put("value", d.valueCredits)
+            o.put("day", d.scannedAtDay)
+            o.put("classAr", d.bodyClassAr)
+            o.put("classEn", d.bodyClassEn)
+            sciDiscArr.put(o)
+        }
+        root.put("sciDiscoveryList", sciDiscArr)
+
+        val sciProbeArr = JSONArray()
+        for (pr in player.surveyProbes) {
+            val o = JSONObject()
+            o.put("id", pr.id)
+            o.put("targetId", pr.targetId)
+            o.put("nameAr", pr.targetNameAr)
+            o.put("nameEn", pr.targetNameEn)
+            o.put("suicide", pr.isSuicideDive)
+            o.put("progress", pr.progressPct.toDouble())
+            o.put("life", pr.life.toDouble())
+            o.put("consumed", pr.consumed)
+            o.put("txAr", pr.lastTransmissionAr)
+            o.put("txEn", pr.lastTransmissionEn)
+            sciProbeArr.put(o)
+        }
+        root.put("sciProbes", sciProbeArr)
+
+        val sciMapArr = JSONArray()
+        for (id in player.surfaceMappedBodies) sciMapArr.put(id)
+        root.put("sciMappedBodies", sciMapArr)
+
+        val sciCoverArr = JSONArray()
+        for ((id, pct) in player.mapCoveragePct) {
+            val o = JSONObject()
+            o.put("bodyId", id)
+            o.put("pct", pct)
+            sciCoverArr.put(o)
+        }
+        root.put("sciCoverage", sciCoverArr)
+
+        val sciSignalArr = JSONArray()
+        for (s in player.scienceSignals) {
+            val o = JSONObject()
+            o.put("id", s.id)
+            o.put("kind", s.kind.name)
+            o.put("nameAr", s.nameAr)
+            o.put("nameEn", s.nameEn)
+            o.put("band", s.band.id)
+            o.put("freq", s.freqHz.toDouble())
+            o.put("strength", s.strengthPct.toDouble())
+            o.put("tri", s.triangulationCount)
+            o.put("decoded", s.decoded)
+            o.put("resolved", s.sourceResolved)
+            sciSignalArr.put(o)
+        }
+        root.put("sciSignals", sciSignalArr)
+
+        val sciPhotoArr = JSONArray()
+        for (ph in player.photoArchive) {
+            val o = JSONObject()
+            o.put("id", ph.id)
+            o.put("titleAr", ph.titleAr)
+            o.put("titleEn", ph.titleEn)
+            o.put("targetAr", ph.targetNameAr)
+            o.put("targetEn", ph.targetNameEn)
+            o.put("zoom", ph.zoomLevel.toDouble())
+            o.put("exposure", ph.exposure.toDouble())
+            o.put("saturation", ph.saturation.toDouble())
+            o.put("day", ph.dayCaptured)
+            o.put("sysAr", ph.systemNameAr)
+            o.put("sysEn", ph.systemNameEn)
+            o.put("classAr", ph.bodyClassAr)
+            o.put("classEn", ph.bodyClassEn)
+            sciPhotoArr.put(o)
+        }
+        root.put("sciPhotos", sciPhotoArr)
+
+        val sciEventArr = JSONArray()
+        for (ev in player.scienceEvents) {
+            val o = JSONObject()
+            o.put("id", ev.id)
+            o.put("kind", ev.kind.name)
+            o.put("nameAr", ev.nameAr)
+            o.put("nameEn", ev.nameEn)
+            o.put("predAr", ev.predictionAr)
+            o.put("predEn", ev.predictionEn)
+            o.put("hours", ev.hoursUntil.toDouble())
+            o.put("observed", ev.observed)
+            o.put("reward", ev.rewardCredits)
+            sciEventArr.put(o)
+        }
+        root.put("sciEvents", sciEventArr)
+
+        val sciSampleArr = JSONArray()
+        for (s in player.labSamples) {
+            val o = JSONObject()
+            o.put("id", s.id)
+            o.put("nameAr", s.nameAr)
+            o.put("nameEn", s.nameEn)
+            o.put("originAr", s.originBodyAr)
+            o.put("originEn", s.originBodyEn)
+            o.put("base", s.baseValue)
+            o.put("analysed", s.analysed)
+            o.put("boost", s.analysisBoost.toDouble())
+            sciSampleArr.put(o)
+        }
+        root.put("sciLabSamples", sciSampleArr)
+
+        val sciWaypointArr = JSONArray()
+        for (w in player.customWaypoints) {
+            val o = JSONObject()
+            o.put("id", w.id)
+            o.put("seed", w.systemSeed)
+            o.put("labelAr", w.labelAr)
+            o.put("labelEn", w.labelEn)
+            o.put("noteAr", w.noteAr)
+            o.put("noteEn", w.noteEn)
+            sciWaypointArr.put(o)
+        }
+        root.put("sciWaypoints", sciWaypointArr)
+
+        val sciLogArr = JSONArray()
+        for (e in player.expeditionLog) {
+            val o = JSONObject()
+            o.put("day", e.day)
+            o.put("titleAr", e.titleAr)
+            o.put("titleEn", e.titleEn)
+            o.put("ly", e.distanceLy.toDouble())
+            o.put("scanned", e.bodiesScanned)
+            sciLogArr.put(o)
+        }
+        root.put("sciExpeditionLog", sciLogArr)
+
+        val sciRecordsArr = JSONArray()
+        for (r in player.recordTitles) sciRecordsArr.put(r)
+        root.put("sciRecords", sciRecordsArr)
+
+        val sciPhenomenaArr = JSONArray()
+        for (r in player.rarePhenomenaLogged) sciPhenomenaArr.put(r)
+        root.put("sciPhenomena", sciPhenomenaArr)
+
+        val sciHonorArr = JSONArray()
+        for (r in player.historicNamesHonored) sciHonorArr.put(r)
+        root.put("sciHonored", sciHonorArr)
+
+        val sciArchiveArr = JSONArray()
+        for (a in player.observatoryArchives) {
+            val o = JSONObject()
+            o.put("id", a.id)
+            o.put("nameAr", a.nameAr)
+            o.put("nameEn", a.nameEn)
+            o.put("lostPct", a.lostDataPct)
+            o.put("reward", a.rewardCredits)
+            o.put("targetAr", a.targetBodyAr)
+            o.put("targetEn", a.targetBodyEn)
+            sciArchiveArr.put(o)
+        }
+        root.put("sciObservatoryArchives", sciArchiveArr)
 
         val escortArr = JSONArray()
         for (e in player.escortContracts) {
@@ -1229,6 +1441,249 @@ object SaveManager {
                     cometId = cid,
                     tailIceCollected = o.optInt("ice", 0),
                     residualHeatEnergy = o.optDouble("energy", 0.0).toFloat()
+                )
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Section 11: Scientific Research, Survey & Astronomy (501-550)
+        // ------------------------------------------------------------------
+        player.activeRadioBand = RadioBand.fromId(root.optString("sciBand", "vhf"))
+        player.fssFrequencyTuned = root.optDouble("sciFreq", player.activeRadioBand.baseFreqHz.toDouble()).toFloat()
+        player.scanTuningProgress = root.optDouble("sciTuneProgress", 0.0).toFloat().coerceIn(0f, 1f)
+        player.fssTunedPlanets = root.optInt("sciTunedPlanets", 0).coerceAtLeast(0)
+        player.fssDiscoveries = root.optInt("sciDiscoveries", 0).coerceAtLeast(0)
+        player.deepSpaceScanCount = root.optInt("sciDeepScans", 0).coerceAtLeast(0)
+        player.bioSignaturesFound = root.optInt("sciBioFound", 0).coerceAtLeast(0)
+        player.gravitationalWaveFixes = root.optInt("sciGwFixes", 0).coerceAtLeast(0)
+        player.multiSpectralCaptures = root.optInt("sciMultiSpectral", 0).coerceAtLeast(0)
+        player.xenologyDecodedInscriptions = root.optInt("sciXenoDecoded", 0).coerceAtLeast(0)
+        player.cosmicRadiationDose = root.optDouble("sciRadiation", 12.0).toFloat().coerceAtLeast(0f)
+        player.furthestDistanceLy = root.optDouble("sciFurthestLy", 0.0).toFloat().coerceAtLeast(0f)
+        player.scienceCreditsEarned = root.optInt("sciScienceCredits", 0).coerceAtLeast(0)
+        player.opticalZoomLevel = root.optDouble("sciZoom", 1.0).toFloat().coerceIn(1f, 40f)
+        player.photoModeActive = root.optBoolean("sciPhotoMode", false)
+        player.photoAperture = root.optDouble("sciAperture", 2.8).toFloat().coerceIn(1.2f, 22f)
+        player.photoExposure = root.optDouble("sciExposure", 0.5).toFloat().coerceIn(0.05f, 8f)
+        player.photoSaturation = root.optDouble("sciSaturation", 1.0).toFloat().coerceIn(0f, 2f)
+        player.cmbMapScans = root.optInt("sciCmb", 0).coerceAtLeast(0)
+        player.goldilocksDetections = root.optInt("sciGoldilocks", 0).coerceAtLeast(0)
+        player.iceCoreSamples = root.optInt("sciIceCores", 0).coerceAtLeast(0)
+        player.stellarMetallicityAvg = root.optDouble("sciMetallicity", 0.02).toFloat()
+        player.campaignDay = root.optInt("sciCampaignDay", 1).coerceAtLeast(1)
+        player.labAnalysisBoost = root.optDouble("sciLabBoost", 1.0).toFloat()
+        player.scienceTutorialStep = root.optInt("sciTutorialStep", 0).coerceAtLeast(0)
+        player.constellationIndex = root.optInt("sciConstellationIdx", 0).coerceAtLeast(0)
+        player.starfieldEpochLy = root.optDouble("sciStarfieldEpoch", 0.0).toFloat()
+        player.predictedEclipses = root.optInt("sciPredictedEclipses", 0).coerceAtLeast(0)
+        player.spectralCapturesTaken = root.optInt("sciSpectralTaken", 0).coerceAtLeast(0)
+        player.codesCorrectedSamples = root.optInt("sciSamplesCorrected", 0).coerceAtLeast(0)
+
+        player.discoveries.clear()
+        root.optJSONArray("sciDiscoveryList")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.discoveries.add(
+                    DiscoveryRecord(
+                        bodyId = o.optString("bodyId"),
+                        bodyNameAr = o.optString("nameAr"),
+                        bodyNameEn = o.optString("nameEn"),
+                        systemNameAr = o.optString("sysAr"),
+                        systemNameEn = o.optString("sysEn"),
+                        lyFromStart = o.optDouble("ly", 0.0).toFloat(),
+                        valueCredits = o.optInt("value", 0),
+                        scannedAtDay = o.optInt("day", 1),
+                        bodyClassAr = o.optString("classAr"),
+                        bodyClassEn = o.optString("classEn")
+                    )
+                )
+            }
+        }
+
+        player.surveyProbes.clear()
+        root.optJSONArray("sciProbes")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.surveyProbes.add(
+                    SurveyProbe(
+                        id = o.optString("id"),
+                        targetId = o.optString("targetId"),
+                        targetNameAr = o.optString("nameAr"),
+                        targetNameEn = o.optString("nameEn"),
+                        isSuicideDive = o.optBoolean("suicide", false),
+                        progressPct = o.optDouble("progress", 0.0).toFloat(),
+                        life = o.optDouble("life", 90.0).toFloat(),
+                        consumed = o.optBoolean("consumed", false),
+                        lastTransmissionAr = o.optString("txAr"),
+                        lastTransmissionEn = o.optString("txEn")
+                    )
+                )
+            }
+        }
+
+        player.surfaceMappedBodies.clear()
+        root.optJSONArray("sciMappedBodies")?.let { arr ->
+            for (i in 0 until arr.length()) player.surfaceMappedBodies.add(arr.optString(i))
+        }
+
+        player.mapCoveragePct.clear()
+        root.optJSONArray("sciCoverage")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.mapCoveragePct[o.optString("bodyId")] = o.optInt("pct", 0).coerceIn(0, 100)
+            }
+        }
+
+        player.scienceSignals.clear()
+        root.optJSONArray("sciSignals")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val kind = ScienceSignalKind.entries.firstOrNull { it.name == o.optString("kind") }
+                    ?: ScienceSignalKind.RADIO_ECHO
+                player.scienceSignals.add(
+                    ScienceSignal(
+                        id = o.optString("id"),
+                        kind = kind,
+                        nameAr = o.optString("nameAr"),
+                        nameEn = o.optString("nameEn"),
+                        band = RadioBand.fromId(o.optString("band")),
+                        freqHz = o.optDouble("freq", 148.0).toFloat(),
+                        pos = Vec3d.ZERO,
+                        strengthPct = o.optDouble("strength", 50.0).toFloat(),
+                        triangulationCount = o.optInt("tri", 0),
+                        decoded = o.optBoolean("decoded", false),
+                        sourceResolved = o.optBoolean("resolved", false)
+                    )
+                )
+            }
+        }
+
+        player.photoArchive.clear()
+        root.optJSONArray("sciPhotos")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.photoArchive.add(
+                    PhotoCapture(
+                        id = o.optString("id"),
+                        titleAr = o.optString("titleAr"),
+                        titleEn = o.optString("titleEn"),
+                        targetNameAr = o.optString("targetAr"),
+                        targetNameEn = o.optString("targetEn"),
+                        zoomLevel = o.optDouble("zoom", 1.0).toFloat(),
+                        exposure = o.optDouble("exposure", 0.5).toFloat(),
+                        saturation = o.optDouble("saturation", 1.0).toFloat(),
+                        dayCaptured = o.optInt("day", 1),
+                        systemNameAr = o.optString("sysAr"),
+                        systemNameEn = o.optString("sysEn"),
+                        bodyClassAr = o.optString("classAr"),
+                        bodyClassEn = o.optString("classEn")
+                    )
+                )
+            }
+        }
+
+        player.scienceEvents.clear()
+        root.optJSONArray("sciEvents")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val kind = ScienceEventKind.entries.firstOrNull { it.name == o.optString("kind") }
+                    ?: ScienceEventKind.ECLIPSE
+                player.scienceEvents.add(
+                    ScienceEvent(
+                        id = o.optString("id"),
+                        kind = kind,
+                        nameAr = o.optString("nameAr"),
+                        nameEn = o.optString("nameEn"),
+                        predictionAr = o.optString("predAr"),
+                        predictionEn = o.optString("predEn"),
+                        hoursUntil = o.optDouble("hours", 6.0).toFloat(),
+                        observed = o.optBoolean("observed", false),
+                        rewardCredits = o.optInt("reward", 900)
+                    )
+                )
+            }
+        }
+
+        player.labSamples.clear()
+        root.optJSONArray("sciLabSamples")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.labSamples.add(
+                    LabSample(
+                        id = o.optString("id"),
+                        nameAr = o.optString("nameAr"),
+                        nameEn = o.optString("nameEn"),
+                        originBodyAr = o.optString("originAr"),
+                        originBodyEn = o.optString("originEn"),
+                        baseValue = o.optInt("base", 300),
+                        analysed = o.optBoolean("analysed", false),
+                        analysisBoost = o.optDouble("boost", 1.0).toFloat()
+                    )
+                )
+            }
+        }
+
+        player.customWaypoints.clear()
+        root.optJSONArray("sciWaypoints")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.customWaypoints.add(
+                    CustomWaypoint(
+                        id = o.optString("id"),
+                        systemSeed = o.optLong("seed", 0L),
+                        labelAr = o.optString("labelAr"),
+                        labelEn = o.optString("labelEn"),
+                        noteAr = o.optString("noteAr"),
+                        noteEn = o.optString("noteEn")
+                    )
+                )
+            }
+        }
+
+        player.expeditionLog.clear()
+        root.optJSONArray("sciExpeditionLog")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.expeditionLog.add(
+                    ExpeditionLogEntry(
+                        day = o.optInt("day", 1),
+                        titleAr = o.optString("titleAr"),
+                        titleEn = o.optString("titleEn"),
+                        distanceLy = o.optDouble("ly", 0.0).toFloat(),
+                        bodiesScanned = o.optInt("scanned", 0)
+                    )
+                )
+            }
+        }
+
+        player.recordTitles.clear()
+        root.optJSONArray("sciRecords")?.let { arr ->
+            for (i in 0 until arr.length()) player.recordTitles.add(arr.optString(i))
+        }
+        player.rarePhenomenaLogged.clear()
+        root.optJSONArray("sciPhenomena")?.let { arr ->
+            for (i in 0 until arr.length()) player.rarePhenomenaLogged.add(arr.optString(i))
+        }
+        player.historicNamesHonored.clear()
+        root.optJSONArray("sciHonored")?.let { arr ->
+            for (i in 0 until arr.length()) player.historicNamesHonored.add(arr.optString(i))
+        }
+        player.observatoryArchives.clear()
+        root.optJSONArray("sciObservatoryArchives")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.observatoryArchives.add(
+                    ObservatoryArchive(
+                        id = o.optString("id"),
+                        nameAr = o.optString("nameAr"),
+                        nameEn = o.optString("nameEn"),
+                        pos = Vec3d.ZERO,
+                        lostDataPct = o.optInt("lostPct", 50),
+                        recovered = true,
+                        rewardCredits = o.optInt("reward", 2400),
+                        targetBodyAr = o.optString("targetAr"),
+                        targetBodyEn = o.optString("targetEn")
+                    )
                 )
             }
         }
