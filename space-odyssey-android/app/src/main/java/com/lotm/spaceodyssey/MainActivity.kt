@@ -173,12 +173,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
 
     override fun onResume() {
         super.onResume()
-        glSurfaceView.onResume()
-        updateGyroListener(engine.gyroEnabled)
-    }
-
-    override fun onResume() {
-        super.onResume()
         // (#177) A real partial wake lock while flying: FLAG_KEEP_SCREEN_ON alone does not
         // survive the display timeout on every OEM build.
         if (wakeLock == null) {
@@ -190,6 +184,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         runCatching { wakeLock?.acquire(10 * 60 * 1000L) }
         requestAudioFocus()
         glSurfaceView.onResume()
+        // (#183) Re-register only when the setting is on and the hardware exists.
+        updateGyroListener(engine.gyroEnabled)
     }
 
     override fun onPause() {

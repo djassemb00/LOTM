@@ -350,6 +350,7 @@ class GameHudView(
     }
 
     override fun onDraw(canvas: Canvas) {
+        sampleFrameDelta()
         val snap = engine.createHudSnapshot()
         lastSnapshot = snap
 
@@ -1580,13 +1581,13 @@ class GameHudView(
         canvas.drawColor(Color.argb(alpha, 165, 243, 252))
     }
 
-    override fun onDraw(canvas: Canvas) {
+    /** (#191) Measures the real frame duration so pointer deltas can be made per-second. */
+    private fun sampleFrameDelta() {
         val now = System.nanoTime()
         if (lastFrameNanos != 0L) {
             frameDtSec = ((now - lastFrameNanos) * 1e-9f).coerceIn(1f / 240f, 0.25f)
         }
         lastFrameNanos = now
-        super.onDraw(canvas)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
