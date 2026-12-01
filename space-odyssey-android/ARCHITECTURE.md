@@ -108,3 +108,28 @@ afterwards, so `perfTelemetry.drawCalls` and `perfTelemetry.triangles` can no lo
 written by a model. Anything that wants an estimate keeps its own field
 (`lodEstimatedTriangles`), which is what the diagnostics panel labels as an estimate.
 
+## §4 additions (economy, trade and contracts)
+
+| File | Responsibility |
+|---|---|
+| `game/EconomyModel.kt` | `MarketModel`: mid/bid/ask pricing from stock, liquidity, region and rarity; market impact; restock; mission grade and payout; loan terms; quote confidence; escrow verdicts; instalments; discovery value and ids; credit saturation |
+| `game/GameEngine.kt` (`marketPrice`) | the only caller that turns a station's live book into a quote — the UI never computes a price |
+| `game/GameEngine.kt` (`buyResource` / `sellResource`) | pre-check via `MarketModel.purchaseCheck`, then impact, commission, ledger and daily allowance |
+| `game/GameEngine.kt` (`gradeMission` / `failMission`) | grade derived from accuracy, time and damage; payout from difficulty and system danger; failure is a recorded state |
+
+The economy is deliberately one-directional: `MarketModel` is pure (only `kotlin.math`
+and `PhysicsModel` constants), so every pricing rule is asserted in plain JVM tests
+(`EconomyTest.kt`, 44 tests) without an Android runtime. `GameEngine` owns the mutable
+book — station stock, demand, price history, vault, the player's trade ledger — and
+`MarketModel` only reads the numbers it is handed.
+
+Two honesty constraints are worth stating, because §4 is where games usually lie:
+
+* **No server.** `MarketModel.authoritativeValue` returns `Authority.NONE` with a null
+  remote figure. Credit values are local truth; nothing in the code claims otherwise.
+* **No peer market.** Every trade settles against a station's book. There is no
+  player-to-player order book (#312), and the ledger records station trades only.
+
+Credits are `Long` on `PlayerState` and every mutation goes through `safeAdd` /
+`safeMultiply`, which saturate at `MAX_CREDITS` instead of wrapping negative.
+
