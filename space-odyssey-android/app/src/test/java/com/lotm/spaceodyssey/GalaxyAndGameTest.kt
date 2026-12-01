@@ -7,10 +7,10 @@ import com.lotm.spaceodyssey.audio.AudioSynth
 import com.lotm.spaceodyssey.audio.MusicMood
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.game.CameraRigMode
+import com.lotm.spaceodyssey.game.RenderQualityTier
 import com.lotm.spaceodyssey.game.NetTransport
 import com.lotm.spaceodyssey.game.GraphicsBackend
 import com.lotm.spaceodyssey.game.HapticPattern
-import com.lotm.spaceodyssey.game.RenderQualityTier
 import com.lotm.spaceodyssey.game.AlignmentAxis
 import com.lotm.spaceodyssey.game.CrewRole
 import com.lotm.spaceodyssey.game.PerformanceGrade

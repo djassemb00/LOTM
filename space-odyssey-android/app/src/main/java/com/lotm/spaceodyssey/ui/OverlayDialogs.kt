@@ -20,6 +20,7 @@ import com.lotm.spaceodyssey.game.ColorblindMode
 import com.lotm.spaceodyssey.game.ControlScheme
 import com.lotm.spaceodyssey.game.GraphicsBackend
 import com.lotm.spaceodyssey.game.HapticPattern
+import com.lotm.spaceodyssey.game.RenderQualityTier
 import com.lotm.spaceodyssey.game.CrewRole
 import com.lotm.spaceodyssey.game.ProgressionMode
 import com.lotm.spaceodyssey.game.RankTrack

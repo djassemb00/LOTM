@@ -20549,7 +20549,7 @@ class GameEngine(
     /** (#984) Renormalises the orientation quaternion to stop drift. */
     fun renormaliseOrientation(): String {
         synchronized(stateLock) {
-            val q = player.orientationernionHygiene
+            val q = player.quaternionHygiene
             val length = kotlin.math.sqrt(
                 (player.orientation.w * player.orientation.w + player.orientation.x * player.orientation.x +
                     player.orientation.y * player.orientation.y + player.orientation.z * player.orientation.z).toDouble()
@@ -21017,7 +21017,7 @@ class GameEngine(
         }
         // Frame-rate governor honors the throttle profile and battery saver (#961, #968)
         player.frameRate.measuredFps = player.perfTelemetry.fps
-        if (player.frameRate.batterySaver) player.cappedFrames += 1
+        if (player.frameRate.batterySaver) player.frameRate.cappedFrames += 1
         // Floating origin safety net at extreme coordinates (#996)
         if (player.pos.length() > player.floatingOrigin.maxDistanceBeforeShift) {
             performFloatingOriginShift()
