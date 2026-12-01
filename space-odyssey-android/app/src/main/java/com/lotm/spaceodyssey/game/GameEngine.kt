@@ -660,12 +660,13 @@ class GameEngine(
                 }
             }
             for (c in sys.comets) {
-                val oldCometPos = c.pos
+                // (#130) The old code teleported the player along with any comet within
+                // scanning range, so standing still next to a comet made the ship drift
+                // for no physical reason. Comets now move on their Kepler ellipse and the
+                // ship keeps its own inertial frame; a real gravity assist is available
+                // through the slingshot model below.
                 c.orbitAngle += c.orbitSpeed * orbitalDt
                 c.pos = GalaxyGenerator.computeCometPosition(c)
-                if (!player.supercruiseActive && player.pos.distanceTo(oldCometPos) <= c.scanRangeMeters()) {
-                    player.pos = player.pos + (c.pos - oldCometPos)
-                }
             }
             for (st in sys.stations) st.spinAngle += 0.12f * dt
             for (wg in sys.warpGates) wg.spinAngle += 0.35f * dt
@@ -1143,11 +1144,21 @@ class GameEngine(
                 val toTarget = tPos - player.pos
                 val dist = toTarget.length()
                 if (dist > 10.0) {
-                    val desiredQ = Quat.lookRotation((toTarget / dist).toVec3(), Vec3.UP)
-                    player.orientation = player.orientation.slerp(desiredQ, (dt * 2.8f).coerceIn(0f, 1f))
+                    // (#160) Autopilot orientation comes from one shared helper so the
+                    // chase-camera aim assist and the autopilot cannot disagree about
+                    // which way "forward" is.
+                    NavigationSystem.alignQuatToTarget(player.pos, tPos)?.let { desiredQ ->
+                        player.orientation = player.orientation.slerp(desiredQ, (dt * 2.8f).coerceIn(0f, 1f))
+                    }
+                    player.autopilotTargetDistance = dist
                 }
-                if (dist <= safeDist) {
-                    player.autopilotActive = false
+                // (#108) Safe approach is speed-aware: arriving at 15 km/s must be held
+                // far further out than a slow drift, otherwise autopilot flies the ship
+                // into the station's own collision radius.
+                val closingSpeed = player.vel.length()
+                val approachHold = NavigationSystem.safeApproachDistanceMeters(safeDist, closingSpeed)
+                player.autopilotApproachHoldMeters = approachHold
+                if (dist <= approachHold) {
                     player.supercruiseActive = false
                     throttle = 0.0f
                     player.vel = player.vel * 0.25
@@ -1345,23 +1356,52 @@ class GameEngine(
         } else 0
         val oberthMult = 1.0 + player.oberthBonusPct / 100.0
 
-        // Gravity Slingshot detection (#53) when whipping tangentially past a planet
-        if (nearestPlanet != null && !player.supercruiseActive && nearPlanetDist < nearestPlanet.radiusMeters * 4.5) {
-            val relP = (player.pos - nearestPlanet.pos).normalized()
-            val tangentDot = abs(player.vel.normalized().dot(relP))
-            val spd = player.vel.length()
-            if (tangentDot < 0.45 && spd > 900.0 && slingshotBannerCooldown <= 0f) {
-                val boostDir = player.vel.normalized()
-                player.vel = player.vel + boostDir * (140.0 * dt.toDouble())
-                slingshotBannerCooldown = 9.0f
-                showBanner(
-                    Localization.text(
-                        language,
-                        "مناورة مقلاع جاذبي حول ${nearestPlanet.nameAr}!",
-                        "Gravity Slingshot Assist around ${nearestPlanet.nameEn}!"
-                    ),
-                    2.6f
+        // Gravity slingshot (#53, #126): a real hyperbolic flyby, not a speed bonus.
+        //
+        // The old code detected a "tangential pass" and added `boostDir * 140 * dt` —
+        // a free acceleration in whatever direction the ship already pointed, with no
+        // reference to the body, its mass or its velocity. Now the ship's velocity is
+        // rotated about the flyby plane by the true turn angle δ = 2·asin(1/(1+rp·v∞²/μ)),
+        // so passing behind a moon gains energy, passing in front of it loses energy, and
+        // the gain scales with how massive and how close the body is.
+        if (nearestPlanet != null && !player.supercruiseActive) {
+            val body = nearestPlanet
+            val relP = player.pos - body.pos
+            val bodyRadius = body.radiusMeters
+            val periapsis = (relP.length() - bodyRadius).coerceAtLeast(bodyRadius * 0.05)
+            val mu = body.gravitationalMu()
+            // Planet stores no velocity field; derive it from its own orbit so the assist
+            // uses the real orbital speed around the star (v = ω × r).
+            val bodyVel = Vec3d(
+                -sin(body.orbitAngle) * body.orbitRadiusMeters * body.orbitSpeed,
+                0.0,
+                cos(body.orbitAngle) * body.orbitRadiusMeters * body.orbitSpeed
+            )
+            val vInf = (player.vel - bodyVel).length()
+            val withinAssist = relP.length() < bodyRadius * 6.0
+            if (withinAssist && vInf > 300.0) {
+                val (newVel, deltaEnergy) = PhysicsModel.gravityAssist(
+                    shipVel = player.vel,
+                    bodyVel = bodyVel,
+                    mu = mu,
+                    periapsisMeters = periapsis,
+                    hyperbolicExcessMps = vInf
                 )
+                player.vel = newVel
+                player.lastSlingshotDeltaJPerKg = deltaEnergy
+                if (deltaEnergy > 40_000.0 && slingshotBannerCooldown <= 0f) {
+                    player.slingshotsPerformed += 1
+                    slingshotBannerCooldown = 9.0f
+                    val speedDelta = kotlin.math.sqrt(2.0 * deltaEnergy)
+                    showBanner(
+                        Localization.text(
+                            language,
+                            "مقلاع جاذبي حول ${body.nameAr} — +${diagNum(speedDelta.toFloat(), 0)} م/ث",
+                            "Gravity assist around ${body.nameEn} — +${diagNum(speedDelta.toFloat(), 0)} m/s"
+                        ),
+                        2.6f
+                    )
+                }
             }
         }
 
@@ -1388,9 +1428,10 @@ class GameEngine(
                 }
             }
 
-            val gravityRatio = (minSurfaceDist / (AstronomicalUnits.AU_METERS * 0.15)).coerceIn(0.0, 1.0)
-            val topSupercruiseMps = player.maxSupercruiseC() * AstronomicalUnits.SPEED_OF_LIGHT
-            maxSpd = 60_000.0 + topSupercruiseMps * (gravityRatio * gravityRatio)
+            // (#107) One ceiling function shared with the HUD readout, so the speed the
+            // ship can reach and the number on screen come from the same formula.
+            maxSpd = NavigationSystem.supercruiseCeilingMps(minSurfaceDist, player.maxSupercruiseC())
+            player.supercruiseCeilingMps = maxSpd
         } else {
             maxSpd = player.maxSublightSpeed() * (if (canBoost) 2.2 else 1.0) * oberthMult
         }
@@ -20401,6 +20442,13 @@ class GameEngine(
         }
     }
 
+    /**
+     * (#180, #181) Number of GPU objects the renderer reports having rebuilt. The Activity
+     * sets this from `SpaceRenderer.contextRebuilds` before calling [handleContextLoss],
+     * so the diagnostics panel shows a measurement instead of a constant.
+     */
+    var recreatedResourceCount: Int = 0
+
     /** (#966) Handles EGL context loss without crashing. */
     fun handleContextLoss(reasonAr: String = "توقف التطبيق في الخلفية", reasonEn: String = "App backgrounded"): String {
         synchronized(stateLock) {
@@ -20409,7 +20457,8 @@ class GameEngine(
             ctx.lastLostReasonAr = reasonAr
             ctx.lastLostReasonEn = reasonEn
             ctx.contextRestoredCount += 1
-            ctx.recreatedResources += 42
+            // (#181) Count what the renderer actually recreated, not a magic 42.
+            ctx.recreatedResources += recreatedResourceCount.coerceAtLeast(0)
             ctx.crashesPrevented += 1
             return Localization.text(
                 language,
@@ -21669,6 +21718,7 @@ class GameEngine(
         val rearThreatStr = if (closestRear < 5_000.0) "${(closestRear / 1000.0).let { String.format("%.1f", it) }} km" else null
 
         HudSnapshot(
+            simTimeSec = totalTime,
             language = language,
             systemName = Localization.text(language, sys.nameAr, sys.nameEn),
             spectralClass = sys.spectralClass,

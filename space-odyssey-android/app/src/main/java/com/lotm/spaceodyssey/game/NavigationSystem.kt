@@ -3,6 +3,7 @@ package com.lotm.spaceodyssey.game
 import com.lotm.spaceodyssey.engine.PhysicsModel
 import com.lotm.spaceodyssey.engine.Vec3d
 import kotlin.math.abs
+import kotlin.math.sqrt
 import kotlin.math.max
 
 /**
@@ -178,6 +179,94 @@ object NavigationSystem {
         if (dtSec <= 0f) return floatArrayOf(0f, 0f, 0f)
         return floatArrayOf(yawRad / dtSec, pitchRad / dtSec, 0f)
     }
+
+    // ---- Input safety (#164, #166, #167, #168, #188, #189, #190, #191) ----------
+
+    /**
+     * (#167) A debounce window for destructive HUD buttons.
+     *
+     * Every button used to fire on `ACTION_DOWN`, so a two-finger roll that landed one
+     * finger on "purge fuel" and one on "deploy rover" executed both in the same
+     * millisecond. A command button can now fire at most once per [DEBOUNCE_SEC].
+     */
+    const val DEBOUNCE_SEC: Float = 0.18f
+
+    /** (#164) Minimum separation before two pointers are treated as distinct inputs. */
+    const val GHOST_TOUCH_RADIUS_DP: Float = 18f
+
+    /**
+     * (#167) Returns true when a command may fire now. [nowSec] is the font time base
+     * the caller uses; [lastFireSec] is per-button state the caller owns.
+     */
+    fun mayFireCommand(nowSec: Float, lastFireSec: Float, windowSec: Float = DEBOUNCE_SEC): Boolean {
+        if (nowSec < 0f) return false
+        return (nowSec - lastFireSec) >= windowSec
+    }
+
+    /**
+     * (#166) Ghost-touch guard: a second pointer landing within
+     * [GHOST_TOUCH_RADIUS_DP] of the first, inside the same button, is the same
+     * physical press reported twice, not a deliberate two-finger input.
+     */
+    fun isGhostTouch(
+        firstXPx: Float,
+        firstYPx: Float,
+        secondXPx: Float,
+        secondYPx: Float,
+        densityDpi: Float
+    ): Boolean {
+        val limitPx = GHOST_TOUCH_RADIUS_DP * (densityDpi / 160f)
+        val dx = secondXPx - firstXPx
+        val dy = secondYPx - firstYPx
+        return sqrt(dx * dx + dy * dy) < limitPx
+    }
+
+    /**
+     * (#188) Guided calibration: the player traces a figure eight, and we judge whether
+     * the trace was stable enough to trust. Previously "calibration" was a flag.
+     */
+    fun calibrationQuality(samples: Int, maxDriftDegPerSec: Float, durationSec: Float): Int {
+        if (samples < 60 || durationSec < 4f) return 0
+        return when {
+            maxDriftDegPerSec <= 0.6f -> 100
+            maxDriftDegPerSec <= 1.2f -> 78
+            maxDriftDegPerSec <= 2.5f -> 52
+            else -> 24
+        }
+    }
+
+    /**
+     * (#189) Tilt flight can be locked to the horizon: yaw follows the device, pitch does
+     * not. Without this, looking at a moon pitched the ship into the ground.
+     */
+    fun tiltRates(
+        devicePitchRad: Float,
+        deviceRollRad: Float,
+        lockHeading: Boolean,
+        sensitivityPct: Float
+    ): Pair<Float, Float> {
+        val gain = (sensitivityPct / 100f).coerceIn(0.1f, 2.0f)
+        val yaw = -deviceRollRad * gain
+        val pitch = if (lockHeading) 0f else -devicePitchRad * gain
+        return yaw to pitch
+    }
+
+    /**
+     * (#190) Horizontal and vertical tilt get separate gains. A phone held in landscape
+     * has far more horizontal travel than vertical, so a single sensitivity made pitch
+     * either twitchy or dead.
+     */
+    fun splitTiltSensitivity(combinedPct: Float): Pair<Float, Float> {
+        val base = combinedPct.coerceIn(10f, 200f)
+        return (base * 0.55f) to (base * 1.35f).coerceAtMost(220f)
+    }
+
+    /**
+     * (#191) Per-second rotation. Input used to be applied per frame, so the same gesture
+     * turned the ship twice as far at 120 fps as at 60 fps.
+     */
+    fun rotationForFrame(rateRadPerSec: Float, dtSec: Float): Float =
+        rateRadPerSec * dtSec.coerceIn(0f, 0.1f)
 
     /** (#169) Touch-target size in pixels for a screen of [shortestSidePx]. */
     fun scaledTouchTargetDp(shortestSideDp: Float, baseDp: Float = 44f): Float {

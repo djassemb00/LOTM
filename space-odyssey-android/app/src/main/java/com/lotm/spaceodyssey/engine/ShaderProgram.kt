@@ -1310,4 +1310,15 @@ class ShaderProgram(vertexSrc: String, fragmentSrc: String, private val name: St
             }
         """.trimIndent()
     }
+
+    /**
+     * (#180) Frees the GL program. Called when the EGL context is recreated so a rebuild
+     * does not leak a program object per resume.
+     */
+    fun release() {
+        if (programId != 0) {
+            GLES30.glDeleteProgram(programId)
+            programId = 0
+        }
+    }
 }

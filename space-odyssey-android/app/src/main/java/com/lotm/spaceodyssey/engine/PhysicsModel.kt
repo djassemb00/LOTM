@@ -199,6 +199,58 @@ object PhysicsModel {
         return decel.coerceIn(0.0, speed / dt)
     }
 
+    /**
+     * (#126) Gravity assist: a real energy exchange with a moving body.
+     *
+     * In the body's frame the ship leaves along a hyperbola with the same speed it
+     * arrived with; the *world* frame energy changes by |v_body| × Δv_direction. That is
+     * why a close pass behind a moon accelerates and a pass in front of it brakes. The
+     * game had moons but no assist, so orbital mechanics was decoration.
+     *
+     * [mu] is the body's gravitational parameter (m³/s²), [periapsis] the closest
+     * approach (m) and [bodyVel] the body's velocity vector. Returns the new ship
+     * velocity and the specific energy change in J/kg.
+     */
+    fun gravityAssist(
+        shipVel: Vec3d,
+        bodyVel: Vec3d,
+        mu: Double,
+        periapsisMeters: Double,
+        hyperbolicExcessMps: Double
+    ): Pair<Vec3d, Double> {
+        val rel = shipVel - bodyVel
+        val vInf = if (hyperbolicExcessMps > 0.0) hyperbolicExcessMps else rel.length()
+        if (vInf <= 0.0 || mu <= 0.0) return shipVel to 0.0
+        val rp = max(periapsisMeters, 1.0)
+        // Turn angle of a hyperbolic flyby: sin(δ/2) = 1 / (1 + rp·v∞²/μ).
+        val denom = (1.0 + rp * vInf * vInf / mu).coerceAtLeast(1.0001)
+        val halfTurn = kotlin.math.asin((1.0 / denom).coerceIn(0.0, 1.0))
+        val turn = 2.0 * halfTurn
+        // Rotate the relative velocity about the flyby plane normal.
+        val planeNormal = rel.cross(bodyVel - rel).let {
+            if (it.lengthSq() < 1e-9) Vec3d(0.0, 1.0, 0.0) else it.normalized()
+        }
+        val rotated = rotateAroundAxis(rel, planeNormal, turn)
+        val newVel = bodyVel + rotated
+        val before = 0.5 * shipVel.lengthSq()
+        val after = 0.5 * newVel.lengthSq()
+        return newVel to (after - before)
+    }
+
+    /** Rodrigues rotation of [v] about a unit [axis] by [angleRad]. */
+    fun rotateAroundAxis(v: Vec3d, axis: Vec3d, angleRad: Double): Vec3d {
+        val k = axis.normalized()
+        val c = kotlin.math.cos(angleRad)
+        val s = kotlin.math.sin(angleRad)
+        return v * c + k.cross(v) * s + k * (k.dot(v) * (1.0 - c))
+    }
+
+    /** (#114) Specific orbital energy of a body of [mu] parent, J/kg. */
+    fun specificEnergy(vMps: Double, rMeters: Double, mu: Double): Double {
+        if (rMeters <= 0.0) return 0.0
+        return 0.5 * vMps * vMps - mu / rMeters
+    }
+
     // ---- Propulsion --------------------------------------------------------
 
     /**

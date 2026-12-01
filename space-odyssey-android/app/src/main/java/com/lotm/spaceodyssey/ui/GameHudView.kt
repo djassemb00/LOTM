@@ -16,6 +16,7 @@ import com.lotm.spaceodyssey.game.FlightDomain
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.HudSnapshot
 import com.lotm.spaceodyssey.game.Localization
+import com.lotm.spaceodyssey.game.NavigationSystem
 import com.lotm.spaceodyssey.game.PowerFocus
 import com.lotm.spaceodyssey.game.ProgressionMode
 import com.lotm.spaceodyssey.game.SessionPrivacy
@@ -116,6 +117,17 @@ class GameHudView(
     private var lastLookY = 0f
 
     // Right thumb buttons
+    // (#164, #166, #167) Input safety: debounce for command buttons and a ghost-touch guard.
+    private val lastCommandFireSec = HashMap<String, Float>()
+    private var firstPointerX = 0f
+    private var firstPointerY = 0f
+    private var firstPointerActive = false
+    private var suppressedGhostTouches = 0
+    /** (#191) Real frame duration, so input can be expressed per second. */
+    private var frameDtSec = 1f / 60f
+    private var lastFrameNanos = 0L
+    private var debouncedPresses = 0
+
     private val btnLaser = RectF()
     private val btnMissile = RectF()
     private val btnMine = RectF()
@@ -1568,10 +1580,41 @@ class GameHudView(
         canvas.drawColor(Color.argb(alpha, 165, 243, 252))
     }
 
+    override fun onDraw(canvas: Canvas) {
+        val now = System.nanoTime()
+        if (lastFrameNanos != 0L) {
+            frameDtSec = ((now - lastFrameNanos) * 1e-9f).coerceIn(1f / 240f, 0.25f)
+        }
+        lastFrameNanos = now
+        super.onDraw(canvas)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
         val idx = event.actionIndex
         val pid = event.getPointerId(idx)
+
+        // (#166) A second pointer landing on top of the first, inside the same control, is
+        // the same press reported twice — the classic ghost touch that fired two commands.
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            val x = event.getX(idx)
+            val y = event.getY(idx)
+            if (firstPointerActive && NavigationSystem.isGhostTouch(
+                    firstPointerX, firstPointerY, x, y, resources.displayMetrics.densityDpi.toFloat()
+                )
+            ) {
+                suppressedGhostTouches += 1
+                return true
+            }
+        }
+        if (action == MotionEvent.ACTION_DOWN) {
+            firstPointerX = event.getX(idx)
+            firstPointerY = event.getY(idx)
+            firstPointerActive = true
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            firstPointerActive = false
+        }
 
         when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
@@ -1586,6 +1629,22 @@ class GameHudView(
                 handlePointerUp(pid)
             }
         }
+        return true
+    }
+
+    /**
+     * (#167) Every HUD command button used to fire on `ACTION_DOWN` with no debounce, so a
+     * two-finger gesture could run two commands in the same millisecond. Button commands
+     * are now rate-limited per button id.
+     */
+    private fun commandAllowed(buttonId: String): Boolean {
+        val now = lastSnapshot?.simTimeSec ?: 0f
+        val last = lastCommandFireSec[buttonId] ?: -100f
+        if (!NavigationSystem.mayFireCommand(now, last)) {
+            debouncedPresses += 1
+            return false
+        }
+        lastCommandFireSec[buttonId] = now
         return true
     }
 
@@ -1722,6 +1781,8 @@ class GameHudView(
             btnLaser.contains(x, y) -> {
                 pointerButtons[pid] = "laser"
                 engine.fireLaserHeld = true
+                // (#172) The first press of a held control now has a tactile confirmation.
+                engine.fireHaptic(com.lotm.spaceodyssey.game.HapticPattern.LASER_IMPACT)
                 return
             }
             btnMine.contains(x, y) -> {
@@ -1735,10 +1796,14 @@ class GameHudView(
             btnBoost.contains(x, y) -> {
                 pointerButtons[pid] = "boost"
                 engine.boostHeld = true
+                engine.fireHaptic(com.lotm.spaceodyssey.game.HapticPattern.MISSILE)
                 return
             }
             btnMissile.contains(x, y) -> {
-                engine.fireMissile()
+                if (commandAllowed("missile")) {
+                    engine.fireMissile()
+                    engine.fireHaptic(com.lotm.spaceodyssey.game.HapticPattern.MISSILE)
+                }
                 return
             }
             btnLock.contains(x, y) -> {
@@ -1796,8 +1861,15 @@ class GameHudView(
                 val dy = y - lastLookY
                 lastLookX = x
                 lastLookY = y
+                // (#191) Convert the finger displacement into a rotation *rate* and let
+                // the engine integrate it with the real frame time. Applying the raw pixel
+                // delta per frame made the same drag turn twice as far at 120 fps.
                 val sens = 0.0038f
-                engine.addLookDelta(-dx * sens, -dy * sens)
+                val rateYaw = if (frameDtSec > 0f) (-dx * sens / frameDtSec) else 0f
+                val ratePitch = if (frameDtSec > 0f) (-dy * sens / frameDtSec) else 0f
+                val limitedYaw = NavigationSystem.rotationForFrame(rateYaw, frameDtSec)
+                val limitedPitch = NavigationSystem.rotationForFrame(ratePitch, frameDtSec)
+                engine.addLookDelta(-limitedYaw, -limitedPitch)
             }
         }
     }

@@ -102,4 +102,18 @@ class GpuMesh(data: MeshData) {
             eboId = 0
         }
     }
+
+    /** (#180) Frees the VAO/VBO/EBO owned by this mesh. */
+    fun release() {
+        if (vaoId != 0) {
+            GLES30.glDeleteVertexArrays(1, intArrayOf(vaoId), 0)
+            vaoId = 0
+        }
+        if (vboId != 0 || eboId != 0) {
+            GLES30.glDeleteBuffers(1, intArrayOf(vboId), 0)
+            GLES30.glDeleteBuffers(1, intArrayOf(eboId), 0)
+            vboId = 0
+            eboId = 0
+        }
+    }
 }

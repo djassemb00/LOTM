@@ -9,6 +9,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.opengl.GLSurfaceView
+import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -77,6 +78,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
 
     private var powerManager: PowerManager? = null
     private var vibrator: Vibrator? = null
+    /** (#180) Held so context loss can reach the renderer's real release path. */
+    private var renderer: SpaceRenderer? = null
+    /** (#177) Held while flying so the screen stays on without a UI-level hack only. */
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -109,6 +114,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         gyroSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
         accelSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
         // (#170) Real haptics: the engine hands us an amplitude and a duration, we hand
         // it to the platform vibrator. VIBRATE is declared in the manifest.
@@ -133,10 +139,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         // (#185) Tell the engine up front whether this device can even do gyro flight.
         engine.updateGyroHealth(gyroSensor != null, 0f, engine.gyroEnabled)
 
+        renderer = SpaceRenderer(engine, assets)
         glSurfaceView = GLSurfaceView(this).apply {
             setEGLContextClientVersion(3)
+            // (#180) Keep the context alive across a short pause, but if the platform
+            // takes it away the renderer now rebuilds cleanly instead of drawing through
+            // dead handles. `onContextLost` is wired from onPause below.
             preserveEGLContextOnPause = true
-            setRenderer(SpaceRenderer(engine, assets))
+            setRenderer(renderer)
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         }
 
@@ -167,12 +177,35 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         updateGyroListener(engine.gyroEnabled)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // (#177) A real partial wake lock while flying: FLAG_KEEP_SCREEN_ON alone does not
+        // survive the display timeout on every OEM build.
+        if (wakeLock == null) {
+            wakeLock = powerManager?.newWakeLock(
+                PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ON_AFTER_RELEASE,
+                "SpaceOdyssey:flight"
+            )
+        }
+        runCatching { wakeLock?.acquire(10 * 60 * 1000L) }
+        requestAudioFocus()
+        glSurfaceView.onResume()
+    }
+
     override fun onPause() {
         saveProgress()
         updateGyroListener(false)
         // (#177) If the engine asked for a device-derived pause, honour it here rather
         // than auto-resuming the moment the panel is dismissed.
         if (engine.autoPauseRequested) engine.paused = true
+        // (#181) Hands the GPU memory back before the platform can take the context away,
+        // and reports how many objects will have to be rebuilt.
+        renderer?.let {
+            engine.recreatedResourceCount = it.contextRebuilds
+            it.onContextLost()
+        }
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
         glSurfaceView.onPause()
         super.onPause()
     }
@@ -191,11 +224,43 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         engine.updateDeviceState(batteryPct, batteryCharging, currentThermalC(), lowMemory = true)
     }
 
+    /**
+     * (#173, #174) Real-life interruption handling.
+     *
+     * An incoming call or a Bluetooth headset disconnecting used to be a rule object the
+     * engine never heard about. The platform tells us through audio focus, so that is
+     * what drives the auto-pause now.
+     */
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ->
+                engine.evaluateAutoPause("CALL")
+            AudioManager.AUDIOFOCUS_GAIN ->
+                engine.resumeFromAutoPause()
+        }
+    }
+
+    private var audioManager: AudioManager? = null
+
+    private fun requestAudioFocus() {
+        val am = audioManager ?: return
+        val result = am.requestAudioFocus(
+            audioFocusListener,
+            AudioManager.STREAM_MUSIC,
+            AudioManager.AUDIOFOCUS_GAIN
+        )
+        engine.player.audioFocusGranted = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
     override fun onDestroy() {
         // (#86) Without this the receiver holds the Activity alive across rotations.
         runCatching { unregisterReceiver(batteryReceiver) }
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+        audioManager?.abandonAudioFocus(audioFocusListener)
         super.onDestroy()
     }
+
 
     private fun updateGyroListener(enable: Boolean) {
         val sm = sensorManager ?: return

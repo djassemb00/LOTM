@@ -189,4 +189,20 @@ class ModelGpuMesh(parsed: GlbParser.ParsedGlbModel) {
             }
         }
     }
+
+    /**
+     * (#180) Frees every sub-mesh buffer and texture. The glTF loader allocates a VAO,
+     * two buffers and up to two textures per sub-mesh, so a rebuild that skipped this
+     * leaked tens of megabytes per context loss.
+     */
+    fun release() {
+        for (sub in subMeshes) {
+            GLES30.glDeleteVertexArrays(1, intArrayOf(sub.vaoId), 0)
+            GLES30.glDeleteBuffers(1, intArrayOf(sub.vboId), 0)
+            GLES30.glDeleteBuffers(1, intArrayOf(sub.eboId), 0)
+        }
+        for (tex in textureIds) {
+            if (tex != 0) GLES30.glDeleteTextures(1, intArrayOf(tex), 0)
+        }
+    }
 }

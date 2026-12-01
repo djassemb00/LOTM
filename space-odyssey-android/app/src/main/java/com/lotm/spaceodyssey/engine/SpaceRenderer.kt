@@ -6,6 +6,7 @@ import android.opengl.GLSurfaceView
 import com.lotm.spaceodyssey.game.ActiveComet
 import com.lotm.spaceodyssey.game.CameraMode
 import com.lotm.spaceodyssey.game.DesignConstants
+import com.lotm.spaceodyssey.game.EngineLog
 import com.lotm.spaceodyssey.game.CompanionStar
 import com.lotm.spaceodyssey.game.EnemyFaction
 import com.lotm.spaceodyssey.game.EnvoyKind
@@ -198,7 +199,102 @@ class SpaceRenderer(
         val distanceMeters: Double
     )
 
+    /**
+     * (#180, #181, #182) Real context-loss recovery.
+     *
+     * `onSurfaceCreated` is called again every time the EGL context is destroyed — an
+     * app backgrounded under memory pressure, a GPU driver reset, a display handoff. The
+     * previous code kept the stale program and buffer handles and rebuilt on top of
+     * them, which leaks GPU memory on every occurrence and is the classic cause of a
+     * crash on the *second* resume. Every handle is released first, the rebuild is
+     * counted honestly, and a failed rebuild degrades instead of throwing.
+     */
+    var contextRebuilds: Int = 0
+        private set
+    var contextRebuildFailures: Int = 0
+        private set
+
+    private fun releaseGpuResources(tag: String) {
+        try {
+            for (shader in listOfNotNull(skyboxShader, litShader, planetShader, starShader, fxShader)) {
+                shader.release()
+            }
+        } catch (e: Exception) {
+            contextRebuildFailures += 1
+            EngineLog.warn("Renderer", "shader release failed during $tag", e)
+        }
+        skyboxShader = null
+        litShader = null
+        planetShader = null
+        starShader = null
+        fxShader = null
+
+        val meshes = listOf(skyboxMesh, sphereMesh, ringMesh, unitBoxMesh, octaMesh, roverMesh, evaMesh, landingPadMesh)
+        for (mesh in meshes) {
+            try {
+                mesh?.release()
+            } catch (e: Exception) {
+                contextRebuildFailures += 1
+                EngineLog.warn("Renderer", "mesh release failed during $tag", e)
+            }
+        }
+        skyboxMesh = null
+        sphereMesh = null
+        ringMesh = null
+        unitBoxMesh = null
+        octaMesh = null
+        roverMesh = null
+        evaMesh = null
+        landingPadMesh = null
+        // The glTF models own their own buffers; drop the references so the next
+        // onSurfaceCreated reloads them against the new context instead of drawing
+        // through dead handles.
+        vanguardModel = null
+        racerModel = null
+        cargoTugModel = null
+        dispatcherModel = null
+        valkyrieModel = null
+        titanModel = null
+        courierModel = null
+        challengerModel = null
+        phantomModel = null
+        omenModel = null
+        saucerModel = null
+        zenithModel = null
+        pirateModel = null
+        pirateScoutModel = null
+        pirateRaiderModel = null
+        pirateSpeederModel = null
+        pirateMinerModel = null
+        pirateBossModel = null
+        wingmanModel = null
+        stationModels = arrayOfNulls(7)
+        warpGateModel = null
+        warpGateRingModel = null
+        wreckModels = arrayOfNulls(9)
+        asteroidModels = arrayOfNulls(9)
+        supernovaCygnusModel = null
+        supernovaG292Model = null
+        cometNucleusModel = null
+        dwarfMoltenModel = null
+        missileModel = null
+        missileHeavyModel = null
+        lootCrateModel = null
+        lootSphereModel = null
+    }
+
+    /** (#181) Explicit hook so the Activity can drop GPU state before a known teardown. */
+    fun onContextLost() {
+        releaseGpuResources("context-lost")
+        EngineLog.info("Renderer", "GL context lost — releasing GPU resources")
+    }
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        // A second call means the context was recreated; everything must be rebuilt.
+        if (contextRebuilds > 0 || skyboxShader != null) {
+            releaseGpuResources("rebuild")
+        }
+        contextRebuilds += 1
         GLES30.glClearColor(0.01f, 0.015f, 0.035f, 1f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_CULL_FACE)

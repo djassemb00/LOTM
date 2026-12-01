@@ -1489,6 +1489,18 @@ class PlayerState {
     var fsdCooldownSec: Float = 0f
     /** (#175) True while the platform reports the device is on a charger. */
     var batteryCharging: Boolean = false
+    /** (#173) True while this app holds audio focus. */
+    var audioFocusGranted: Boolean = false
+    /** (#107) Live supercruise ceiling for the current gravity well, m/s. */
+    var supercruiseCeilingMps: Double = 0.0
+    /** (#126) Energy gained from the last gravity assist, J/kg. */
+    var lastSlingshotDeltaJPerKg: Double = 0.0
+    /** (#126) Number of gravity assists performed this run. */
+    var slingshotsPerformed: Int = 0
+    /** (#160) Distance the autopilot still has to close, metres. */
+    var autopilotTargetDistance: Double = 0.0
+    /** (#108) Speed-aware hold distance the autopilot will stop at, metres. */
+    var autopilotApproachHoldMeters: Double = 0.0
     /** (#179) Set by onTrimMemory/onLowMemory; cleared after the visual tier is shed. */
     var lowMemoryFlag: Boolean = false
 
@@ -2775,7 +2787,9 @@ data class HudSnapshot(
     // Section 19 HUD Snapshot Fields — Multiplayer & Cloud Services (grouped)
     val networkHud: NetworkHudSnapshot = NetworkHudSnapshot(),
     // Section 20 HUD Snapshot Fields — Performance & Compatibility (grouped)
-    val perfHud: PerformanceHudSnapshot = PerformanceHudSnapshot()
+    val perfHud: PerformanceHudSnapshot = PerformanceHudSnapshot(),
+    /** (#167) Simulation clock, used by the HUD to debounce command buttons. */
+    val simTimeSec: Float = 0f
 )
 /** Section 12 HUD group: station docking, megastructures & living-station state. */
 data class StationHudSnapshot(
