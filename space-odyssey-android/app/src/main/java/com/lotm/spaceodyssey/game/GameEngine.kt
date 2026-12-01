@@ -4420,7 +4420,7 @@ class GameEngine(
             occludedByBody = occluded
         )
         if (verdict != LockVerdict.HELD) lockedTargetId = null
-        player.lockLossReason = verdict.nameEn
+        player.lockLossReason = verdict.reasonEn
         return Localization.text(
             language,
             if (verdict == LockVerdict.HELD) "🔒 مقفل: ${enemy?.nameAr}" else "🔒 ${verdict.reasonAr}",
