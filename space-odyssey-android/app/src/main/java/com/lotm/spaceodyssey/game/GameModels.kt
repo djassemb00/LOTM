@@ -3277,7 +3277,10 @@ enum class MegastructureKind(val nameAr: String, val nameEn: String) {
     ANTIMATTER_PLANT("مصنع طاقة مضادة", "Antimatter Plant"),
     HABITAT_BIODOME("قبة حيوية زجاجية", "Glass Biodome Park"),
     HYPERLANE_RING("حلقة تسريع فضائي", "Accelerator Ring"),
-    CATHEDRAL_HULK("بناء أثري ميت بمقياس كوكبي", "Planet-Scale Dead Megalith")
+    CATHEDRAL_HULK("بناء أثري ميت بمقياس كوكبي", "Planet-Scale Dead Megalith"),
+    VON_NEUMANN("مصنع ذاتي التكرار", "Self-Replicating Foundry"),
+    PIRATE_STRONGHOLD("قاعدة قراصنة محصنة", "Fortified Pirate Stronghold"),
+    DERELICT_DREADNOUGHT("بارجة حطام عملاقة", "Derelict Dreadnought")
 }
 
 /** (#562, #595) Capital ship graveyard / split station derelict. */
@@ -3301,7 +3304,7 @@ class ContainmentFacility(
     val nameEn: String,
     var pos: Vec3d,
     val isAntimatter: Boolean,
-    val outputPct: Float = 100f,
+    var outputPct: Float = 100f,
     var breached: Boolean = false,
     val dangerLevel: Int = 3
 )
@@ -3372,7 +3375,7 @@ class ApproachBeacon(
     val id: String,
     val stationId: String,
     var pos: Vec3d,
-    val pulsePhase: Float = 0f,
+    var pulsePhase: Float = 0f,
     val rangeIndex: Int = 0
 )
 
@@ -3391,7 +3394,7 @@ class CargoArm(
     var pos: Vec3d,
     val stationId: String,
     var travelFraction: Float = 0f,
-    val direction: Int = 1,
+    var direction: Int = 1,
     val spanMeters: Double = 900.0
 )
 
@@ -3451,7 +3454,7 @@ class HyperlaneRing(
     var pos: Vec3d,
     val targetPos: Vec3d,
     val boostSpeedMps: Double,
-    val cooldown: Float = 0f
+    var cooldown: Float = 0f
 )
 
 /** (#585) Von Neumann foundry chewing an asteroid belt. */

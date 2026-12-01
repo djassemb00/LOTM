@@ -12,6 +12,7 @@ import com.lotm.spaceodyssey.game.FireGroup
 import com.lotm.spaceodyssey.game.FlightDomain
 import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.LocalNebulaCloud
+import com.lotm.spaceodyssey.game.MegastructureKind
 import com.lotm.spaceodyssey.game.MajorFaction
 import com.lotm.spaceodyssey.game.Moon
 import com.lotm.spaceodyssey.game.NaturalWormhole

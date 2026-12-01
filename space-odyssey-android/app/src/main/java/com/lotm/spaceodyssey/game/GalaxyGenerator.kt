@@ -2107,7 +2107,7 @@ object GalaxyGenerator {
                     litWindowsPct = (45 + rng.nextInt(55)).coerceAtMost(100),
                     boomFactorPct = when (sys.econState) {
                         SystemEconState.BOOM -> 25
-                        SystemEconState.DEPRESSION -> -30
+                        SystemEconState.LOCKDOWN -> -30
                         else -> 0
                     }
                 )
@@ -2503,7 +2503,7 @@ object GalaxyGenerator {
             sys.megastructures.add(
                 Megastructure(
                     id = "pirate_base_${sys.id}",
-                    kind = MegastructureKind.VON_NEUMANN,
+                    kind = MegastructureKind.PIRATE_STRONGHOLD,
                     nameAr = "قاعدة قراصنة محصنة",
                     nameEn = "Fortified Pirate Base",
                     anchorId = sys.id,

@@ -28,6 +28,7 @@ import com.lotm.spaceodyssey.game.HaulContract
 import com.lotm.spaceodyssey.game.OreGrade
 import com.lotm.spaceodyssey.game.MiningLaserType
 import com.lotm.spaceodyssey.game.PlayerModuleKind
+import com.lotm.spaceodyssey.game.MegastructureKind
 import com.lotm.spaceodyssey.game.StationConcourse
 import com.lotm.spaceodyssey.game.PassengerContract
 import com.lotm.spaceodyssey.game.RareGood

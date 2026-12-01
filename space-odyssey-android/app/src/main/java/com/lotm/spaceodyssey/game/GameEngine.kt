@@ -9246,7 +9246,7 @@ class GameEngine(
         for (pop in sys.stationPopulations) {
             val target = when (sys.econState) {
                 SystemEconState.BOOM -> 88
-                SystemEconState.DEPRESSION -> 42
+                SystemEconState.LOCKDOWN -> 42
                 else -> 68
             }
             pop.litWindowsPct += ((target - pop.litWindowsPct) * dt * 0.05f).toInt().let {
@@ -9341,7 +9341,7 @@ class GameEngine(
             // (#551) Must physically thread the slot: within ~1.6 station radii and roughly aligned.
             val fwd = player.orientation.forwardDouble()
             val toStation = (st.pos - player.pos).normalized()
-            val alignment = toStation.dot(fwd)
+            val alignmentF = (toStation.dot(fwd)).toFloat()
             if (dist > slotRadius * 2.4) {
                 return Localization.text(
                     language,
@@ -9349,12 +9349,12 @@ class GameEngine(
                     "Approach the mail slot — ${(dist / 1000).toInt()} km out"
                 )
             }
-            if (alignment < 0.72) {
-                seq.alignedPct = (alignment * 100f).coerceIn(0f, 100f)
+            if (alignmentF < 0.72f) {
+                seq.alignedPct = (alignmentF * 100f).coerceIn(0f, 100f)
                 return Localization.text(
                     language,
-                    "حاذِ فتحة الإرساء! الزاوية الحالية ${(alignment * 100).toInt()}%",
-                    "Align with the mail slot! Current alignment ${(alignment * 100).toInt()}%"
+                    "حاذِ فتحة الإرساء! الزاوية الحالية ${(alignmentF * 100).toInt()}%",
+                    "Align with the mail slot! Current alignment ${(alignmentF * 100).toInt()}%"
                 )
             }
             // (#557) Match the station's rotation or get bounced with a fine.
@@ -9804,7 +9804,7 @@ class GameEngine(
             val cost = tons * depot.pricePerTon
             if (player.credits < cost) return Localization.text(language, "تكلفة التزود $cost CR", "Refuel costs $cost CR")
             player.credits -= cost
-            player.fuel = (player.fuel + tons * 2.0).coerceAtMost(player.maxFuel)
+            player.fuel = (player.fuel + tons * 2f).coerceAtMost(player.maxFuel)
             depot.fuelStockTons -= tons
             player.depotRefuels += 1
             soundEngine?.playClick()
