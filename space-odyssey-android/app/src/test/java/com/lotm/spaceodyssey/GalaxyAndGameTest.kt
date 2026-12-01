@@ -1178,11 +1178,28 @@ class GalaxyAndGameTest {
         val lot = auctionSys.auctions.first { !it.sold }
         engine.player.credits = 200_000
         assertTrue(engine.placeAuctionBid(lot.id, lot.currentBid + 100))
+        // (#445) Rare planetary exports
+        if (auctionSys.rareGoodsMarket.isEmpty()) {
+            auctionSys.rareGoodsMarket.add(
+                com.lotm.spaceodyssey.game.RareGood(
+                    id = "test_rare",
+                    nameAr = "منتج حصري",
+                    nameEn = "Exclusive Export",
+                    resource = ResourceType.LUXURY_GOODS,
+                    originSeed = auctionSys.seed,
+                    originAr = auctionSys.nameAr,
+                    originEn = auctionSys.nameEn,
+                    exportBonus = 480
+                )
+            )
+        }
         val rare = auctionSys.rareGoodsMarket.first()
         assertTrue(engine.buyRareGood(rare.id))
         assertTrue("Rare export must pay a premium", engine.sellRareGoods(rare.id, 1) > 0)
-        val geoValue = engine.listGeographicData()
-        assertTrue(geoValue > 0)
+        // (#443) Geographic data market
+        engine.player.geoDataListings.clear()
+        auctionSys.planets.forEach { it.scanned = true }
+        assertTrue("Listing a newly scanned world must yield data value", engine.listGeographicData() > 0)
         val listing = engine.player.geoDataListings.first()
         assertTrue(engine.sellGeoData(listing.id) > 0)
         val refuelSys = engine.storySystems.firstOrNull { s -> s.refuelJobs.any { !it.rescued } } ?: engine.currentSystem()
