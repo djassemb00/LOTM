@@ -3583,8 +3583,10 @@ class GalaxyAndGameTest {
         assertTrue(engine.publishWebPortal(false).isNotEmpty())
         assertFalse(engine.player.webPortal.enabled)
 
-        // 48. Heartbeat keeps the session alive
-        repeat(12) { engine.update(0.05f) }
+        // 48. Heartbeat keeps the session alive (latency pings refresh every second)
+        engine.setSoloMode(false, false)
+        engine.startWingSession(3)
+        repeat(40) { engine.update(0.05f) }
         assertTrue(engine.player.netPings > 0)
         assertTrue(engine.player.sessionSeconds > 0f)
 
