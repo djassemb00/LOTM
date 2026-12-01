@@ -892,6 +892,239 @@ object SaveManager {
         root.put("trfRivals", trfRivalArr)
 
         // ------------------------------------------------------------------
+        // Section 20: Performance, Compatibility & Engineering Quality (951-1000)
+        // ------------------------------------------------------------------
+        root.put("perfBackend", player.graphicsBackend.name)
+        root.put("perfTextureFormat", player.textureCompression.format)
+        root.put("perfVramBefore", player.textureCompression.vramMbBefore.toDouble())
+        root.put("perfVramAfter", player.textureCompression.vramMbAfter.toDouble())
+        root.put("perfHaptics", player.haptics.enabled)
+        root.put("perfHapticsIntensity", player.haptics.intensityPct.toDouble())
+        root.put("perfHapticPulses", player.haptics.totalPulses)
+        root.put("perfTargetFps", player.frameRate.targetFps)
+        root.put("perfBatterySaver", player.frameRate.batterySaver)
+        root.put("perfCappedFrames", player.frameRate.cappedFrames)
+        root.put("perfTelemetryOverlay", player.perfTelemetry.overlayVisible)
+        root.put("perfCloudBackupExports", player.jsonBackup.exportedCount)
+        root.put("perfCloudBackupImports", player.jsonBackup.importedCount)
+        root.put("perfBackupName", player.jsonBackup.lastExportName)
+        root.put("perfBackupDay", player.jsonBackup.lastExportDay)
+        root.put("perfPreserveEgl", player.eglContext.preserveContext)
+        root.put("perfContextLost", player.eglContext.contextLostCount)
+        root.put("perfContextRestored", player.eglContext.contextRestoredCount)
+        root.put("perfAutoPauseEnabled", player.autoPause.enabled)
+        root.put("perfAutoPauseCount", player.autoPause.pauseCount)
+        root.put("perfAutoPauseBattery", player.autoPause.lowBatteryThresholdPct)
+        root.put("perfThrottleEnabled", player.throttleProfile.inStationThrottleEnabled)
+        root.put("perfStationFps", player.throttleProfile.stationFps)
+        root.put("perfMenuFps", player.throttleProfile.menuFps)
+        root.put("perfSpaceFps", player.throttleProfile.spaceFps)
+        root.put("perfInsetLeft", player.safeInsets.insetLeftPx)
+        root.put("perfInsetTop", player.safeInsets.insetTopPx)
+        root.put("perfInsetRight", player.safeInsets.insetRightPx)
+        root.put("perfInsetBottom", player.safeInsets.insetBottomPx)
+        root.put("perfNotch", player.safeInsets.notchDetected)
+        root.put("perfTalkBack", player.accessibility.talkBackEnabled)
+        root.put("perfContrastMode", player.accessibility.contrastModeEnabled)
+        root.put("perfLargeText", player.accessibility.largeTextEnabled)
+        root.put("perfSchemaVersion", player.saveSchema.schemaVersion)
+        root.put("perfSchemaMigrations", player.saveSchema.migrationsRun)
+        root.put("perfSchemaRepaired", player.saveSchema.corruptedFieldsRepaired)
+        root.put("perfBundleEnabled", player.packaging.bundleEnabled)
+        root.put("perfR8Full", player.packaging.r8FullMode)
+        root.put("perfSignedRelease", player.packaging.signedRelease)
+        root.put("perfKeystoreAlias", player.packaging.keystoreAlias)
+        root.put("perfCrashReporting", player.crashReporting.enabled)
+        root.put("perfCrashCount", player.crashReporting.crashCount)
+        root.put("perfCrashExported", player.crashReporting.logsExported)
+        root.put("perfStreamUsageMb", player.assetStreaming.currentUsageMb.toDouble())
+        root.put("perfStreamBudgetMb", player.assetStreaming.memoryBudgetMb.toDouble())
+        root.put("perfShaderVendor", player.shaderCompat.vendor)
+        root.put("perfShaderFallback", player.shaderCompat.precisionFallbackActive)
+        root.put("perfSpatialGrid", player.spatialIndex.gridCells)
+        root.put("perfSpatialObjects", player.spatialIndex.objectsIndexed)
+        root.put("perfFixedHz", player.fixedTimestep.fixedHz)
+        root.put("perfTotalPhysicsSteps", player.fixedTimestep.totalSteps)
+        root.put("perfQuatRenormalisations", player.quaternionHygiene.renormalisations)
+        root.put("perfStrictMode", player.strictMode.enabled)
+        root.put("perfStrictBlocked", player.strictMode.violationsBlocked)
+        root.put("perfLeakOpenHandles", player.leakAudit.openHandles)
+        root.put("perfLeakFixed", player.leakAudit.leaksFixed)
+        root.put("perfGyroCalibrated", player.gyroCalibration.calibrated)
+        root.put("perfGyroDrift", player.gyroCalibration.driftDegPerSec.toDouble())
+        root.put("perfMultiTouchMax", player.multiTouch.maxPointers)
+        root.put("perfKdocCoverage", player.kdocCoverage.documentedSymbols)
+        root.put("perfLowRam", player.lowMemoryGuard.deviceRamGb.toDouble())
+        root.put("perfLowRamDowngrade", player.lowMemoryGuard.downgradeActive)
+        root.put("perfThumbnails", player.thumbnailCache.registered)
+        root.put("perfDebugConsole", player.debugConsole.enabled)
+        root.put("perfFloatingShifts", player.floatingOrigin.shiftsPerformed)
+        root.put("perfRtlChecks", player.rtlAudit.layoutsChecked)
+        root.put("perfThermalLevel", player.thermalMonitor.statusLevel)
+        root.put("perfThermalTemp", player.thermalMonitor.temperatureC.toDouble())
+        root.put("perfStressRuns", player.stressTest.completedRuns)
+        root.put("perfStressHours", player.stressTest.simulatedHours.toDouble())
+        root.put("perfAppVersion", player.settingsHub.appVersion)
+        root.put("perfUpdateChannel", player.settingsHub.updateChannel)
+        root.put("perfDiagnosticsRuns", player.settingsHub.diagnosticsRuns)
+        root.put("perfFramesSampled", player.perfFramesSampled)
+        root.put("perfPauseEvents", player.perfPauseEvents)
+
+        val perfGraphics = JSONObject().apply {
+            put("quality", player.graphicsSettings.quality.name)
+            put("shadows", player.graphicsSettings.shadowsEnabled)
+            put("shadowSize", player.graphicsSettings.shadowMapSize)
+            put("particles", player.graphicsSettings.particlesEnabled)
+            put("particleBudget", player.graphicsSettings.particleBudget)
+            put("postFx", player.graphicsSettings.postProcessing)
+            put("bloom", player.graphicsSettings.bloomEnabled)
+            put("motionBlur", player.graphicsSettings.motionBlurEnabled)
+            put("skybox", player.graphicsSettings.skyboxDetail)
+            put("texQuality", player.graphicsSettings.textureQuality)
+            put("aniso", player.graphicsSettings.anisotropicFiltering)
+            put("msaa", player.graphicsSettings.antiAliasingMsaa)
+        }
+        root.put("perfGraphics", perfGraphics)
+
+        val perfSlotsArr = JSONArray()
+        for (s in player.saveSlots) {
+            perfSlotsArr.put(JSONObject().apply {
+                put("index", s.index)
+                put("labelAr", s.labelAr)
+                put("labelEn", s.labelEn)
+                put("used", s.used)
+                put("day", s.day)
+                put("credits", s.credits)
+                put("level", s.level)
+                put("sizeKb", s.sizeKb)
+                put("savedAt", s.savedAtEpochSec)
+            })
+        }
+        root.put("perfSaveSlots", perfSlotsArr)
+
+        val perfHistoryArr = JSONArray()
+        for (h in player.autoSaveHistory) {
+            perfHistoryArr.put(JSONObject().apply {
+                put("id", h.id)
+                put("day", h.day)
+                put("reasonAr", h.reasonAr)
+                put("reasonEn", h.reasonEn)
+                put("restored", h.restored)
+                put("sizeKb", h.sizeKb)
+            })
+        }
+        root.put("perfAutoSaveHistory", perfHistoryArr)
+
+        val perfRestoreArr = JSONArray()
+        for (r in player.restorePoints) {
+            perfRestoreArr.put(JSONObject().apply {
+                put("id", r.id)
+                put("labelAr", r.labelAr)
+                put("labelEn", r.labelEn)
+                put("day", r.day)
+                put("credits", r.credits)
+                put("hull", r.hullPct.toDouble())
+                put("reasonAr", r.reasonAr)
+                put("reasonEn", r.reasonEn)
+                put("used", r.used)
+            })
+        }
+        root.put("perfRestorePoints", perfRestoreArr)
+
+        val perfCrashArr = JSONArray()
+        for (c in player.crashLogs) {
+            perfCrashArr.put(JSONObject().apply {
+                put("id", c.id)
+                put("day", c.timestampDay)
+                put("reasonAr", c.reasonAr)
+                put("reasonEn", c.reasonEn)
+                put("stack", c.stackSnippet)
+                put("fatal", c.fatal)
+                put("exported", c.exported)
+            })
+        }
+        root.put("perfCrashLogs", perfCrashArr)
+
+        val perfPacksArr = JSONArray()
+        for (p in player.assetPacks) {
+            perfPacksArr.put(JSONObject().apply {
+                put("id", p.id)
+                put("nameAr", p.nameAr)
+                put("nameEn", p.nameEn)
+                put("sizeMb", p.sizeMb.toDouble())
+                put("installed", p.installed)
+                put("downloadable", p.downloadable)
+                put("pct", p.downloadPct.toDouble())
+                put("version", p.version)
+            })
+        }
+        root.put("perfAssetPacks", perfPacksArr)
+
+        val perfTestsArr = JSONArray()
+        for (t in player.testSuites) {
+            perfTestsArr.put(JSONObject().apply {
+                put("id", t.id)
+                put("nameAr", t.nameAr)
+                put("nameEn", t.nameEn)
+                put("kind", t.kind)
+                put("tests", t.tests)
+                put("passed", t.passed)
+                put("failed", t.failed)
+            })
+        }
+        root.put("perfTestSuites", perfTestsArr)
+
+        val perfAssetsArr = JSONArray()
+        for (a in player.assetValidations) {
+            perfAssetsArr.put(JSONObject().apply {
+                put("asset", a.asset)
+                put("lod", a.hasLod)
+                put("axis", a.axisConventionOk)
+                put("winding", a.balancedWinding)
+                put("triangles", a.triangles)
+            })
+        }
+        root.put("perfAssetValidations", perfAssetsArr)
+
+        val perfLodArr = JSONArray()
+        for (l in player.lodTiers) {
+            perfLodArr.put(JSONObject().apply {
+                put("family", l.meshFamily)
+                put("tiers", l.tierCount)
+                put("active", l.activeTier)
+                put("full", l.fullTriangles)
+                put("drawn", l.drawnTriangles)
+            })
+        }
+        root.put("perfLod", perfLodArr)
+
+        val perfLayoutArr = JSONArray()
+        for (l in player.aspectLayouts) {
+            perfLayoutArr.put(JSONObject().apply {
+                put("ratio", l.ratioLabel)
+                put("width", l.widthDp)
+                put("height", l.heightDp)
+                put("hudScale", l.hudScale.toDouble())
+                put("columns", l.columns)
+                put("foldable", l.foldable)
+                put("passed", l.passed)
+            })
+        }
+        root.put("perfAspectLayouts", perfLayoutArr)
+
+        val perfLocaleArr = JSONArray()
+        for (l in player.localisationAudit) {
+            perfLocaleArr.put(JSONObject().apply {
+                put("key", l.key)
+                put("ar", l.hasArabic)
+                put("en", l.hasEnglish)
+                put("mixed", l.mixedScript)
+                put("verified", l.verified)
+            })
+        }
+        root.put("perfLocaleAudit", perfLocaleArr)
+
+        // ------------------------------------------------------------------
         // Section 19: Multiplayer & Cloud Services (901-950)
         // ------------------------------------------------------------------
         root.put("netOnline", player.networkOnline)
@@ -2884,6 +3117,273 @@ object SaveManager {
                         grudgeLevel = o.optInt("grudge", 1),
                         defeatsSuffered = o.optInt("defeats", 0),
                         bountyOnPlayer = o.optInt("bounty", 0)
+                    )
+                )
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Section 20: Performance, Compatibility & Engineering Quality (951-1000)
+        // ------------------------------------------------------------------
+        player.graphicsBackend = GraphicsBackend.entries
+            .firstOrNull { it.name == root.optString("perfBackend", "OPENGL_ES_3") } ?: GraphicsBackend.OPENGL_ES_3
+        player.textureCompression.format = root.optString("perfTextureFormat", "ASTC")
+        player.textureCompression.vramMbBefore = root.optDouble("perfVramBefore", 480.0).toFloat()
+        player.textureCompression.vramMbAfter = root.optDouble("perfVramAfter", 144.0).toFloat()
+        player.haptics.enabled = root.optBoolean("perfHaptics", true)
+        player.haptics.intensityPct = root.optDouble("perfHapticsIntensity", 70.0).toFloat()
+        player.haptics.totalPulses = root.optInt("perfHapticPulses", 0)
+        player.frameRate.targetFps = root.optInt("perfTargetFps", 60)
+        player.frameRate.selectedFps = player.frameRate.targetFps
+        player.frameRate.batterySaver = root.optBoolean("perfBatterySaver", false)
+        player.frameRate.cappedFrames = root.optLong("perfCappedFrames", 0L)
+        player.perfTelemetry.overlayVisible = root.optBoolean("perfTelemetryOverlay", false)
+        player.jsonBackup.exportedCount = root.optInt("perfCloudBackupExports", 0)
+        player.jsonBackup.importedCount = root.optInt("perfCloudBackupImports", 0)
+        player.jsonBackup.lastExportName = root.optString("perfBackupName", "")
+        player.jsonBackup.lastExportDay = root.optInt("perfBackupDay", 0)
+        player.eglContext.preserveContext = root.optBoolean("perfPreserveEgl", true)
+        player.eglContext.contextLostCount = root.optInt("perfContextLost", 0)
+        player.eglContext.contextRestoredCount = root.optInt("perfContextRestored", 0)
+        player.autoPause.enabled = root.optBoolean("perfAutoPauseEnabled", true)
+        player.autoPause.pauseCount = root.optInt("perfAutoPauseCount", 0)
+        player.autoPause.lowBatteryThresholdPct = root.optInt("perfAutoPauseBattery", 5)
+        player.throttleProfile.inStationThrottleEnabled = root.optBoolean("perfThrottleEnabled", true)
+        player.throttleProfile.stationFps = root.optInt("perfStationFps", 30)
+        player.throttleProfile.menuFps = root.optInt("perfMenuFps", 24)
+        player.throttleProfile.spaceFps = root.optInt("perfSpaceFps", 60)
+        player.safeInsets.insetLeftPx = root.optInt("perfInsetLeft", 0)
+        player.safeInsets.insetTopPx = root.optInt("perfInsetTop", 0)
+        player.safeInsets.insetRightPx = root.optInt("perfInsetRight", 0)
+        player.safeInsets.insetBottomPx = root.optInt("perfInsetBottom", 0)
+        player.safeInsets.notchDetected = root.optBoolean("perfNotch", false)
+        player.accessibility.talkBackEnabled = root.optBoolean("perfTalkBack", false)
+        player.accessibility.contrastModeEnabled = root.optBoolean("perfContrastMode", false)
+        player.accessibility.largeTextEnabled = root.optBoolean("perfLargeText", false)
+        player.saveSchema.schemaVersion = root.optInt("perfSchemaVersion", 20)
+        player.saveSchema.migrationsRun = root.optInt("perfSchemaMigrations", 0)
+        player.saveSchema.corruptedFieldsRepaired = root.optInt("perfSchemaRepaired", 0)
+        player.packaging.bundleEnabled = root.optBoolean("perfBundleEnabled", true)
+        player.packaging.r8FullMode = root.optBoolean("perfR8Full", true)
+        player.packaging.signedRelease = root.optBoolean("perfSignedRelease", false)
+        player.packaging.keystoreAlias = root.optString("perfKeystoreAlias", "")
+        player.crashReporting.enabled = root.optBoolean("perfCrashReporting", true)
+        player.crashReporting.crashCount = root.optInt("perfCrashCount", 0)
+        player.crashReporting.logsExported = root.optInt("perfCrashExported", 0)
+        player.assetStreaming.currentUsageMb = root.optDouble("perfStreamUsageMb", 120.0).toFloat()
+        player.assetStreaming.memoryBudgetMb = root.optDouble("perfStreamBudgetMb", 420.0).toFloat()
+        player.shaderCompat.vendor = root.optString("perfShaderVendor", "Mali")
+        player.shaderCompat.precisionFallbackActive = root.optBoolean("perfShaderFallback", false)
+        player.spatialIndex.gridCells = root.optInt("perfSpatialGrid", 0)
+        player.spatialIndex.objectsIndexed = root.optInt("perfSpatialObjects", 0)
+        player.fixedTimestep.fixedHz = root.optInt("perfFixedHz", 60)
+        player.fixedTimestep.totalSteps = root.optLong("perfTotalPhysicsSteps", 0L)
+        player.quaternionHygiene.renormalisations = root.optLong("perfQuatRenormalisations", 0L)
+        player.strictMode.enabled = root.optBoolean("perfStrictMode", true)
+        player.strictMode.violationsBlocked = root.optInt("perfStrictBlocked", 0)
+        player.leakAudit.openHandles = root.optInt("perfLeakOpenHandles", 0)
+        player.leakAudit.leaksFixed = root.optInt("perfLeakFixed", 0)
+        player.gyroCalibration.calibrated = root.optBoolean("perfGyroCalibrated", false)
+        player.gyroCalibration.driftDegPerSec = root.optDouble("perfGyroDrift", 0.0).toFloat()
+        player.multiTouch.maxPointers = root.optInt("perfMultiTouchMax", 10)
+        player.kdocCoverage.documentedSymbols = root.optInt("perfKdocCoverage", 0)
+        player.lowMemoryGuard.deviceRamGb = root.optDouble("perfLowRam", 4.0).toFloat()
+        player.lowMemoryGuard.downgradeActive = root.optBoolean("perfLowRamDowngrade", false)
+        player.thumbnailCache.registered = root.optInt("perfThumbnails", 0)
+        player.debugConsole.enabled = root.optBoolean("perfDebugConsole", false)
+        player.floatingOrigin.shiftsPerformed = root.optInt("perfFloatingShifts", 0)
+        player.rtlAudit.layoutsChecked = root.optInt("perfRtlChecks", 0)
+        player.thermalMonitor.statusLevel = root.optInt("perfThermalLevel", 0)
+        player.thermalMonitor.temperatureC = root.optDouble("perfThermalTemp", 38.0).toFloat()
+        player.stressTest.completedRuns = root.optInt("perfStressRuns", 0)
+        player.stressTest.simulatedHours = root.optDouble("perfStressHours", 0.0).toFloat()
+        player.settingsHub.appVersion = root.optString("perfAppVersion", "1.0.0")
+        player.settingsHub.updateChannel = root.optString("perfUpdateChannel", "STABLE")
+        player.settingsHub.diagnosticsRuns = root.optInt("perfDiagnosticsRuns", 0)
+        player.perfFramesSampled = root.optLong("perfFramesSampled", 0L)
+        player.perfPauseEvents = root.optInt("perfPauseEvents", 0)
+
+        root.optJSONObject("perfGraphics")?.let { o ->
+            player.graphicsSettings.quality = RenderQualityTier.entries
+                .firstOrNull { it.name == o.optString("quality", "HIGH") } ?: RenderQualityTier.HIGH
+            player.renderQuality = player.graphicsSettings.quality
+            player.graphicsSettings.shadowsEnabled = o.optBoolean("shadows", true)
+            player.graphicsSettings.shadowMapSize = o.optInt("shadowSize", 2_048)
+            player.graphicsSettings.particlesEnabled = o.optBoolean("particles", true)
+            player.graphicsSettings.particleBudget = o.optInt("particleBudget", 6_000)
+            player.graphicsSettings.postProcessing = o.optBoolean("postFx", true)
+            player.graphicsSettings.bloomEnabled = o.optBoolean("bloom", true)
+            player.graphicsSettings.motionBlurEnabled = o.optBoolean("motionBlur", false)
+            player.graphicsSettings.skyboxDetail = o.optInt("skybox", 2)
+            player.graphicsSettings.textureQuality = o.optInt("texQuality", 3)
+            player.graphicsSettings.anisotropicFiltering = o.optInt("aniso", 4)
+            player.graphicsSettings.antiAliasingMsaa = o.optInt("msaa", 4)
+        }
+        root.optJSONArray("perfSaveSlots")?.let { arr ->
+            player.saveSlots.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.saveSlots.add(
+                    SaveSlotInfo(
+                        index = o.optInt("index", i + 1),
+                        labelAr = o.optString("labelAr"),
+                        labelEn = o.optString("labelEn"),
+                        used = o.optBoolean("used", false),
+                        day = o.optInt("day", 0),
+                        credits = o.optInt("credits", 0),
+                        level = o.optInt("level", 1),
+                        savedAtEpochSec = o.optLong("savedAt", 0L),
+                        sizeKb = o.optInt("sizeKb", 0)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("perfAutoSaveHistory")?.let { arr ->
+            player.autoSaveHistory.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.autoSaveHistory.add(
+                    AutoSaveHistoryEntry(
+                        id = o.optInt("id", i),
+                        day = o.optInt("day", 1),
+                        reasonAr = o.optString("reasonAr"),
+                        reasonEn = o.optString("reasonEn"),
+                        restored = o.optBoolean("restored", false),
+                        sizeKb = o.optInt("sizeKb", 240)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("perfRestorePoints")?.let { arr ->
+            player.restorePoints.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.restorePoints.add(
+                    RestorePoint(
+                        id = o.optInt("id", i),
+                        labelAr = o.optString("labelAr"),
+                        labelEn = o.optString("labelEn"),
+                        day = o.optInt("day", 1),
+                        credits = o.optInt("credits", 0),
+                        hullPct = o.optDouble("hull", 100.0).toFloat(),
+                        reasonAr = o.optString("reasonAr"),
+                        reasonEn = o.optString("reasonEn"),
+                        used = o.optBoolean("used", false)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("perfCrashLogs")?.let { arr ->
+            player.crashLogs.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.crashLogs.add(
+                    CrashLogEntry(
+                        id = o.optInt("id", i),
+                        timestampDay = o.optInt("day", 1),
+                        reasonAr = o.optString("reasonAr"),
+                        reasonEn = o.optString("reasonEn"),
+                        stackSnippet = o.optString("stack"),
+                        fatal = o.optBoolean("fatal", false),
+                        exported = o.optBoolean("exported", false)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("perfAssetPacks")?.let { arr ->
+            player.assetPacks.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.assetPacks.add(
+                    AssetPackState(
+                        id = o.optString("id"),
+                        nameAr = o.optString("nameAr"),
+                        nameEn = o.optString("nameEn"),
+                        sizeMb = o.optDouble("sizeMb", 100.0).toFloat(),
+                        installed = o.optBoolean("installed", false),
+                        downloadable = o.optBoolean("downloadable", true),
+                        downloadPct = o.optDouble("pct", 0.0).toFloat(),
+                        version = o.optInt("version", 1)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("perfTestSuites")?.let { arr ->
+            player.testSuites.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.testSuites.add(
+                    TestSuiteState(
+                        id = o.optString("id"),
+                        nameAr = o.optString("nameAr"),
+                        nameEn = o.optString("nameEn"),
+                        kind = o.optString("kind"),
+                        tests = o.optInt("tests", 0),
+                        passed = o.optInt("passed", 0),
+                        failed = o.optInt("failed", 0)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("perfAssetValidations")?.let { arr ->
+            player.assetValidations.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.assetValidations.add(
+                    AssetValidationRow(
+                        asset = o.optString("asset"),
+                        hasLod = o.optBoolean("lod", true),
+                        axisConventionOk = o.optBoolean("axis", true),
+                        balancedWinding = o.optBoolean("winding", true),
+                        triangles = o.optInt("triangles", 0)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("perfLod")?.let { arr ->
+            player.lodTiers.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.lodTiers.add(
+                    LodTierState(
+                        meshFamily = o.optString("family"),
+                        tierCount = o.optInt("tiers", 4),
+                        activeTier = o.optInt("active", 0),
+                        fullTriangles = o.optInt("full", 12_000),
+                        drawnTriangles = o.optInt("drawn", 12_000)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("perfAspectLayouts")?.let { arr ->
+            player.aspectLayouts.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.aspectLayouts.add(
+                    AspectLayout(
+                        ratioLabel = o.optString("ratio"),
+                        widthDp = o.optInt("width", 2_340),
+                        heightDp = o.optInt("height", 1_080),
+                        hudScale = o.optDouble("hudScale", 1.0).toFloat(),
+                        columns = o.optInt("columns", 2),
+                        foldable = o.optBoolean("foldable", false),
+                        passed = o.optBoolean("passed", false),
+                        tested = o.optBoolean("passed", false)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("perfLocaleAudit")?.let { arr ->
+            player.localisationAudit.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.localisationAudit.add(
+                    LocalisationAudit(
+                        key = o.optString("key"),
+                        hasArabic = o.optBoolean("ar", true),
+                        hasEnglish = o.optBoolean("en", true),
+                        mixedScript = o.optBoolean("mixed", false),
+                        verified = o.optBoolean("verified", false)
                     )
                 )
             }

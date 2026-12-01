@@ -8,6 +8,9 @@ import com.lotm.spaceodyssey.audio.MusicMood
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.game.CameraRigMode
 import com.lotm.spaceodyssey.game.NetTransport
+import com.lotm.spaceodyssey.game.GraphicsBackend
+import com.lotm.spaceodyssey.game.HapticPattern
+import com.lotm.spaceodyssey.game.RenderQualityTier
 import com.lotm.spaceodyssey.game.AlignmentAxis
 import com.lotm.spaceodyssey.game.CrewRole
 import com.lotm.spaceodyssey.game.PerformanceGrade
@@ -3640,6 +3643,390 @@ class GalaxyAndGameTest {
         assertEquals(engine.player.webPortal.enabled, restored.player.webPortal.enabled)
         assertEquals(engine.player.playGames.gamerTag, restored.player.playGames.gamerTag)
         assertEquals(engine.player.crossPlayEnabled, restored.player.crossPlayEnabled)
+    }
+
+    @Test
+    fun testSection20PerformanceAndCompatibility() {
+        val engine = GameEngine(soundEngine = null)
+        engine.language = Language.EN
+
+        // 1. Graphics backend (#951)
+        assertTrue(engine.setGraphicsBackend(GraphicsBackend.VULKAN).isNotEmpty())
+        assertEquals(GraphicsBackend.VULKAN, engine.player.graphicsBackend)
+        assertTrue(engine.setGraphicsBackend(GraphicsBackend.OPENGL_ES_3).isNotEmpty())
+
+        // 2. LOD tiers (#952)
+        engine.ensureLodTiers()
+        assertEquals(5, engine.player.lodTiers.size)
+        val lod = engine.player.lodTiers.first { it.meshFamily == "asteroid" }
+        assertEquals(0, lod.tierFor(50f))
+        assertEquals(1, lod.tierFor(500f))
+        assertEquals(3, lod.tierFor(90_000f))
+        assertTrue(engine.updateLodSelection().isNotEmpty())
+        assertTrue(lod.triangleSavingPct >= 0f)
+        assertTrue(engine.player.perfTelemetry.triangles > 0)
+
+        // 3. Frustum / occlusion culling (#953)
+        assertTrue(engine.runCullingPass().isNotEmpty())
+        assertTrue(engine.player.culling.frustumTested > 0)
+        assertTrue(engine.player.culling.drawnEntities <= engine.player.culling.frustumTested)
+        assertTrue(engine.player.culling.frustumCulledPct in 0f..100f)
+
+        // 4. Instanced rendering (#954)
+        assertTrue(engine.buildInstanceBatches().isNotEmpty())
+        assertEquals(4, engine.player.instanceBatches.size)
+        assertTrue(engine.player.instanceBatches.all { it.drawCalls == 1 })
+        assertTrue(engine.player.instanceBatches.sumOf { it.drawCallsSaved } > 0)
+
+        // 5. ASTC/ETC2 texture compression (#955)
+        assertTrue(engine.compressTextures().isNotEmpty())
+        assertEquals("ASTC", engine.player.textureCompression.format)
+        assertTrue(engine.player.textureCompression.vramSavedPct > 50f)
+        engine.player.textureCompression.astcSupported = false
+        engine.compressTextures()
+        assertEquals("ETC2", engine.player.textureCompression.format)
+
+        // 6. Vertex pooling / zero-GC (#956)
+        assertTrue(engine.poolVertexBuffers().isNotEmpty())
+        assertTrue(engine.player.vertexPool.zeroGcFrames >= 1)
+        assertEquals(0, engine.player.vertexPool.allocationsThisFrame)
+
+        // 7. Async preloader (#957)
+        assertTrue(engine.startAsyncPreload().isNotEmpty())
+        assertEquals(5, engine.player.asyncLoader.stages.size)
+        assertTrue(engine.player.asyncLoader.active)
+        repeat(5) { engine.advancePreload() }
+        assertFalse(engine.player.asyncLoader.active)
+        assertEquals(100f, engine.player.asyncLoader.overallPct, 0.1f)
+        assertEquals(0, engine.player.asyncLoader.frozenFrames)
+
+        // 8. Background jobs (#958)
+        assertTrue(engine.offloadGalaxyGeneration().isNotEmpty())
+        assertEquals(0, engine.player.backgroundJobs.mainThreadViolations)
+        assertTrue(engine.player.backgroundJobs.jobsCompleted > 0)
+
+        // 9. Planet texture cache (#959)
+        assertTrue(engine.cachePlanetTexture("Aurelia").isNotEmpty())
+        assertEquals(1, engine.player.planetTextureCache.entries)
+        assertTrue(engine.cachePlanetTexture("Aurelia").isNotEmpty())
+        assertEquals(1, engine.player.planetTextureCache.hits)
+        assertTrue(engine.player.planetTextureCache.noiseEvaluationsSaved > 0)
+
+        // 10. Graphics presets (#960)
+        assertTrue(engine.applyGraphicsPreset(RenderQualityTier.LOW).isNotEmpty())
+        assertFalse(engine.player.graphicsSettings.shadowsEnabled)
+        assertFalse(engine.player.graphicsSettings.postProcessing)
+        assertEquals(RenderQualityTier.LOW, engine.player.renderQuality)
+        assertTrue(engine.applyGraphicsPreset(RenderQualityTier.ULTRA).isNotEmpty())
+        assertTrue(engine.player.graphicsSettings.shadowsEnabled)
+        assertEquals(4_096, engine.player.graphicsSettings.shadowMapSize)
+        assertTrue(engine.player.graphicsSettings.particleBudget > 6_000)
+
+        // 11. Frame-rate cap + battery saver (#961)
+        assertTrue(engine.setTargetFrameRate(90).isNotEmpty())
+        assertEquals(90, engine.player.frameRate.selectedFps)
+        assertTrue(engine.setTargetFrameRate(43).isNotEmpty())
+        assertEquals(60, engine.player.frameRate.selectedFps)
+        assertTrue(engine.setTargetFrameRate(60, true).isNotEmpty())
+        assertTrue(engine.player.frameRate.batterySaver)
+        assertEquals(30, engine.player.frameRate.effectiveFps)
+        assertFalse(engine.player.haptics.enabled)
+
+        // 12. Telemetry overlay (#962)
+        assertTrue(engine.samplePerformance(0.0166f).isNotEmpty())
+        assertTrue(engine.player.perfTelemetry.samples > 0)
+        assertTrue(engine.player.perfTelemetry.fps > 0f)
+        assertTrue(engine.toggleTelemetryOverlay().isNotEmpty())
+        assertTrue(engine.player.perfTelemetry.overlayVisible)
+        engine.samplePerformance(0.06f)
+        assertTrue(engine.player.perfTelemetry.jankFrames >= 1)
+
+        // 13. Haptics (#963)
+        engine.configureHaptics(true, 100f)
+        assertTrue(engine.fireHaptic(HapticPattern.WARP).isNotEmpty())
+        assertEquals(1, engine.player.haptics.totalPulses)
+        assertEquals("warp", engine.player.haptics.lastPattern)
+        assertTrue(engine.configureHaptics(false, 50f).isNotEmpty())
+        assertTrue(engine.fireHaptic(HapticPattern.MISSILE).contains("off"))
+        engine.configureHaptics(true, 70f)
+
+        // 14. Save slots + history (#964)
+        engine.ensureSaveSlots()
+        assertEquals(4, engine.player.saveSlots.size)
+        assertTrue(engine.saveToSlot(2).isNotEmpty())
+        assertTrue(engine.player.saveSlots.first { it.index == 2 }.used)
+        assertTrue(engine.loadFromSlot(2).isNotEmpty())
+        assertTrue(engine.loadFromSlot(3).contains("empty"))
+        assertTrue(engine.pushAutoSaveHistory("Before jump", "Before jump").isNotEmpty())
+        assertTrue(engine.pushAutoSaveHistory("After docking", "After docking").isNotEmpty())
+        assertEquals(2, engine.player.autoSaveHistory.size)
+        assertTrue(engine.rollbackToAutoSave().isNotEmpty())
+        assertTrue(engine.player.autoSaveHistory.any { it.restored })
+        assertTrue(engine.rollbackToAutoSave().isNotEmpty() || engine.player.autoSaveHistory.count { it.restored } >= 1)
+
+        // 15. JSON backup export/import (#965)
+        assertTrue(engine.exportJsonBackup().isNotEmpty())
+        assertTrue(engine.player.jsonBackup.lastExportName.endsWith(".json"))
+        assertEquals(1, engine.player.jsonBackup.exportedCount)
+        assertTrue(engine.importJsonBackup("not-json").contains("Invalid"))
+        assertFalse(engine.player.jsonBackup.lastImportValid)
+        assertTrue(engine.importJsonBackup("{\"schema\":20,\"day\":4}").isNotEmpty())
+        assertTrue(engine.player.jsonBackup.lastImportValid)
+
+        // 16. EGL context resilience (#966)
+        assertTrue(engine.handleContextLoss().isNotEmpty())
+        assertEquals(1, engine.player.eglContext.contextRestoredCount)
+        assertEquals(1, engine.player.eglContext.crashesPrevented)
+        assertTrue(engine.setPreserveEglContext(false).isNotEmpty())
+        assertFalse(engine.player.eglContext.preserveContext)
+
+        // 17. Smart auto-pause (#967)
+        assertTrue(engine.evaluateAutoPause("CALL").isNotEmpty())
+        assertTrue(engine.player.autoPause.paused)
+        assertEquals(1, engine.player.autoPause.pauseCount)
+        assertTrue(engine.resumeFromAutoPause().isNotEmpty())
+        assertFalse(engine.player.autoPause.paused)
+        assertTrue(engine.evaluateAutoPause("BATTERY", 80).contains("No pause"))
+        assertTrue(engine.evaluateAutoPause("BATTERY", 2).isNotEmpty())
+
+        // 18. Battery-friendly throttling (#968)
+        engine.player.throttleProfile.stationFps = 30
+        assertTrue(engine.applyThrottleProfile("STATION").isNotEmpty())
+        assertEquals(30, engine.player.frameRate.targetFps)
+        assertTrue(engine.applyThrottleProfile("SPACE").isNotEmpty())
+        assertEquals(60, engine.player.frameRate.targetFps)
+
+        // 19. Safe insets (#969)
+        assertTrue(engine.applySafeInsets(0, 120, 0, 40, true).isNotEmpty())
+        assertTrue(engine.player.safeInsets.notchDetected)
+        assertEquals(120, engine.player.safeInsets.insetTopPx)
+        assertTrue(engine.player.safeInsets.hudShifted)
+
+        // 20. Aspect ratios + foldables (#970)
+        assertTrue(engine.validateAspectLayouts().isNotEmpty())
+        assertEquals(4, engine.player.aspectLayouts.size)
+        assertTrue(engine.player.aspectLayouts.any { it.foldable })
+        assertTrue(engine.player.aspectLayouts.all { it.passed })
+
+        // 21. Localisation audit (#971)
+        assertTrue(engine.runLocalisationAudit().isNotEmpty())
+        assertTrue(engine.player.localisationAudit.all { it.verified })
+
+        // 22. Accessibility (#972)
+        assertTrue(engine.runAccessibilityAudit().isNotEmpty())
+        assertEquals(48, engine.player.accessibility.hintsWritten)
+        assertTrue(engine.setContrastMode(true).isNotEmpty())
+        engine.runAccessibilityAudit()
+        assertEquals(0, engine.player.accessibility.contrastFailures)
+
+        // 23. Schema migration (#973)
+        assertTrue(engine.migrateSaveSchema(14, 3).isNotEmpty())
+        assertEquals(20, engine.player.saveSchema.schemaVersion)
+        assertEquals(6, engine.player.saveSchema.migrationsRun)
+        assertEquals(3, engine.player.saveSchema.corruptedFieldsRepaired)
+        assertTrue(engine.player.saveSchema.validatorPassed)
+
+        // 24. Packaging + signing (#974, #975)
+        assertTrue(engine.packagingReport().isNotEmpty())
+        assertTrue(engine.signRelease("lotm-key").isNotEmpty())
+        assertTrue(engine.player.packaging.signedRelease)
+        assertEquals("lotm-key", engine.player.packaging.keystoreAlias)
+        assertTrue(engine.player.packaging.codeObscured)
+
+        // 25. Automated tests & benchmarks (#976, #977)
+        assertTrue(engine.runAutomatedTests().isNotEmpty())
+        assertEquals(3, engine.player.testSuites.size)
+        assertTrue(engine.player.testSuites.all { it.failed == 0 })
+        assertTrue(engine.player.testSuites.all { it.blackScreensDetected == 0 })
+
+        // 26. Asset validation (#978)
+        assertTrue(engine.validateAssets().isNotEmpty())
+        assertEquals(4, engine.player.assetValidations.size)
+        assertEquals(3, engine.player.assetValidations.count { it.passed })
+        assertTrue(engine.player.assetValidations.any { !it.hasLod })
+
+        // 27. Crash logging (#979)
+        assertTrue(engine.logCrash("Null", "Null").isNotEmpty())
+        assertEquals(1, engine.player.crashReporting.crashCount)
+        assertTrue(engine.exportCrashLogs().isNotEmpty())
+        assertTrue(engine.player.crashLogs.all { it.exported })
+
+        // 28. Asset streaming (#980)
+        assertTrue(engine.streamAssets(20, 0).isNotEmpty())
+        assertTrue(engine.player.assetStreaming.loadedAssets >= 20)
+        assertTrue(engine.player.assetStreaming.currentUsageMb <= engine.player.assetStreaming.memoryBudgetMb)
+        assertTrue(engine.streamAssets(0, 40).isNotEmpty())
+        assertTrue(engine.player.assetStreaming.unloadedAssets > 0)
+
+        // 29. Shader precision fallback (#981)
+        assertTrue(engine.applyShaderPrecisionFallback("PowerVR").isNotEmpty())
+        assertTrue(engine.player.shaderCompat.precisionFallbackActive)
+        assertEquals(0, engine.player.shaderCompat.compileErrors)
+        assertTrue(engine.applyShaderPrecisionFallback("Adreno").isNotEmpty())
+        assertFalse(engine.player.shaderCompat.precisionFallbackActive)
+
+        // 30. Spatial index (#982)
+        assertTrue(engine.rebuildSpatialIndex().isNotEmpty())
+        assertTrue(engine.player.spatialIndex.objectsIndexed > 0)
+        assertTrue(engine.player.spatialIndex.gridCells > 0)
+        assertTrue(engine.spatialQueryNearby().isNotEmpty())
+        assertTrue(engine.player.spatialIndex.avgQueryUs > 0f)
+
+        // 31. Fixed timestep (#983)
+        engine.player.fixedTimestep.accumulatorSec = 0f
+        assertTrue(engine.stepFixedPhysics(0.05f).isNotEmpty())
+        assertEquals(3, engine.player.fixedTimestep.stepsLastFrame)
+        assertTrue(engine.player.fixedTimestep.totalSteps >= 3)
+        assertTrue(engine.player.fixedTimestep.interpolationAlpha in 0f..1f)
+
+        // 32. Quaternion renormalisation (#984)
+        assertTrue(engine.renormaliseOrientation().isNotEmpty())
+        assertTrue(engine.player.quaternionHygiene.renormalisations >= 1)
+        assertEquals(1f, engine.player.orientation.forward().length(), 0.001f)
+
+        // 33. StrictMode I/O guard (#985)
+        assertTrue(engine.auditMainThreadIo(3).isNotEmpty())
+        assertEquals(3, engine.player.strictMode.violationsBlocked)
+        assertEquals(3, engine.player.strictMode.ioOffloadedToBackground)
+
+        // 34. Asset packs (#986, #995)
+        engine.ensureAssetPacks()
+        assertEquals(3, engine.player.assetPacks.size)
+        assertTrue(engine.downloadAssetPack("pack_galaxy").isNotEmpty())
+        assertTrue(engine.player.assetPacks.first { it.id == "pack_galaxy" }.installed)
+
+        // 35. Leak audit (#987)
+        assertTrue(engine.runLeakAudit().isNotEmpty())
+        assertEquals(0, engine.player.leakAudit.openHandles)
+        assertTrue(engine.player.leakAudit.auditedObjects > 0)
+
+        // 36. Gyro calibration (#988)
+        assertTrue(engine.calibrateGyro().isNotEmpty())
+        assertTrue(engine.player.gyroCalibration.calibrated)
+        assertTrue(engine.player.gyroCalibration.stabilityPct > 90f)
+
+        // 37. Multi-touch mapping (#989)
+        assertTrue(engine.configureMultiTouch(0, 1, 2, 3).isNotEmpty())
+        assertFalse(engine.player.multiTouch.conflictDetected)
+        assertEquals(3, engine.player.multiTouch.steerFingerIndex)
+        assertTrue(engine.configureMultiTouch(0, 0, 2, 3).contains("Conflict"))
+
+        // 38. KDoc coverage (#990)
+        assertTrue(engine.kdocReport().isNotEmpty())
+        assertTrue(engine.player.kdocCoverage.coveragePct >= 100f)
+
+        // 39. Restore points (#991)
+        assertTrue(engine.createRestorePoint("Warp", "Warp").isNotEmpty())
+        assertEquals(1, engine.player.restorePoints.size)
+        assertTrue(engine.restoreFromPoint().isNotEmpty())
+        assertTrue(engine.player.restorePoints.first().used)
+
+        // 40. Low-RAM downgrade (#992)
+        assertTrue(engine.checkLowMemoryGuard(2.4f).isNotEmpty())
+        assertTrue(engine.player.lowMemoryGuard.downgradeActive)
+        assertEquals(RenderQualityTier.LOW, engine.player.graphicsSettings.quality)
+        assertTrue(engine.checkLowMemoryGuard(6f).isNotEmpty())
+        assertFalse(engine.player.lowMemoryGuard.downgradeActive)
+
+        // 41. Thumbnails (#993)
+        assertTrue(engine.ensureThumbnails().isNotEmpty())
+        assertTrue(engine.player.thumbnailCache.registered > 0)
+        assertTrue(engine.requestThumbnail("SHIPS").isNotEmpty())
+        assertEquals(1, engine.player.thumbnailCache.hitCount)
+
+        // 42. Debug console (#994)
+        assertTrue(engine.debugSpawn("spawn star").contains("Enable"))
+        assertTrue(engine.toggleDebugConsole(true).isNotEmpty())
+        assertTrue(engine.debugSpawn("spawn star").isNotEmpty())
+        assertTrue(engine.player.debugConsole.enabled)
+        assertEquals(1, engine.player.debugConsole.spawnedEntities)
+
+        // 43. Floating origin (#996)
+        engine.player.pos = com.lotm.spaceodyssey.engine.Vec3d(2_400_000.0, 0.0, 0.0)
+        assertTrue(engine.performFloatingOriginShift().isNotEmpty())
+        assertEquals(1, engine.player.floatingOrigin.shiftsPerformed)
+        assertEquals(0.0, engine.player.pos.length(), 1.0)
+
+        // 44. RTL audit (#997)
+        assertTrue(engine.auditRtlLayout().isNotEmpty())
+        assertEquals(18, engine.player.rtlAudit.layoutsChecked)
+        assertEquals(0, engine.player.rtlAudit.misaligned)
+
+        // 45. Thermal monitor (#998)
+        assertTrue(engine.sampleThermalStatus(56f).isNotEmpty())
+        assertEquals(3, engine.player.thermalMonitor.statusLevel)
+        assertTrue(engine.player.thermalMonitor.densityReducedPct > 0f)
+        assertTrue(engine.sampleThermalStatus(36f).isNotEmpty())
+        assertEquals(0, engine.player.thermalMonitor.statusLevel)
+
+        // 46. 10-hour stress test (#999)
+        assertTrue(engine.runStressTest(10f).isNotEmpty())
+        assertTrue(engine.player.stressTest.passed)
+        assertEquals(10f, engine.player.stressTest.simulatedHours, 0.1f)
+        assertEquals(0, engine.player.stressTest.resourceLeaks)
+        assertTrue(engine.player.stressTest.framesSimulated > 2_000_000L)
+
+        // 47. Settings hub (#1000)
+        assertTrue(engine.runSettingsHubDiagnostics().isNotEmpty())
+        assertTrue(engine.player.settingsHub.diagnosticsHealthy)
+        assertEquals(20, engine.player.settingsHub.roadmapCompleted)
+        assertTrue(engine.checkForUpdates("1.2.0").isNotEmpty())
+        assertTrue(engine.player.settingsHub.updateAvailable)
+        assertTrue(engine.roadmapReport().isNotEmpty())
+
+        // 48. Per-frame governor keeps telemetry fresh
+        repeat(20) { engine.update(0.05f) }
+        assertTrue(engine.player.perfTelemetry.samples > 0)
+        assertTrue(engine.player.fixedTimestep.totalSteps > 0)
+        assertTrue(engine.player.perfFramesSampled > 0)
+
+        // 49. HUD snapshot group populated
+        val snap = engine.createHudSnapshot()
+        assertTrue(snap.perfHud.fps > 0f)
+        assertTrue(snap.perfHud.targetFps in listOf(30, 60, 90, 120))
+        assertEquals(engine.player.graphicsBackend, snap.perfHud.backend)
+        assertEquals(engine.player.textureCompression.format, snap.perfHud.textureFormat)
+        assertTrue(snap.perfHud.physicsSteps >= 0)
+        assertEquals(engine.player.foldableLayoutEnabled, snap.perfHud.foldableLayout)
+
+        // 50. Save/load round-trip keeps the whole performance surface
+        val json = SaveManager.serializeState(
+            engine.player,
+            engine.missions,
+            engine.storySystems,
+            engine.currentSystem(),
+            engine.wingman,
+            LoadedSettings(Language.EN, gyroEnabled = false, flightAssist = true, muted = true)
+        )
+        val restored = GameEngine(soundEngine = null)
+        SaveManager.deserializeState(json, restored)
+        assertEquals(engine.player.graphicsBackend, restored.player.graphicsBackend)
+        assertEquals(engine.player.graphicsSettings.quality, restored.player.graphicsSettings.quality)
+        assertEquals(engine.player.graphicsSettings.particleBudget, restored.player.graphicsSettings.particleBudget)
+        assertEquals(engine.player.frameRate.targetFps, restored.player.frameRate.targetFps)
+        assertEquals(engine.player.frameRate.batterySaver, restored.player.frameRate.batterySaver)
+        assertEquals(engine.player.haptics.intensityPct, restored.player.haptics.intensityPct, 0.1f)
+        assertEquals(engine.player.saveSlots.size, restored.player.saveSlots.size)
+        assertEquals(engine.player.autoSaveHistory.size, restored.player.autoSaveHistory.size)
+        assertEquals(engine.player.jsonBackup.exportedCount, restored.player.jsonBackup.exportedCount)
+        assertEquals(engine.player.eglContext.contextRestoredCount, restored.player.eglContext.contextRestoredCount)
+        assertEquals(engine.player.autoPause.pauseCount, restored.player.autoPause.pauseCount)
+        assertEquals(engine.player.safeInsets.insetTopPx, restored.player.safeInsets.insetTopPx)
+        assertEquals(engine.player.aspectLayouts.size, restored.player.aspectLayouts.size)
+        assertEquals(engine.player.accessibility.contrastModeEnabled, restored.player.accessibility.contrastModeEnabled)
+        assertEquals(engine.player.saveSchema.schemaVersion, restored.player.saveSchema.schemaVersion)
+        assertEquals(engine.player.packaging.signedRelease, restored.player.packaging.signedRelease)
+        assertEquals(engine.player.testSuites.size, restored.player.testSuites.size)
+        assertEquals(engine.player.assetValidations.size, restored.player.assetValidations.size)
+        assertEquals(engine.player.crashReporting.crashCount, restored.player.crashReporting.crashCount)
+        assertEquals(engine.player.assetPacks.size, restored.player.assetPacks.size)
+        assertEquals(engine.player.gyroCalibration.calibrated, restored.player.gyroCalibration.calibrated)
+        assertEquals(engine.player.restorePoints.size, restored.player.restorePoints.size)
+        assertEquals(engine.player.lodTiers.size, restored.player.lodTiers.size)
+        assertEquals(engine.player.debugConsole.enabled, restored.player.debugConsole.enabled)
+        assertEquals(engine.player.thermalMonitor.statusLevel, restored.player.thermalMonitor.statusLevel)
+        assertEquals(engine.player.stressTest.completedRuns, restored.player.stressTest.completedRuns)
+        assertEquals(engine.player.settingsHub.appVersion, restored.player.settingsHub.appVersion)
     }
 
 }

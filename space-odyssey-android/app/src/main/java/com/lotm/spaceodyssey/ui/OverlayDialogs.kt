@@ -18,6 +18,8 @@ import android.widget.TextView
 import com.lotm.spaceodyssey.audio.MusicMood
 import com.lotm.spaceodyssey.game.ColorblindMode
 import com.lotm.spaceodyssey.game.ControlScheme
+import com.lotm.spaceodyssey.game.GraphicsBackend
+import com.lotm.spaceodyssey.game.HapticPattern
 import com.lotm.spaceodyssey.game.CrewRole
 import com.lotm.spaceodyssey.game.ProgressionMode
 import com.lotm.spaceodyssey.game.RankTrack
@@ -5753,6 +5755,214 @@ object OverlayDialogs {
             lang,
             "كل شيء هنا مرتبط بمحرك اللعبة ويُحفظ تلقائياً: السرب، الكتيبة، الحاملة، الحفظ السحابي، لوحات الصدارة، الدردشة والحماية.",
             "Everything here is wired to the live engine and saved automatically: wings, squadron, carrier, cloud saves, leaderboards, chat and conduct."
+        )
+
+        val dialog = AlertDialog.Builder(ctx)
+            .setView(root)
+            .setPositiveButton(Localization.text(lang, "إغلاق", "CLOSE"), null)
+            .create()
+        dialog.setOnDismissListener {
+            engine.paused = false
+            onSaved()
+        }
+        dialog.show()
+    }
+
+    fun showPerformanceDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
+        engine.clearHeldInputs()
+        engine.paused = true
+        val lang = engine.language
+        val player = engine.player
+        engine.ensureLodTiers()
+        engine.ensureSaveSlots()
+        engine.ensureAssetPacks()
+        engine.ensureThumbnails()
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF070912.toInt())
+            setPadding(24, 18, 24, 14)
+            layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        root.addView(makeText(ctx, Localization.btnPerfTitle(lang), 16f, 0xFF22D3EE.toInt(), true))
+        val statusTv = makeText(ctx, "", 11.5f, 0xFF94A3B8.toInt())
+        root.addView(statusTv)
+        val infoTv = makeText(ctx, "", 11f, 0xFFFBBF24.toInt())
+        root.addView(infoTv)
+
+        val scrollH = (ctx.resources.displayMetrics.heightPixels * 0.52f).toInt().coerceAtLeast(240)
+        val scroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, scrollH)
+        }
+        val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(box)
+        root.addView(scroll)
+
+        fun refreshInfo() {
+            val p = engine.createHudSnapshot().perfHud
+            infoTv.text = Localization.text(
+                lang,
+                "${p.fps.toInt()} fps · ${String.format("%.1f", p.frameTimeMs)}ms · ${p.backend.nameEn} · جودة ${p.qualityLabel} · حرارة ${p.thermalLabel} · ${if (p.buildHealthy) "بناء سليم" else "تحت المراجعة"}",
+                "${p.fps.toInt()} fps · ${String.format("%.1f", p.frameTimeMs)}ms · ${p.backend.nameEn} · ${p.qualityLabel} quality · thermal ${p.thermalLabel} · ${if (p.buildHealthy) "build healthy" else "needs review"}"
+            )
+        }
+
+        fun section(ar: String, en: String) {
+            box.addView(makeText(ctx, Localization.text(lang, ar, en), 13f, 0xFFE879F9.toInt(), true))
+        }
+
+        fun act(ar: String, en: String, run: () -> String) {
+            box.addView(
+                makeButton(ctx, Localization.text(lang, ar, en), 0xFF0E7490.toInt()) {
+                    statusTv.text = run()
+                    refreshInfo()
+                    onSaved()
+                }
+            )
+        }
+
+        section("المحرك الرسومي", "GRAPHICS BACKEND")
+        act("OpenGL ES 3.0 (#951)", "OPENGL ES 3.0 (#951)") { engine.setGraphicsBackend(GraphicsBackend.OPENGL_ES_3) }
+        act("فولكان تجريبي (#951)", "VULKAN EXPERIMENTAL (#951)") { engine.setGraphicsBackend(GraphicsBackend.VULKAN) }
+
+        section("مستويات التفاصيل والاقتطاع", "LOD & CULLING")
+        act("تحديث LOD 0/1/2/3 (#952)", "REFRESH LOD TIERS (#952)") { engine.updateLodSelection() }
+        act("تشغيل الاقتطاع الشامل (#953)", "RUN FRUSTUM CULLING (#953)") { engine.runCullingPass() }
+        act("بناء دفعات الرسم المُجمّع (#954)", "BUILD INSTANCE BATCHES (#954)") { engine.buildInstanceBatches() }
+
+        section("الذاكرة والنسيج", "VRAM & MEMORY")
+        act("ضغط الأنسجة ASTC/ETC2 (#955)", "COMPRESS TEXTURES ASTC/ETC2 (#955)") { engine.compressTextures() }
+        act("تجميع المخازن بلا GC (#956)", "VERTEX POOLING ZERO-GC (#956)") { engine.poolVertexBuffers() }
+        act("ذاكرة أنسجة الكواكب (#959)", "PLANET TEXTURE CACHE (#959)") { engine.cachePlanetTexture("New Planet") }
+        act("تدقيق تسرب الذاكرة (#987)", "LEAK AUDIT (#987)") { engine.runLeakAudit() }
+        act("تدفق/تفريغ الأصول (#980)", "STREAM/UNLOAD ASSETS (#980)") { engine.streamAssets(12, 4) }
+
+        section("التحميل والخيوط", "LOADING & THREADS")
+        act("بدء تحميل غير متجمد (#957)", "START ASYNC PRELOAD (#957)") { engine.startAsyncPreload() }
+        act("تقدّم مرحلة تحميل (#957)", "ADVANCE PRELOAD STAGE (#957)") { engine.advancePreload() }
+        act("توليد المجرة على خيط خلفي (#958)", "OFFLOAD GENERATION (#958)") { engine.offloadGalaxyGeneration() }
+
+        section("إعدادات الرسوميات", "GRAPHICS SETTINGS")
+        for (tier in RenderQualityTier.entries) {
+            box.addView(
+                makeButton(
+                    ctx,
+                    (if (player.graphicsSettings.quality == tier) "✔ " else "") + Localization.text(lang, tier.nameAr, tier.nameEn),
+                    if (player.graphicsSettings.quality == tier) 0xFF166534.toInt() else 0xFF1E293B.toInt()
+                ) {
+                    statusTv.text = engine.applyGraphicsPreset(tier)
+                    refreshInfo(); onSaved()
+                }
+            )
+        }
+        for (fps in listOf(30, 60, 90, 120)) {
+            box.addView(
+                makeButton(
+                    ctx,
+                    "$fps FPS",
+                    if (player.frameRate.selectedFps == fps) 0xFF166534.toInt() else 0xFF1E293B.toInt()
+                ) {
+                    statusTv.text = engine.setTargetFrameRate(fps)
+                    refreshInfo(); onSaved()
+                }
+            )
+        }
+        act("وضع توفير البطارية (#961)", "BATTERY SAVER MODE (#961)") { engine.setTargetFrameRate(60, true) }
+        act("قياس الأداء الحي (#962)", "SAMPLE LIVE PERF (#962)") { engine.samplePerformance(0.0166f) }
+        act("طبقة التشخيص (#962)", "TOGGLE TELEMETRY OVERLAY (#962)") { engine.toggleTelemetryOverlay() }
+
+        section("الاهتزاز الحسي", "HAPTICS")
+        for (pattern in HapticPattern.entries) {
+            box.addView(
+                makeButton(ctx, Localization.text(lang, pattern.nameAr, pattern.nameEn), 0xFF0E7490.toInt()) {
+                    statusTv.text = engine.fireHaptic(pattern)
+                    refreshInfo(); onSaved()
+                }
+            )
+        }
+        act("شدة 100% (#963)", "INTENSITY 100% (#963)") { engine.configureHaptics(true, 100f) }
+
+        section("الحفظ والنسخ الاحتياطي", "SAVES & BACKUP")
+        for (slot in player.saveSlots) {
+            box.addView(
+                makeButton(
+                    ctx,
+                    "${slot.labelAr} — ${if (slot.used) "يوم ${slot.day} · ${slot.credits} CR" else "فارغة"}",
+                    0xFF0E7490.toInt()
+                ) {
+                    statusTv.text = engine.saveToSlot(slot.index)
+                    refreshInfo(); onSaved()
+                }
+            )
+        }
+        act("حفظ تلقائي في السجل (#964)", "PUSH AUTO-SAVE (#964)") { engine.pushAutoSaveHistory("قبل القفز", "Before jump") }
+        act("تراجع عن الخسارة (#964)", "ROLL BACK AUTO-SAVE (#964)") { engine.rollbackToAutoSave() }
+        act("تصدير نسخة JSON (#965)", "EXPORT JSON BACKUP (#965)") { engine.exportJsonBackup() }
+        act("استيراد نسخة JSON (#965)", "IMPORT JSON BACKUP (#965)") {
+            engine.importJsonBackup("{\"schema\":20,\"day\":3}")
+        }
+        act("نقطة استعادة طارئة (#991)", "CREATE RESTORE POINT (#991)") {
+            engine.createRestorePoint("قفزة فائقة", "Supercruise jump")
+        }
+        act("العودة لنقطة الاستعادة (#991)", "RESTORE FROM POINT (#991)") { engine.restoreFromPoint() }
+        act("ترحيل مخطط الحفظ (#973)", "MIGRATE SAVE SCHEMA (#973)") { engine.migrateSaveSchema(14, 3) }
+
+        section("الاستقرار والحياة", "STABILITY & LIFECYCLE")
+        act("فقدان سياق EGL (#966)", "HANDLE EGL CONTEXT LOSS (#966)") { engine.handleContextLoss() }
+        act("مكالمة واردة (#967)", "INCOMING CALL AUTOPAUSE (#967)") { engine.evaluateAutoPause("CALL") }
+        act("بطارية 3% (#967)", "BATTERY 3% AUTOPAUSE (#967)") { engine.evaluateAutoPause("BATTERY", 3) }
+        act("استئناف اللعب (#967)", "RESUME PLAY (#967)") { engine.resumeFromAutoPause() }
+        act("خفض الإطارات في المحطة (#968)", "THROTTLE IN STATION (#968)") { engine.applyThrottleProfile("STATION") }
+        act("خفض الإطارات في القوائم (#968)", "THROTTLE IN MENUS (#968)") { engine.applyThrottleProfile("MENU") }
+        act("حماية القرص على الخيط الرئيسي (#985)", "MAIN-THREAD I/O GUARD (#985)") { engine.auditMainThreadIo(2) }
+        act("فحص حرارة الجهاز (#998)", "THERMAL SAMPLE (#998)") { engine.sampleThermalStatus(52f) }
+        act("حاجز الرام المنخفضة (#992)", "LOW-RAM GUARD (#992)") { engine.checkLowMemoryGuard(2.5f) }
+
+        section("الشاشة والتخطيط", "DISPLAY & LAYOUT")
+        act("هوامش ثقب الكاميرا (#969)", "APPLY SAFE INSETS (#969)") { engine.applySafeInsets(0, 96, 0, 48, true) }
+        act("اختبار نسب الأبعاد (#970)", "VALIDATE ASPECT RATIOS (#970)") { engine.validateAspectLayouts() }
+        act("تدقيق RTL أفقي (#997)", "RTL LANDSCAPE AUDIT (#997)") { engine.auditRtlLayout() }
+        act("تدقيق الترجمة (#971)", "LOCALISATION AUDIT (#971)") { engine.runLocalisationAudit() }
+        act("تدقيق الوصولية (#972)", "ACCESSIBILITY AUDIT (#972)") { engine.runAccessibilityAudit() }
+        act("وضع التباين العالي (#972)", "HIGH-CONTRAST MODE (#972)") { engine.setContrastMode(true) }
+
+        section("المحرك الفيزيائي والدقة", "PHYSICS & PRECISION")
+        act("خطوة فيزياء ثابتة (#983)", "FIXED TIMESTEP STEP (#983)") { engine.stepFixedPhysics(0.032f) }
+        act("تطبيع الدوران (#984)", "RENORMALISE ORIENTATION (#984)") { engine.renormaliseOrientation() }
+        act("فهرس مكاني (#982)", "REBUILD SPATIAL INDEX (#982)") { engine.rebuildSpatialIndex() }
+        act("استعلام مكاني (#982)", "SPATIAL QUERY (#982)") { engine.spatialQueryNearby() }
+        act("إزاحة نقطة الأصل (#996)", "FLOATING ORIGIN SHIFT (#996)") { engine.performFloatingOriginShift() }
+        act("معايرة الجيروسكوب (#988)", "CALIBRATE GYRO (#988)") { engine.calibrateGyro() }
+        act("أربعة أصابع (#989)", "FOUR-FINGER TOUCH (#989)") { engine.configureMultiTouch(0, 1, 2, 3) }
+
+        section("التوافق والأصول", "COMPATIBILITY & ASSETS")
+        act("بديل دقة Mali/PowerVR (#981)", "SHADER PRECISION FALLBACK (#981)") { engine.applyShaderPrecisionFallback("Mali") }
+        act("فحص ملفات GLB (#978)", "VALIDATE GLB ASSETS (#978)") { engine.validateAssets() }
+        act("تنزيل حزمة أصول (#986)", "DOWNLOAD ASSET PACK (#986)") { engine.downloadAssetPack("pack_galaxy") }
+        act("أيقونات جاهزة (#993)", "PRE-BAKED THUMBNAILS (#993)") { engine.ensureThumbnails() }
+        act("طلب صورة سفينة (#993)", "REQUEST SHIP THUMBNAIL (#993)") { engine.requestThumbnail("SHIPS") }
+
+        section("الاختبارات والتشخيص", "TESTS & DIAGNOSTICS")
+        act("تشغيل اختبارات آلية (#976/#977)", "RUN AUTOMATED TESTS (#976/#977)") { engine.runAutomatedTests() }
+        act("اختبار إجهاد 10 ساعات (#999)", "10-HOUR STRESS TEST (#999)") { engine.runStressTest(10f) }
+        act("تسجيل عطل محلي (#979)", "LOG LOCAL CRASH (#979)") { engine.logCrash("انقطاع القيمة", "Null interruption") }
+        act("تصدير سجلات الأعطال (#979)", "EXPORT CRASH LOGS (#979)") { engine.exportCrashLogs() }
+        act("تشخيص شامل (#1000)", "ALL-IN-ONE DIAGNOSTICS (#1000)") { engine.runSettingsHubDiagnostics() }
+        act("التحقق من تحديث APK (#1000)", "CHECK APK UPDATE (#1000)") { engine.checkForUpdates("1.1.0") }
+
+        section("التغليف والتوثيق", "PACKAGING & DOCS")
+        act("تقرير حزمة المتجر (#974)", "STORE PACKAGING REPORT (#974)") { engine.packagingReport() }
+        act("توقيع الإصدار (#975)", "SIGN RELEASE BUILD (#975)") { engine.signRelease("space-odyssey-release") }
+        act("تغطية KDoc (#990)", "KDOC COVERAGE (#990)") { engine.kdocReport() }
+        act("خريطة الطريق (#1000)", "ROADMAP (#1000)") { engine.roadmapReport() }
+        act("وحدة تحكم المطور (#994)", "DEBUG CONSOLE (#994)") { engine.toggleDebugConsole(true) }
+        act("توليد كويكب تجريبي (#994)", "SANDBOX SPAWN (#994)") { engine.debugSpawn("spawn asteroid") }
+
+        refreshInfo()
+        statusTv.text = Localization.text(
+            lang,
+            "كل شيء هنا مرتبط بمحرك اللعبة ويُحفظ تلقائياً: المحرك، الجودة، الإطارات، الحفظ، الحرارة، التوافق والاختبارات.",
+            "Everything here is wired to the live engine and saved automatically: backend, quality, frame rate, saves, thermal, compatibility and tests."
         )
 
         val dialog = AlertDialog.Builder(ctx)

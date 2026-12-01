@@ -39,6 +39,7 @@ interface HudCallbacks {
     fun onUiStudioClicked()
     fun onProgressClicked()
     fun onNetworkClicked()
+    fun onPerfClicked()
     fun onMenuClicked()
 }
 
@@ -170,6 +171,7 @@ class GameHudView(
     private val btnUiStudio = RectF()
     private val btnProgress = RectF()
     private val btnNetwork = RectF()
+    private val btnPerf = RectF()
     private val btnMenu = RectF()
 
     // Context action button
@@ -300,6 +302,7 @@ class GameHudView(
         btnUiStudio.set(btnAudio.left, btnAudio.top - 5f * d - 23f * d, btnAudio.right, btnAudio.top - 5f * d)
         btnProgress.set(btnUiStudio.left, btnUiStudio.top - 5f * d - 23f * d, btnUiStudio.right, btnUiStudio.top - 5f * d)
         btnNetwork.set(btnProgress.left, btnProgress.top - 5f * d - 23f * d, btnProgress.right, btnProgress.top - 5f * d)
+        btnPerf.set(btnNetwork.left, btnNetwork.top - 5f * d - 23f * d, btnNetwork.right, btnNetwork.top - 5f * d)
         btnMap.set(btnQuests.left - 6f * d - topBtnW, topY, btnQuests.left - 6f * d, topY + topBtnH)
         btnNav.set(btnMap.left - 6f * d - topBtnW, topY, btnMap.left - 6f * d, topY + topBtnH)
         btnCam.set(btnNav.left - 6f * d - topBtnW, topY, btnNav.left - 6f * d, topY + topBtnH)
@@ -331,6 +334,7 @@ class GameHudView(
         drawUiTelemetry(canvas, snap)
         drawProgressionStrip(canvas, snap)
         drawNetworkStrip(canvas, snap)
+        drawPerformanceOverlay(canvas, snap)
         drawToastFeed(canvas, snap)
         drawTopLeftInfo(canvas, snap)
         drawTacticalPills(canvas, snap)
@@ -913,6 +917,7 @@ class GameHudView(
         drawMiniBtn(btnUiStudio, Localization.btnUiDialog(snap.language), snap.uiHud.helpVisible)
         drawMiniBtn(btnProgress, Localization.btnProgressDialog(snap.language), snap.progressionHud.eliteReached)
         drawMiniBtn(btnNetwork, Localization.btnNetworkDialog(snap.language), snap.networkHud.online)
+        drawMiniBtn(btnPerf, Localization.btnPerfDialog(snap.language), snap.perfHud.telemetryOverlay)
         drawMiniBtn(btnMenu, Localization.btnPause(snap.language))
         // Section 17 quick-action row
         drawMiniBtn(btnSys, Localization.text(snap.language, "أنظمة", "SYS"), snap.uiHud.powerPreset == com.lotm.spaceodyssey.game.PowerPreset.SYS)
@@ -1442,6 +1447,80 @@ class GameHudView(
         }
     }
 
+    /** Section 20 (#951-#1000): live performance, thermal and loading telemetry overlay. */
+    private fun drawPerformanceOverlay(canvas: Canvas, snap: HudSnapshot) {
+        val perf = snap.perfHud
+        val d = density
+        val showCompact = perf.telemetryOverlay || perf.loadingActive || perf.autoPaused || perf.thermalLevel >= 2
+        if (!showCompact) return
+        val left = 12f * d
+        val top = h * 0.5f - 60f * d
+        subTextPaint.textAlign = Paint.Align.LEFT
+        var y = top
+        if (perf.loadingActive) {
+            subTextPaint.color = Color.argb(235, 56, 189, 248)
+            canvas.drawText(
+                Localization.text(snap.language, "⏳ تحميل ${perf.loadingPct.toInt()}% — ${perf.loadingTip ?: ""}", "⏳ Loading ${perf.loadingPct.toInt()}% — ${perf.loadingTip ?: ""}"),
+                left, y, subTextPaint
+            )
+            fillPaint.color = Color.argb(120, 15, 23, 42)
+            canvas.drawRoundRect(left, y + 4f * d, left + 180f * d, y + 9f * d, 3f * d, 3f * d, fillPaint)
+            fillPaint.color = Color.argb(230, 56, 189, 248)
+            canvas.drawRoundRect(left, y + 4f * d, left + 180f * d * (perf.loadingPct / 100f), y + 9f * d, 3f * d, 3f * d, fillPaint)
+            y += 18f * d
+        }
+        if (perf.autoPaused) {
+            subTextPaint.color = Color.argb(240, 251, 191, 36)
+            canvas.drawText(
+                Localization.text(snap.language, "⏸ إيقاف تلقائي: ${perf.autoPauseReason ?: ""}", "⏸ Auto-paused: ${perf.autoPauseReason ?: ""}"),
+                left, y, subTextPaint
+            )
+            y += 14f * d
+        }
+        if (perf.thermalLevel >= 2) {
+            subTextPaint.color = Color.argb(235, 248, 113, 113)
+            canvas.drawText(
+                Localization.text(
+                    snap.language,
+                    "🌡 ${perf.thermalLabel ?: ""} — كثافة بصرية -${perf.thermalDensityPct.toInt()}%",
+                    "🌡 ${perf.thermalLabel ?: ""} — density -${perf.thermalDensityPct.toInt()}%"
+                ),
+                left, y, subTextPaint
+            )
+            y += 14f * d
+        }
+        if (perf.telemetryOverlay) {
+            subTextPaint.color = Color.argb(225, 226, 232, 240)
+            canvas.drawText(
+                Localization.text(
+                    snap.language,
+                    "📊 ${perf.fps.toInt()} fps · ${String.format("%.1f", perf.frameTimeMs)}ms · ذاكرة ${perf.memoryUsedMb.toInt()}MB (${perf.memoryPct.toInt()}%)",
+                    "📊 ${perf.fps.toInt()} fps · ${String.format("%.1f", perf.frameTimeMs)}ms · ${perf.memoryUsedMb.toInt()}MB (${perf.memoryPct.toInt()}%)"
+                ),
+                left, y, subTextPaint
+            )
+            y += 13f * d
+            subTextPaint.color = Color.argb(200, 148, 163, 184)
+            canvas.drawText(
+                Localization.text(
+                    snap.language,
+                    "🎯 ${perf.drawCalls} استدعاء · ${perf.triangles / 1000}K مثلث · LOD${perf.lodActiveTier} · اقتراع ${perf.frustumCulledPct.toInt()}%",
+                    "🎯 ${perf.drawCalls} calls · ${perf.triangles / 1000}K tris · LOD${perf.lodActiveTier} · culled ${perf.frustumCulledPct.toInt()}%"
+                ),
+                left, y, subTextPaint
+            )
+            y += 13f * d
+            canvas.drawText(
+                Localization.text(
+                    snap.language,
+                    "🧠 ${perf.textureFormat} ${perf.vramUsedMb.toInt()}MB (-${perf.vramSavedPct.toInt()}%) · صفر-GC ${perf.zeroGcPct.toInt()}% · ${perf.physicsSteps} خطوة",
+                    "🧠 ${perf.textureFormat} ${perf.vramUsedMb.toInt()}MB (-${perf.vramSavedPct.toInt()}%) · zero-GC ${perf.zeroGcPct.toInt()}% · ${perf.physicsSteps} steps"
+                ),
+                left, y, subTextPaint
+            )
+        }
+    }
+
     private fun drawWarpEffectOverlay(canvas: Canvas, snap: HudSnapshot) {
         if (snap.warpTimer <= 0f) return
         val intensity = ((1.4f - snap.warpTimer) / 1.4f).coerceIn(0f, 1f)
@@ -1496,6 +1575,7 @@ class GameHudView(
             btnUiStudio.contains(x, y) -> { callbacks.onUiStudioClicked(); return }
             btnProgress.contains(x, y) -> { callbacks.onProgressClicked(); return }
             btnNetwork.contains(x, y) -> { callbacks.onNetworkClicked(); return }
+            btnPerf.contains(x, y) -> { callbacks.onPerfClicked(); return }
             btnMenu.contains(x, y) -> { callbacks.onMenuClicked(); return }
             btnSys.contains(x, y) -> { engine.setPowerPreset(com.lotm.spaceodyssey.game.PowerPreset.SYS); return }
             btnEng.contains(x, y) -> { engine.setPowerPreset(com.lotm.spaceodyssey.game.PowerPreset.ENG); return }

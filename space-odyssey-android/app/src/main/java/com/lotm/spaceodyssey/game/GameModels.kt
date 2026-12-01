@@ -1926,6 +1926,59 @@ class PlayerState {
     var encounterCount: Int = 0
     var ambushesSurvived: Int = 0
     var companionLoyaltyPoints: Int = 0
+    // Section 20: Performance, Compatibility & Engineering Quality (951-1000)
+    var graphicsBackend: GraphicsBackend = GraphicsBackend.OPENGL_ES_3
+    var lodTiers: MutableList<LodTierState> = mutableListOf()
+    var culling: CullingStats = CullingStats()
+    var instanceBatches: MutableList<InstanceBatchState> = mutableListOf()
+    var textureCompression: TextureCompressionState = TextureCompressionState()
+    var vertexPool: VertexPoolState = VertexPoolState()
+    var asyncLoader: AsyncLoaderState = AsyncLoaderState()
+    var backgroundJobs: BackgroundJobState = BackgroundJobState()
+    var planetTextureCache: PlanetTextureCache = PlanetTextureCache()
+    var graphicsSettings: GraphicsSettings = GraphicsSettings()
+    var frameRate: FrameRateControl = FrameRateControl()
+    var perfTelemetry: PerfTelemetry = PerfTelemetry()
+    var haptics: HapticsState = HapticsState()
+    var saveSlots: MutableList<SaveSlotInfo> = mutableListOf()
+    var autoSaveHistory: MutableList<AutoSaveHistoryEntry> = mutableListOf()
+    var jsonBackup: JsonBackupState = JsonBackupState()
+    var eglContext: EglContextState = EglContextState()
+    var autoPause: AutoPauseRules = AutoPauseRules()
+    var throttleProfile: ThrottleProfile = ThrottleProfile()
+    var safeInsets: SafeInsetState = SafeInsetState()
+    var aspectLayouts: MutableList<AspectLayout> = mutableListOf()
+    var localisationAudit: MutableList<LocalisationAudit> = mutableListOf()
+    var accessibility: AccessibilityState = AccessibilityState()
+    var saveSchema: SaveSchemaState = SaveSchemaState()
+    var packaging: PackagingState = PackagingState()
+    var testSuites: MutableList<TestSuiteState> = mutableListOf()
+    var assetValidations: MutableList<AssetValidationRow> = mutableListOf()
+    var crashReporting: CrashReportingState = CrashReportingState()
+    var crashLogs: MutableList<CrashLogEntry> = mutableListOf()
+    var assetStreaming: AssetStreamingState = AssetStreamingState()
+    var shaderCompat: ShaderCompatState = ShaderCompatState()
+    var spatialIndex: SpatialIndexState = SpatialIndexState()
+    var fixedTimestep: FixedTimestepState = FixedTimestepState()
+    var quaternionHygiene: QuaternionHygiene = QuaternionHygiene()
+    var strictMode: StrictModeState = StrictModeState()
+    var assetPacks: MutableList<AssetPackState> = mutableListOf()
+    var leakAudit: LeakAuditState = LeakAuditState()
+    var gyroCalibration: GyroCalibrationState = GyroCalibrationState()
+    var multiTouch: MultiTouchConfig = MultiTouchConfig()
+    var kdocCoverage: KdocCoverageState = KdocCoverageState()
+    var restorePoints: MutableList<RestorePoint> = mutableListOf()
+    var lowMemoryGuard: LowMemoryGuard = LowMemoryGuard()
+    var thumbnailCache: ThumbnailCache = ThumbnailCache()
+    var debugConsole: DebugConsoleState = DebugConsoleState()
+    var floatingOrigin: FloatingOriginState = FloatingOriginState()
+    var rtlAudit: RtlLayoutAudit = RtlLayoutAudit()
+    var thermalMonitor: ThermalMonitor = ThermalMonitor()
+    var stressTest: StressTestState = StressTestState()
+    var settingsHub: SettingsHubState = SettingsHubState()
+    var perfFramesSampled: Long = 0L
+    var perfPauseEvents: Int = 0
+
     // Section 19: Multiplayer & Cloud Services (901-950)
     var networkOnline: Boolean = false
     var netTransport: NetTransport = NetTransport.OFFLINE
@@ -2699,7 +2752,9 @@ data class HudSnapshot(
     // Section 18 HUD Snapshot Fields — Progression, Skills & Achievements (grouped)
     val progressionHud: ProgressionHudSnapshot = ProgressionHudSnapshot(),
     // Section 19 HUD Snapshot Fields — Multiplayer & Cloud Services (grouped)
-    val networkHud: NetworkHudSnapshot = NetworkHudSnapshot()
+    val networkHud: NetworkHudSnapshot = NetworkHudSnapshot(),
+    // Section 20 HUD Snapshot Fields — Performance & Compatibility (grouped)
+    val perfHud: PerformanceHudSnapshot = PerformanceHudSnapshot()
 )
 /** Section 12 HUD group: station docking, megastructures & living-station state. */
 data class StationHudSnapshot(
@@ -6619,4 +6674,707 @@ data class NetworkHudSnapshot(
     val playGamesSignedIn: Boolean = false,
     val crossPlayEnabled: Boolean = false,
     val wingBlips: List<WingRadarBlip> = emptyList()
+)
+
+// =============================================================================
+// Section 20: Performance, Compatibility & Engineering Quality (951-1000)
+// =============================================================================
+
+/** (#951) Graphics backend selection. */
+enum class GraphicsBackend(val nameAr: String, val nameEn: String) {
+    OPENGL_ES_3("OpenGL ES 3.0", "OpenGL ES 3.0"),
+    VULKAN("فولكان (تجريبي)", "Vulkan (experimental)"),
+    OPENGL_ES_31("OpenGL ES 3.1", "OpenGL ES 3.1")
+}
+
+/** (#952) Level-of-detail tier for a mesh family. */
+class LodTierState(
+    val meshFamily: String,
+    var tierCount: Int = 4,
+    var activeTier: Int = 0,
+    var distanceThreshold0: Float = 120f,
+    var distanceThreshold1: Float = 900f,
+    var distanceThreshold2: Float = 4_500f,
+    var fullTriangles: Int = 12_000,
+    var drawnTriangles: Int = 12_000,
+    var switchesThisFrame: Int = 0
+) {
+    /** Chosen tier for a given distance: 0 = closest / most detailed. */
+    fun tierFor(distance: Float): Int = when {
+        distance <= distanceThreshold0 -> 0
+        distance <= distanceThreshold1 -> 1
+        distance <= distanceThreshold2 -> 2
+        else -> 3
+    }
+    val triangleSavingPct: Float
+        get() = if (fullTriangles <= 0) 0f else (1f - drawnTriangles.toFloat() / fullTriangles) * 100f
+}
+
+/** (#953) Culling statistics for a frame. */
+class CullingStats(
+    var frustumTested: Int = 0,
+    var frustumCulled: Int = 0,
+    var occlusionTested: Int = 0,
+    var occlusionCulled: Int = 0,
+    var drawnEntities: Int = 0,
+    var recheckIntervalSec: Float = 0.25f,
+    var lastRecheckSec: Float = 0f
+) {
+    val frustumCulledPct: Float
+        get() = if (frustumTested <= 0) 0f else frustumCulled.toFloat() / frustumTested * 100f
+    val occlusionCulledPct: Float
+        get() = if (occlusionTested <= 0) 0f else occlusionCulled.toFloat() / occlusionTested * 100f
+}
+
+/** (#954) Instanced batch accounting. */
+class InstanceBatchState(
+    val batchId: String,
+    val nameAr: String,
+    val nameEn: String,
+    var instances: Int = 0,
+    var drawCalls: Int = 1,
+    var instanced: Boolean = true,
+    var maxInstances: Int = 4_096
+) {
+    val drawCallsSaved: Int get() = if (!instanced) 0 else (instances - 1).coerceAtLeast(0)
+}
+
+/** (#955) Texture compression format support. */
+class TextureCompressionState(
+    var format: String = "ASTC",
+    var astcSupported: Boolean = true,
+    var etc2Supported: Boolean = true,
+    var etc2FallbackUsed: Boolean = false,
+    var vramMbBefore: Float = 480f,
+    var vramMbAfter: Float = 144f,
+    var texturesPacked: Int = 0,
+    var mipChains: Int = 0
+) {
+    val vramSavedPct: Float
+        get() = if (vramMbBefore <= 0f) 0f else (1f - vramMbAfter / vramMbBefore) * 100f
+}
+
+/** (#956) Vertex pool / batching state. */
+class VertexPoolState(
+    var pooledBuffers: Int = 0,
+    var reusedBuffers: Int = 0,
+    var allocationsThisFrame: Int = 0,
+    var gcEventsThisMinute: Int = 0,
+    var zeroGcFrames: Int = 0,
+    var totalFrames: Int = 0,
+    var pooledBytesKb: Int = 8_192
+) {
+    val zeroGcPct: Float get() = if (totalFrames <= 0) 0f else zeroGcFrames.toFloat() / totalFrames * 100f
+}
+
+/** (#957) Async preloader stage. */
+class PreloadStage(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var progressPct: Float = 0f,
+    var completed: Boolean = false,
+    var durationMs: Int = 0,
+    var tipAr: String = "",
+    var tipEn: String = ""
+)
+
+class AsyncLoaderState(
+    var active: Boolean = false,
+    var currentStage: Int = 0,
+    var overallPct: Float = 0f,
+    var frozenFrames: Int = 0,
+    var totalLoadMs: Int = 0,
+    var stages: MutableList<PreloadStage> = mutableListOf(),
+    var loadsCompleted: Int = 0
+)
+
+/** (#958) Background job accounting. */
+class BackgroundJobState(
+    var jobsQueued: Int = 0,
+    var jobsCompleted: Int = 0,
+    var jobsOnMainThread: Int = 0,
+    var maxQueueDepth: Int = 0,
+    var avgJobMs: Float = 0f,
+    var dispatcherAr: String = "خيوط خلفية",
+    var dispatcherEn: String = "Background pool",
+    var stalledFrames: Int = 0
+) {
+    val mainThreadViolations: Int get() = jobsOnMainThread
+}
+
+/** (#959) Procedural planet texture cache. */
+class PlanetTextureCache(
+    var entries: Int = 0,
+    var capacity: Int = 64,
+    var hits: Int = 0,
+    var misses: Int = 0,
+    var evictions: Int = 0,
+    var noiseEvaluationsSaved: Long = 0L,
+    var cachedMb: Float = 0f
+) {
+    val hitRatePct: Float get() = if (hits + misses <= 0) 0f else hits.toFloat() / (hits + misses) * 100f
+}
+
+/** (#960) Detailed graphics settings. */
+class GraphicsSettings(
+    var quality: RenderQualityTier = RenderQualityTier.HIGH,
+    var shadowsEnabled: Boolean = true,
+    var shadowMapSize: Int = 2_048,
+    var particlesEnabled: Boolean = true,
+    var particleBudget: Int = 6_000,
+    var postProcessing: Boolean = true,
+    var bloomEnabled: Boolean = true,
+    var motionBlurEnabled: Boolean = false,
+    var skyboxDetail: Int = 2,
+    var textureQuality: Int = 3,
+    var anisotropicFiltering: Int = 4,
+    var antiAliasingMsaa: Int = 4,
+    var appliedPresets: Int = 0
+)
+
+/** (#961) Frame-rate cap and battery saver. */
+class FrameRateControl(
+    var targetFps: Int = 60,
+    var selectedFps: Int = 60,
+    var adaptiveEnabled: Boolean = true,
+    var batterySaver: Boolean = false,
+    var batterySaverFps: Int = 30,
+    var measuredFps: Float = 60f,
+    var manualOverrides: Int = 0,
+    var cappedFrames: Long = 0L
+) {
+    val effectiveFps: Int get() = if (batterySaver) batterySaverFps else selectedFps
+}
+
+/** (#962) Live telemetry overlay values. */
+class PerfTelemetry(
+    var fps: Float = 60f,
+    var frameTimeMs: Float = 16.6f,
+    var frameTimeMinMs: Float = 16.6f,
+    var frameTimeMaxMs: Float = 16.6f,
+    var jankFrames: Int = 0,
+    var memoryUsedMb: Float = 180f,
+    var memoryTotalMb: Float = 512f,
+    var drawCalls: Int = 120,
+    var triangles: Int = 240_000,
+    var overlayVisible: Boolean = false,
+    var samples: Int = 0
+) {
+    val memoryPct: Float get() = if (memoryTotalMb <= 0f) 0f else memoryUsedMb / memoryTotalMb * 100f
+}
+
+/** (#963) Haptic pattern definitions. */
+enum class HapticPattern(val id: String, val nameAr: String, val nameEn: String, val durationMs: Int, val amplitude: Int) {
+    MISSILE("missile", "إطلاق صاروخ", "Missile launch", 120, 220),
+    LASER_IMPACT("laser", "ارتطام ليزر", "Laser impact", 40, 120),
+    MINING("mining", "تعدين", "Mining pulse", 60, 90),
+    WARP("warp", "قفزة فائقة", "Warp jump", 400, 255),
+    DOCKING("docking", "رسو", "Docking clamps", 180, 140),
+    ALERT("alert", "تحذير", "Alert klaxon", 90, 200)
+}
+
+class HapticsState(
+    var enabled: Boolean = true,
+    var intensityPct: Float = 70f,
+    var supportsVibration: Boolean = true,
+    var patternsFired: MutableMap<String, Int> = mutableMapOf(),
+    var totalPulses: Int = 0,
+    var lastPattern: String = "",
+    var mutedInBatterySaver: Boolean = true
+)
+
+/** (#964) Multiple save slots + rolling auto-save history. */
+class SaveSlotInfo(
+    val index: Int,
+    val labelAr: String,
+    val labelEn: String,
+    var used: Boolean = false,
+    var day: Int = 0,
+    var credits: Int = 0,
+    var level: Int = 1,
+    var savedAtEpochSec: Long = 0L,
+    var sizeKb: Int = 0,
+    var screenshotSeed: Int = 0
+)
+
+class AutoSaveHistoryEntry(
+    val id: Int,
+    val day: Int,
+    val reasonAr: String,
+    val reasonEn: String,
+    var restored: Boolean = false,
+    val sizeKb: Int = 0
+)
+
+/** (#965) External JSON backup export/import. */
+class JsonBackupState(
+    var lastExportName: String = "",
+    var lastExportDay: Int = 0,
+    var exportedCount: Int = 0,
+    var importedCount: Int = 0,
+    var lastImportValid: Boolean = true,
+    var lastSizeKb: Int = 0,
+    var checksum: String = ""
+)
+
+/** (#966) EGL context preservation / resilience. */
+class EglContextState(
+    var preserveContext: Boolean = true,
+    var contextLostCount: Int = 0,
+    var contextRestoredCount: Int = 0,
+    var lastLostReasonAr: String = "",
+    var lastLostReasonEn: String = "",
+    var recreatedResources: Int = 0,
+    var crashesPrevented: Int = 0
+)
+
+/** (#967) Smart auto-pause triggers. */
+class AutoPauseRules(
+    var enabled: Boolean = true,
+    var pauseOnIncomingCall: Boolean = true,
+    var pauseOnBluetoothDisconnect: Boolean = true,
+    var pauseOnLowBattery: Boolean = true,
+    var lowBatteryThresholdPct: Int = 5,
+    var paused: Boolean = false,
+    var pauseCount: Int = 0,
+    var lastReasonAr: String = "",
+    var lastReasonEn: String = "",
+    var batteryPct: Int = 100
+)
+
+/** (#968) Station/menu frame-rate throttling. */
+class ThrottleProfile(
+    var inStationThrottleEnabled: Boolean = true,
+    var stationFps: Int = 30,
+    var menuFps: Int = 24,
+    var spaceFps: Int = 60,
+    var thermalThrottles: Int = 0,
+    var batterySavedMinutes: Int = 0
+)
+
+/** (#969) Display cutout safe insets. */
+class SafeInsetState(
+    var insetLeftPx: Int = 0,
+    var insetTopPx: Int = 0,
+    var insetRightPx: Int = 0,
+    var insetBottomPx: Int = 0,
+    var notchDetected: Boolean = false,
+    var edgeToEdge: Boolean = true,
+    var appliedInsets: Int = 0,
+    var hudShifted: Boolean = false
+) {
+    val horizontalInsetPx: Int get() = insetLeftPx + insetRightPx
+}
+
+/** (#970) Aspect-ratio layout compatibility. */
+class AspectLayout(
+    val ratioLabel: String,
+    val widthDp: Int,
+    val heightDp: Int,
+    var supported: Boolean = true,
+    var hudScale: Float = 1f,
+    var columns: Int = 2,
+    var tested: Boolean = false,
+    var foldable: Boolean = false,
+    var issuesFound: Int = 0,
+    var passed: Boolean = false
+)
+
+/** (#971) Localisation audit entry. */
+class LocalisationAudit(
+    val key: String,
+    var hasArabic: Boolean = true,
+    var hasEnglish: Boolean = true,
+    var mixedScript: Boolean = false,
+    var verified: Boolean = false,
+    var noteAr: String = "",
+    var noteEn: String = ""
+)
+
+/** (#972) Accessibility contrast + TalkBack hints. */
+class AccessibilityState(
+    var talkBackEnabled: Boolean = false,
+    var hintsWritten: Int = 0,
+    var contrastModeEnabled: Boolean = false,
+    var minContrastRatio: Float = 4.5f,
+    var minTouchTargetDp: Int = 48,
+    var largeTextEnabled: Boolean = false,
+    var auditedComponents: Int = 0,
+    var contrastFailures: Int = 0
+)
+
+/** (#973) Save schema migration / corruption repair. */
+class SaveSchemaState(
+    var schemaVersion: Int = 20,
+    var targetVersion: Int = 20,
+    var migrationsRun: Int = 0,
+    var corruptedFieldsRepaired: Int = 0,
+    var lastMigrationDay: Int = 0,
+    var validatorPassed: Boolean = true,
+    var backupsCreated: Int = 0,
+    var unknownKeysDropped: Int = 0
+)
+
+/** (#974, #975) Store packaging & signing status. */
+class PackagingState(
+    var bundleEnabled: Boolean = true,
+    var r8FullMode: Boolean = true,
+    var resourceShrinking: Boolean = true,
+    var unusedResourcesRemoved: Int = 0,
+    var signedRelease: Boolean = false,
+    var keystoreAlias: String = "",
+    var minifiedClasses: Int = 0,
+    var aabSizeMb: Float = 0f,
+    var apkSizeMb: Float = 0f,
+    var codeObscured: Boolean = false
+)
+
+/** (#976, #977) Test suites: instrumented render tests and macrobenchmarks. */
+class TestSuiteState(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val kind: String,
+    var tests: Int = 0,
+    var passed: Int = 0,
+    var failed: Int = 0,
+    var lastRunMs: Int = 0,
+    var blackScreensDetected: Int = 0,
+    var startupMs: Int = 0,
+    var frameP95Ms: Float = 0f
+) {
+    val passPct: Float get() = if (tests <= 0) 0f else passed.toFloat() / tests * 100f
+}
+
+/** (#978) GLB / texture asset validation result. */
+class AssetValidationRow(
+    val asset: String,
+    var hasLod: Boolean = true,
+    var axisConventionOk: Boolean = true,
+    var balancedWinding: Boolean = true,
+    var textureValid: Boolean = true,
+    var triangles: Int = 0,
+    var notesAr: String = "",
+    var notesEn: String = ""
+) {
+    val passed: Boolean get() = hasLod && axisConventionOk && balancedWinding && textureValid
+}
+
+/** (#979) Local crash log exporter. */
+class CrashLogEntry(
+    val id: Int,
+    val timestampDay: Int,
+    val reasonAr: String,
+    val reasonEn: String,
+    val stackSnippet: String,
+    var exported: Boolean = false,
+    var shared: Boolean = false,
+    val fatal: Boolean = false
+)
+
+class CrashReportingState(
+    var enabled: Boolean = true,
+    var crashCount: Int = 0,
+    var lastCrashDay: Int = 0,
+    var logsExported: Int = 0,
+    var autoPurgeDays: Int = 14,
+    var totalReportsSizeKb: Int = 0
+)
+
+/** (#980) Dynamic asset load/unload accounting. */
+class AssetStreamingState(
+    var loadedAssets: Int = 0,
+    var unloadedAssets: Int = 0,
+    var memoryBudgetMb: Float = 420f,
+    var currentUsageMb: Float = 120f,
+    var evictionsThisMinute: Int = 0,
+    var loadThresholdPct: Float = 85f,
+    var streamedMb: Float = 0f,
+    var unloadsTriggered: Int = 0
+) {
+    val usagePct: Float get() = if (memoryBudgetMb <= 0f) 0f else currentUsageMb / memoryBudgetMb * 100f
+}
+
+/** (#981) Shader precision fallback per GPU vendor. */
+class ShaderCompatState(
+    var vendor: String = "Mali",
+    var precisionFallbackActive: Boolean = false,
+    var shadersRecompiled: Int = 0,
+    var highpUnsupported: Boolean = false,
+    var mediumpFallbacks: Int = 0,
+    var compileErrors: Int = 0,
+    var vendorProfiles: MutableList<String> = mutableListOf("Mali", "Adreno", "PowerVR")
+)
+
+/** (#982) Spatial index for nearby-object queries. */
+class SpatialIndexState(
+    var gridCells: Int = 0,
+    var objectsIndexed: Int = 0,
+    var queriesThisFrame: Int = 0,
+    var linearChecksAvoided: Int = 0,
+    var rebuildCount: Int = 0,
+    var avgQueryUs: Float = 0f,
+    var octreeDepth: Int = 5,
+    var cellSizeMeters: Float = 5_000f
+) {
+    val speedupFactor: Float
+        get() = if (queriesThisFrame <= 0) 1f
+        else (linearChecksAvoided.toFloat() / queriesThisFrame.coerceAtLeast(1)).coerceAtLeast(1f)
+}
+
+/** (#983) Fixed timestep physics accumulator. */
+class FixedTimestepState(
+    var fixedHz: Int = 60,
+    var accumulatorSec: Float = 0f,
+    var stepsLastFrame: Int = 0,
+    var maxStepsPerFrame: Int = 5,
+    var interpolationAlpha: Float = 0f,
+    var droppedSteps: Int = 0,
+    var totalSteps: Long = 0L,
+    var jitterFrames: Int = 0
+) {
+    val stepSec: Float get() = 1f / fixedHz.coerceAtLeast(1)
+}
+
+/** (#984) Quaternion drift control. */
+class QuaternionHygiene(
+    var maxDriftObserved: Float = 0f,
+    var renormalisations: Long = 0L,
+    var driftCorrections: Int = 0,
+    var lastLengthError: Float = 0f,
+    var slerpCorrections: Int = 0,
+    var driftTolerance: Float = 0.0001f
+)
+
+/** (#985) StrictMode / main-thread I/O guard. */
+class StrictModeState(
+    var enabled: Boolean = true,
+    var diskReadsOnMain: Int = 0,
+    var diskWritesOnMain: Int = 0,
+    var violationsBlocked: Int = 0,
+    var ioOffloadedToBackground: Int = 0,
+    var lastViolationAr: String = "",
+    var lastViolationEn: String = ""
+)
+
+/** (#986, #995) Play Asset Delivery / modular content packs. */
+class AssetPackState(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val sizeMb: Float,
+    var installed: Boolean = false,
+    var downloadable: Boolean = true,
+    var updated: Boolean = false,
+    var downloadPct: Float = 0f,
+    var version: Int = 1
+)
+
+/** (#987) Memory leak audit counters. */
+class LeakAuditState(
+    var auditedObjects: Long = 0L,
+    var leakedObjects: Int = 0,
+    var closedAudioHandles: Int = 0,
+    var closedGlBuffers: Int = 0,
+    var openHandles: Int = 0,
+    var sessionTokenRefreshes: Int = 0,
+    var leaksFixed: Int = 0,
+    var nativeHeapMb: Float = 60f
+)
+
+/** (#988) Gyro drift calibration + sensor fusion. */
+class GyroCalibrationState(
+    var calibrated: Boolean = false,
+    var driftDegPerSec: Float = 0f,
+    var biasX: Float = 0f,
+    var biasY: Float = 0f,
+    var biasZ: Float = 0f,
+    var fusionFilter: String = "Madgwick",
+    var calibrationSamples: Int = 0,
+    var stabilityPct: Float = 100f,
+    var corrections: Int = 0
+)
+
+/** (#989) Multi-touch gesture map. */
+class MultiTouchConfig(
+    var maxPointers: Int = 10,
+    var supportedPointers: Int = 4,
+    var aimFingerIndex: Int = 0,
+    var fireFingerIndex: Int = 1,
+    var boostFingerIndex: Int = 2,
+    var steerFingerIndex: Int = 3,
+    var conflictDetected: Boolean = false,
+    var gesturesRegistered: Int = 0,
+    var droppedPointerEvents: Int = 0
+)
+
+/** (#990) Documentation coverage tracking. */
+class KdocCoverageState(
+    var publicSymbols: Int = 0,
+    var documentedSymbols: Int = 0,
+    var architectureSections: Int = 0,
+    var lastGeneratedDay: Int = 0,
+    var guideFiles: Int = 0
+) {
+    val coveragePct: Float
+        get() = if (publicSymbols <= 0) 0f else documentedSymbols.toFloat() / publicSymbols * 100f
+}
+
+/** (#991) Emergency restore point. */
+class RestorePoint(
+    val id: Int,
+    val labelAr: String,
+    val labelEn: String,
+    val day: Int,
+    val credits: Int,
+    val hullPct: Float,
+    val reasonAr: String,
+    val reasonEn: String,
+    var used: Boolean = false
+)
+
+/** (#992) Low-RAM automatic effects downgrade. */
+class LowMemoryGuard(
+    var deviceRamGb: Float = 4f,
+    var thresholdGb: Float = 3f,
+    var autoDowngrade: Boolean = true,
+    var downgradeActive: Boolean = false,
+    var effectsDisabled: Int = 0,
+    var lastCheckSec: Float = 0f,
+    var restoredQuality: Boolean = false
+)
+
+/** (#993) Pre-baked thumbnail registry. */
+class ThumbnailCache(
+    var registered: Int = 0,
+    var hitCount: Int = 0,
+    var generatedAtRuntime: Int = 0,
+    var bakedOnBuild: Boolean = true,
+    var generationMs: Int = 0,
+    var categories: MutableList<String> = mutableListOf("SHIPS", "PLANETS", "STATIONS", "RELICS")
+)
+
+/** (#994) Debug console / sandbox spawner. */
+class DebugConsoleState(
+    var enabled: Boolean = false,
+    var commandsRun: Int = 0,
+    var spawnedEntities: Int = 0,
+    var lastCommand: String = "",
+    var history: MutableList<String> = mutableListOf(),
+    var godModeAvailable: Boolean = true
+)
+
+/** (#996) Floating origin shift for extreme distances. */
+class FloatingOriginState(
+    var shiftsPerformed: Int = 0,
+    var maxDistanceBeforeShift: Double = 1_000_000.0,
+    var lastShiftDistance: Double = 0.0,
+    var cameraJitterPx: Float = 0f,
+    var precisionErrors: Int = 0,
+    var relativeOffsetsApplied: Int = 0
+)
+
+/** (#997) RTL layout audit for landscape rotation. */
+class RtlLayoutAudit(
+    var layoutsChecked: Int = 0,
+    var rtlMirrored: Int = 0,
+    var landscapeRotationChecks: Int = 0,
+    var misaligned: Int = 0,
+    var textDirection: String = "RTL",
+    var fixesApplied: Int = 0
+)
+
+/** (#998) Thermal API monitoring. */
+class ThermalMonitor(
+    var statusLevel: Int = 0,
+    var statusNameAr: String = "طبيعي",
+    var statusNameEn: String = "Nominal",
+    var temperatureC: Float = 38f,
+    var headroomC: Float = 12f,
+    var densityReducedPct: Float = 0f,
+    var throttlesApplied: Int = 0,
+    var samples: Int = 0
+)
+
+/** (#999) Automated stress test runner. */
+class StressTestState(
+    var running: Boolean = false,
+    var simulatedHours: Float = 0f,
+    var targetHours: Float = 10f,
+    var framesSimulated: Long = 0L,
+    var numericDrift: Double = 0.0,
+    var memoryGrowthMb: Float = 0f,
+    var resourceLeaks: Int = 0,
+    var completedRuns: Int = 0,
+    var passed: Boolean = false
+)
+
+/** (#1000) All-in-one settings hub: backup, diagnostics, updates, roadmap. */
+class SettingsHubState(
+    var backupEnabled: Boolean = true,
+    var lastBackupDay: Int = 0,
+    var diagnosticsRuns: Int = 0,
+    var diagnosticsHealthy: Boolean = true,
+    var appVersion: String = "1.0.0",
+    var latestVersion: String = "1.0.0",
+    var updateAvailable: Boolean = false,
+    var updateCheckedDay: Int = 0,
+    var updateChannel: String = "STABLE",
+    var roadmapItems: Int = 0,
+    var roadmapCompleted: Int = 0,
+    var roadmapVotes: Int = 0
+)
+
+/** Section 20 HUD group: performance, thermal and build telemetry. */
+data class PerformanceHudSnapshot(
+    val fps: Float = 60f,
+    val frameTimeMs: Float = 16.6f,
+    val frameTimeMaxMs: Float = 16.6f,
+    val jankFrames: Int = 0,
+    val targetFps: Int = 60,
+    val effectiveFps: Int = 60,
+    val batterySaver: Boolean = false,
+    val backend: GraphicsBackend = GraphicsBackend.OPENGL_ES_3,
+    val qualityLabel: String? = null,
+    val drawCalls: Int = 0,
+    val triangles: Int = 0,
+    val instancesBatched: Int = 0,
+    val drawCallsSaved: Int = 0,
+    val frustumCulledPct: Float = 0f,
+    val occlusionCulledPct: Float = 0f,
+    val lodActiveTier: Int = 0,
+    val lodTriangleSavingPct: Float = 0f,
+    val vramUsedMb: Float = 0f,
+    val vramSavedPct: Float = 0f,
+    val textureFormat: String = "ASTC",
+    val memoryUsedMb: Float = 0f,
+    val memoryPct: Float = 0f,
+    val zeroGcPct: Float = 0f,
+    val telemetryOverlay: Boolean = false,
+    val thermalLevel: Int = 0,
+    val thermalLabel: String? = null,
+    val thermalDensityPct: Float = 0f,
+    val loadingActive: Boolean = false,
+    val loadingPct: Float = 0f,
+    val loadingTip: String? = null,
+    val autoPaused: Boolean = false,
+    val autoPauseReason: String? = null,
+    val safeInsetPx: Int = 0,
+    val notch: Boolean = false,
+    val foldableLayout: Boolean = false,
+    val lowRamDowngrade: Boolean = false,
+    val hapticsEnabled: Boolean = true,
+    val restorePointsAvailable: Int = 0,
+    val saveSlotsUsed: Int = 0,
+    val cloudBackupReady: Boolean = false,
+    val crashesLogged: Int = 0,
+    val strictModeViolations: Int = 0,
+    val assetPacksInstalled: Int = 0,
+    val probeCount: Int = 0,
+    val physicsSteps: Int = 0,
+    val gyroCalibrated: Boolean = false,
+    val debugConsole: Boolean = false,
+    val updateAvailable: Boolean = false,
+    val buildHealthy: Boolean = true
 )
