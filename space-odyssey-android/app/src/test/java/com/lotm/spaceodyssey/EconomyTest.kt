@@ -160,7 +160,8 @@ class EconomyTest {
             day++
         }
         assertTrue("restock must approach the target within a week", current > 380)
-        assertEquals(0, MarketModel.restock(10, 0))
+        // A station with no defined target keeps what it has rather than draining.
+        assertEquals(10, MarketModel.restock(10, 0))
     }
 
     // ------------------------------------------------------------------
