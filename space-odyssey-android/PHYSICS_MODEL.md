@@ -185,7 +185,7 @@ unit tests.
 
 ## 11. Verification
 
-`PhysicsTest.kt` (39 tests) pins each claim above, including:
+`PhysicsTest.kt` (53 tests) pins each claim above, including:
 
 * a fast round that the old end-of-frame test missed;
 * momentum conservation across a 27× mass ratio;

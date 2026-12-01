@@ -79,3 +79,18 @@ version claimed 1412 documented symbols out of 1284 public ones, i.e. 110%.
 - `GameEventBus` is the only way the HUD learns about a discrete change (#24).
 - `WorkScheduler` is the only place work may leave the render thread (#49–#52).
 - `DesignConstants` is the only place a balance number may live (#18, #19).
+
+## §2 additions (physics, navigation, simulation)
+
+Three new files carry the physical model that used to be scattered literals:
+
+| File | Responsibility |
+|---|---|
+| `engine/PhysicsModel.kt` | unit policy, constants, swept collision, ram impulse, atmosphere, radiation, g-force, gravity assist |
+| `game/NavigationSystem.kt` | jump validation and fuel, transit cooldowns, autopilot alignment, supercruise ceiling, safe approach, input-safety helpers |
+| `PHYSICS_MODEL.md` | the written model itself — every constant, every game-design exception |
+
+`PhysicsModel` imports nothing from `android.*`, so the entire flight model runs under
+plain JVM unit tests (`PhysicsTest.kt`, 53 tests). Platform state flows in through
+`GameEngine.updateDeviceState` / `updateGyroHealth` / `hapticSink`, and never the other
+way, which keeps the simulation testable and the Activity thin.
