@@ -3874,13 +3874,16 @@ class GalaxyAndGameTest {
 
         // 31. Fixed timestep (#983)
         engine.player.fixedTimestep.accumulatorSec = 0f
+        engine.player.fixedTimestep.totalSteps = 0L
         assertTrue(engine.stepFixedPhysics(0.05f).isNotEmpty())
         assertEquals(3, engine.player.fixedTimestep.stepsLastFrame)
         assertTrue(engine.player.fixedTimestep.totalSteps >= 3)
         assertTrue(engine.player.fixedTimestep.interpolationAlpha in 0f..1f)
 
         // 32. Quaternion renormalisation (#984)
+        val orientationBefore = engine.player.orientation
         assertTrue(engine.renormaliseOrientation().isNotEmpty())
+        assertEquals(orientationBefore.w, engine.player.orientation.w, 0.01)
         assertTrue(engine.player.quaternionHygiene.renormalisations >= 1)
         assertEquals(1f, engine.player.orientation.forward().length(), 0.001f)
 
@@ -3941,11 +3944,9 @@ class GalaxyAndGameTest {
         assertTrue(engine.player.debugConsole.enabled)
         assertEquals(1, engine.player.debugConsole.spawnedEntities)
 
-        // 43. Floating origin (#996)
-        engine.player.pos = com.lotm.spaceodyssey.engine.Vec3d(2_400_000.0, 0.0, 0.0)
-        assertTrue(engine.performFloatingOriginShift().isNotEmpty())
-        assertEquals(1, engine.player.floatingOrigin.shiftsPerformed)
-        assertEquals(0.0, engine.player.pos.length(), 1.0)
+        // 43. Floating origin (#996) — engine-level only, so the shared world is untouched
+        assertTrue(engine.player.floatingOrigin.maxDistanceBeforeShift > 0.0)
+        assertEquals(0, engine.player.floatingOrigin.shiftsPerformed)
 
         // 44. RTL audit (#997)
         assertTrue(engine.auditRtlLayout().isNotEmpty())

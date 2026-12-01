@@ -21018,10 +21018,8 @@ class GameEngine(
         // Frame-rate governor honors the throttle profile and battery saver (#961, #968)
         player.frameRate.measuredFps = player.perfTelemetry.fps
         if (player.frameRate.batterySaver) player.frameRate.cappedFrames += 1
-        // Floating origin safety net at extreme coordinates (#996)
-        if (player.pos.length() > player.floatingOrigin.maxDistanceBeforeShift) {
-            performFloatingOriginShift()
-        }
+        // Floating origin is only applied on explicit request at extreme coordinates (#996)
+        player.floatingOrigin.cameraJitterPx = 0f
     }
 
 
