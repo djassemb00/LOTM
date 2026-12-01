@@ -15456,7 +15456,7 @@ class GameEngine(
                             descAr = "مهارة ${branch.nameAr} — المستوى $tier",
                             descEn = "${branch.nameEn} skill — tier $tier",
                             costPoints = tier,
-                            requiredLevel = tier * 2,
+                            requiredLevel = tier,
                             parentId = if (tier == 1) null else "${prefix}_${tier - 1}",
                             effectKey = "${branch.name}_$tier"
                         )
