@@ -22787,6 +22787,43 @@ class GameEngine(
     }
 
     /**
+     * (#231, #232, #234, #236) UI theme and accessibility.
+     *
+     * HUD colours were literals in 591 places, so a night theme was impossible and the
+     * same "warning yellow" drifted between panels. The engine now owns one palette.
+     */
+    var uiTheme: UiTheme = UiTheme.DARK
+
+    fun cycleUiTheme(): String = synchronized(stateLock) {
+        uiTheme = when (uiTheme) {
+            UiTheme.DARK -> UiTheme.NIGHT
+            UiTheme.NIGHT -> UiTheme.HIGH_CONTRAST
+            UiTheme.HIGH_CONTRAST -> UiTheme.DARK
+        }
+        Localization.text(language, "🎨 السمة: ${uiTheme.nameAr}", "🎨 Theme: ${uiTheme.nameEn}")
+    }
+
+    /** (#236, #237) Text scale for hand-drawn HUD elements. */
+    fun setHudTextScale(scale: Float): String = synchronized(stateLock) {
+        player.hudTextScale = scale.coerceIn(0.8f, 1.6f)
+        com.lotm.spaceodyssey.ui.HudTextCache.textScale = player.hudTextScale
+        Localization.text(
+            language,
+            "🔤 حجم نص الواجهة ${(player.hudTextScale * 100).toInt()}%",
+            "🔤 HUD text size ${(player.hudTextScale * 100).toInt()}%"
+        )
+    }
+
+    /** (#228-#241) HUD text-cache and legibility statistics, measured. */
+    fun hudTextReport(): String = synchronized(stateLock) {
+        Localization.text(
+            language,
+            "🔤 نص الواجهة: ${com.lotm.spaceodyssey.ui.HudTextCache.hits} إصابة/${com.lotm.spaceodyssey.ui.HudTextCache.misses} احتياط · حجم ${(player.hudTextScale * 100).toInt()}% · سمة ${uiTheme.nameAr}",
+            "🔤 HUD text: ${com.lotm.spaceodyssey.ui.HudTextCache.hits} hits/${com.lotm.spaceodyssey.ui.HudTextCache.misses} misses · scale ${(player.hudTextScale * 100).toInt()}% · theme ${uiTheme.nameEn}"
+        )
+    }
+
+    /**
      * (#220, #221, #222, #223, #300) Honest performance report.
      *
      * Everything here comes from the measured frame timeline: the peak is a real

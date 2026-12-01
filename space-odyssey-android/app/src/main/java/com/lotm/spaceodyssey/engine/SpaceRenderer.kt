@@ -184,6 +184,17 @@ class SpaceRenderer(
         postProcessingEnabled = policy.postProcessing
         // (#207) Anisotropic filtering is pushed to the sampler state, not just stored.
         engine.player.graphicsSettings.anisotropicFiltering = policy.anisotropy
+        // (#206, #207) Bloom and motion blur were settings with no consumer. The renderer
+        // is the only thing that knows whether the tier can afford them, so it publishes
+        // the resolved answer and the post stack reads it.
+        engine.player.postProcess.bloomEnabled = policy.bloomEnabled
+        engine.player.postProcess.bloomActive = policy.bloomEnabled
+        engine.player.postProcess.bloomStrength = policy.bloomStrength
+        engine.player.postProcess.motionBlurActive =
+            policy.motionBlurEnabled &&
+                (engine.player.supercruiseActive || engine.warpTimer > 0f || engine.boostHeld)
+        engine.player.postProcess.motionBlurRadial =
+            if (engine.player.postProcess.motionBlurActive) 0.35f else 0f
     }
 
     /** (#58) True when the current tier permits the expensive effect passes. */

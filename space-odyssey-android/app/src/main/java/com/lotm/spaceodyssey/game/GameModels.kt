@@ -1502,6 +1502,8 @@ class PlayerState {
     var autopilotTargetDistance: Double = 0.0
     /** (#108) Speed-aware hold distance the autopilot will stop at, metres. */
     var autopilotApproachHoldMeters: Double = 0.0
+    /** (#236, #237) Hand-drawn HUD text scale. */
+    var hudTextScale: Float = 1f
     /** (#202) Set when a backend change was requested so the Activity can react. */
     var backendSwitchRequested: Boolean = false
     /** (#300) Worst frame time observed across a system transition, ms. */
@@ -4785,6 +4787,11 @@ class ToneMappingState(
 
 /** (#704, #705, #731) Post-processing stack toggles. */
 class PostProcessState(
+    // ---- Section 3: the post stack finally has one resolved source of truth ----
+    /** (#206) Resolved from the tier and the setting each frame by the renderer. */
+    var bloomActive: Boolean = true,
+    /** (#207) Radial motion blur used while boosting or in supercruise. */
+    var motionBlurActive: Boolean = false,
     var bloomStrength: Float = 0.55f,
     var bloomRadius: Float = 3.2f,
     var bloomEnabled: Boolean = true,
@@ -7457,3 +7464,20 @@ data class PerformanceHudSnapshot(
     val updateAvailable: Boolean = false,
     val buildHealthy: Boolean = true
 )
+
+/** (#231, #232) One palette for the whole HUD instead of 591 hard-coded colours. */
+enum class UiTheme(
+    val nameAr: String,
+    val nameEn: String,
+    val hudPrimary: Int,
+    val hudSecondary: Int,
+    val hudWarning: Int,
+    val hudBackground: Int
+) {
+    DARK("داكن", "Dark", 0xFF22D3EE.toInt(), 0xFF94A3B8.toInt(), 0xFFFACC15.toInt(), 0xB30F172A.toInt()),
+    NIGHT("ليلي", "Night", 0xFF7DD3FC.toInt(), 0xFF64748B.toInt(), 0xFFFDE68A.toInt(), 0xCC020617.toInt()),
+    HIGH_CONTRAST(
+        "تباين عالٍ", "High contrast",
+        0xFF67E8F9.toInt(), 0xFFE2E8F0.toInt(), 0xFFFDE047.toInt(), 0xF2000000.toInt()
+    )
+}
