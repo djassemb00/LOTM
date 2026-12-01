@@ -18,6 +18,11 @@ import android.widget.TextView
 import com.lotm.spaceodyssey.audio.MusicMood
 import com.lotm.spaceodyssey.game.ColorblindMode
 import com.lotm.spaceodyssey.game.ControlScheme
+import com.lotm.spaceodyssey.game.CrewRole
+import com.lotm.spaceodyssey.game.ProgressionMode
+import com.lotm.spaceodyssey.game.RankTrack
+import com.lotm.spaceodyssey.game.SkillBranch
+import com.lotm.spaceodyssey.game.StarterPack
 import com.lotm.spaceodyssey.game.PowerPreset
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.engine.OrbitalMechanics
@@ -4871,6 +4876,571 @@ object OverlayDialogs {
             lang,
             "الخريطة تدور باللمس، المسارات تُرسم تلقائياً، وكل زر هنا قابل للتخصيص.",
             "The map spins under your finger, routes compute themselves, and every control here is rebindable."
+        )
+
+        val dialog = AlertDialog.Builder(ctx)
+            .setView(root)
+            .setPositiveButton(Localization.text(lang, "إغلاق", "CLOSE"), null)
+            .create()
+        dialog.setOnDismissListener {
+            engine.paused = false
+            onSaved()
+        }
+        dialog.show()
+    }
+
+    fun showProgressionDialog(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
+        engine.clearHeldInputs()
+        engine.paused = true
+        val lang = engine.language
+        val player = engine.player
+        engine.ensureSkillTree()
+        engine.ensureAchievements()
+        engine.ensureTitles()
+        engine.ensureMilestones()
+        engine.ensureAbilities()
+        engine.ensureOrnaments()
+        engine.ensureCodex()
+        engine.ensureTraits()
+        engine.ensureChallenges()
+        engine.ensureLegendaryChallenges()
+        engine.ensureSecretPermits()
+        engine.ensureRareDiscoveries()
+        engine.ensureReputationStore()
+        engine.ensureDirective()
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF070912.toInt())
+            setPadding(24, 18, 24, 14)
+            layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        }
+        root.addView(
+            makeText(
+                ctx,
+                Localization.btnProgressTitle(lang),
+                16f, 0xFFF59E0B.toInt(), true
+            )
+        )
+        val statusTv = makeText(ctx, "", 11.5f, 0xFF94A3B8.toInt())
+        root.addView(statusTv)
+        val infoTv = makeText(ctx, "", 11f, 0xFF38BDF8.toInt())
+        root.addView(infoTv)
+
+        val scrollH = (ctx.resources.displayMetrics.heightPixels * 0.52f).toInt().coerceAtLeast(240)
+        val scroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, scrollH)
+        }
+        val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(box)
+        root.addView(scroll)
+
+        fun refreshInfo() {
+            val ranks = engine.rankReport()
+            val ach = "${player.achievements.count { it.unlocked }}/${player.achievements.size}"
+            infoTv.text = Localization.text(
+                lang,
+                "$ranks\nمستوى ${player.level} · نقاط مهارة ${player.skillPoints} · إنجازات $ach · كارما ${player.karma} (${player.alignment.nameAr})",
+                "$ranks\nLevel ${player.level} · ${player.skillPoints} skill points · achievements $ach · karma ${player.karma} (${player.alignment.nameEn})"
+            )
+        }
+
+        fun section(titleAr: String, titleEn: String) {
+            box.addView(
+                makeText(ctx, Localization.text(lang, titleAr, titleEn), 13f, 0xFFE879F9.toInt(), true)
+            )
+        }
+
+        fun actionBtn(ar: String, en: String, onClick: () -> Unit) {
+            box.addView(
+                makeButton(ctx, Localization.text(lang, ar, en), 0xFF0E7490.toInt()) { onClick() }
+            )
+        }
+
+        // --- Skill tree (#851) ---
+        section("شجرة المهارات (4 فروع)", "SKILL TREE (4 BRANCHES)")
+        for (branch in SkillBranch.entries) {
+            val nodes = player.skillNodes.filter { it.branch == branch }.sortedBy { it.tier }
+            if (nodes.isEmpty()) continue
+            box.addView(
+                makeText(
+                    ctx,
+                    "${branch.icon} ${Localization.text(lang, branch.nameAr, branch.nameEn)}",
+                    12f, 0xFFFACC15.toInt(), true
+                )
+            )
+            for (node in nodes) {
+                val label = Localization.text(
+                    lang,
+                    "${node.nameAr} — رتبة ${node.spentPoints}/${node.maxRank} (${node.costPoints} نقطة، مستوى ${node.requiredLevel})",
+                    "${node.nameEn} — rank ${node.spentPoints}/${node.maxRank} (${node.costPoints} pts, lv ${node.requiredLevel})"
+                )
+                box.addView(
+                    makeButton(
+                        ctx, label,
+                        if (node.spentPoints > 0) 0xFF166534.toInt() else 0xFF1E293B.toInt()
+                    ) {
+                        statusTv.text = engine.unlockSkillNode(node.id)
+                        refreshInfo()
+                        onSaved()
+                    }
+                )
+            }
+        }
+        actionBtn("+5 نقاط مهارة (تدريب)", "+5 SKILL POINTS (TRAINING)") {
+            statusTv.text = engine.grantSkillPoints(5)
+            refreshInfo(); onSaved()
+        }
+
+        // --- Ranks (#852) ---
+        section("الرتب المجرية", "GALACTIC RANKS")
+        actionBtn("نقاط قتال +500", "AWARD +500 COMBAT XP") {
+            statusTv.text = engine.awardRankXp(RankTrack.COMBAT, 500)
+            refreshInfo(); onSaved()
+        }
+        actionBtn("نقاط تجارة +500", "AWARD +500 TRADE XP") {
+            statusTv.text = engine.awardRankXp(RankTrack.TRADE, 500)
+            refreshInfo(); onSaved()
+        }
+        actionBtn("نقاط استكشاف +500", "AWARD +500 EXPLORER XP") {
+            statusTv.text = engine.awardRankXp(RankTrack.EXPLORER, 500)
+            refreshInfo(); onSaved()
+        }
+
+        // --- Achievements (#853) ---
+        section("الإنجازات والتحدي اليومي", "ACHIEVEMENTS & DAILY CHALLENGE")
+        actionBtn("فحص كل الإنجازات", "SCAN ALL ACHIEVEMENTS") {
+            statusTv.text = engine.checkAllAchievements()
+            refreshInfo(); onSaved()
+        }
+        actionBtn("استلام مكافأة اليوم (#861)", "CLAIM DAILY LOGIN (#861)") {
+            statusTv.text = engine.claimDailyLogin()
+            refreshInfo(); onSaved()
+        }
+        for (ach in player.achievements.take(14)) {
+            box.addView(
+                makeText(
+                    ctx,
+                    "${if (ach.unlocked) "🏆" else "▫"} ${Localization.text(lang, ach.nameAr, ach.nameEn)} — ${ach.progress}/${ach.targetValue} (${ach.pct.toInt()}%)",
+                    10.5f,
+                    if (ach.unlocked) 0xFFFBBF24.toInt() else 0xFF94A3B8.toInt()
+                )
+            )
+        }
+        actionBtn("عرض الإنجاز التالي", "REPORT NEXT ACHIEVEMENT") {
+            val next = player.achievements.firstOrNull { !it.unlocked }
+            statusTv.text = if (next == null) {
+                Localization.text(lang, "كل الإنجازات مفتوحة!", "Every achievement unlocked!")
+            } else {
+                engine.reportAchievement(next.id, next.progress)
+            }
+            refreshInfo(); onSaved()
+        }
+
+        // --- Titles (#854) ---
+        section("الألقاب", "TITLES")
+        for (t in player.honorTitles) {
+            box.addView(
+                makeButton(
+                    ctx,
+                    "${if (t.equipped) "★ " else ""}${Localization.text(lang, t.nameAr, t.nameEn)} — ${Localization.text(lang, t.requirementAr, t.requirementEn)}",
+                    if (t.earned) 0xFF166534.toInt() else 0xFF1E293B.toInt()
+                ) {
+                    statusTv.text = engine.equipTitle(t.id)
+                    refreshInfo(); onSaved()
+                }
+            )
+        }
+
+        // --- Crew (#855, #856) ---
+        section("الطاقم", "CREW")
+        actionBtn("وظّف ملاحاً", "HIRE NAVIGATOR") {
+            statusTv.text = engine.hireCrew(CrewRole.NAVIGATOR); refreshInfo(); onSaved()
+        }
+        actionBtn("وظّف مهندساً", "HIRE ENGINEER") {
+            statusTv.text = engine.hireCrew(CrewRole.ENGINEER); refreshInfo(); onSaved()
+        }
+        actionBtn("وظّف مدفعياً", "HIRE GUNNER") {
+            statusTv.text = engine.hireCrew(CrewRole.GUNNER); refreshInfo(); onSaved()
+        }
+        actionBtn("تدريب الطاقم +100", "TRAIN CREW +100") {
+            statusTv.text = engine.trainCrew(100); refreshInfo(); onSaved()
+        }
+        for (c in player.crew) {
+            box.addView(
+                makeText(
+                    ctx,
+                    "• ${Localization.text(lang, c.nameAr, c.nameEn)} — ${Localization.text(lang, c.role.nameAr, c.role.nameEn)} · Lv ${c.level} · مهارة ${c.overallSkill} · ${c.salaryPerDay} CR/يوم${if (c.lost) " ☠" else ""}",
+                    10.5f, if (c.lost) 0xFFEF4444.toInt() else Color.WHITE
+                )
+            )
+        }
+
+        // --- Karma / alignment (#857) ---
+        section("الكارما والمظهر", "KARMA & ALIGNMENT")
+        actionBtn("عمل خيِر (+50)", "GOOD DEED (+50)") {
+            statusTv.text = engine.adjustKarma(50, "عمل خير", "Good deed"); refreshInfo(); onSaved()
+        }
+        actionBtn("عمل شرير (-50)", "EVIL DEED (-50)") {
+            statusTv.text = engine.adjustKarma(-50, "عمل شرير", "Evil deed"); refreshInfo(); onSaved()
+        }
+
+        // --- Modes (#858, #859) ---
+        section("نمط اللعب", "GAME MODE")
+        for (mode in ProgressionMode.entries) {
+            box.addView(
+                makeButton(
+                    ctx,
+                    (if (player.progressionMode == mode) "✔ " else "") + Localization.text(lang, mode.nameAr, mode.nameEn),
+                    if (player.progressionMode == mode) 0xFF166534.toInt() else 0xFF1E293B.toInt()
+                ) {
+                    statusTv.text = engine.setProgressionMode(mode); refreshInfo(); onSaved()
+                }
+            )
+        }
+
+        // --- Dossier / card (#860, #899) ---
+        section("ملف الطيار وبطاقة الهوية", "PILOT DOSSIER & ID CARD")
+        actionBtn("تحديث الملف " + player.dossier.callsign, "UPDATE DOSSIER " + player.dossier.callsign) {
+            statusTv.text = engine.updateDossier(engine.player.callsignState.callsign)
+            refreshInfo(); onSaved()
+        }
+        actionBtn("توليد بطاقة المشاركة (#899)", "GENERATE SHARE CARD (#899)") {
+            statusTv.text = engine.generatePilotIdCard()
+            refreshInfo(); onSaved()
+        }
+        actionBtn("بث النداء (#884)", "TRANSMIT CALLSIGN (#884)") {
+            statusTv.text = engine.transmitCallsign(); refreshInfo(); onSaved()
+        }
+
+        // --- Directives (#861) ---
+        section("التوجيه المجتمعي الأسبوعي", "WEEKLY COMMUNITY DIRECTIVE")
+        val dir = player.directives.firstOrNull()
+        if (dir != null) {
+            box.addView(
+                makeText(
+                    ctx,
+                    "${Localization.text(lang, dir.titleAr, dir.titleEn)} — ${dir.deliveredUnits}/${dir.targetUnits} (${dir.pct.toInt()}%)",
+                    11f, 0xFF34D399.toInt()
+                )
+            )
+        }
+        actionBtn("سلّم 500 وحدة", "DELIVER 500 UNITS") {
+            statusTv.text = engine.contributeToDirective(500); refreshInfo(); onSaved()
+        }
+
+        // --- Prestige (#862) ---
+        section("البرستيج و New Game+", "PRESTIGE & NEW GAME+")
+        actionBtn("بدء Deep Core+ (برستيج ${player.prestige.prestigeLevel})", "START DEEP CORE+ (prestige ${player.prestige.prestigeLevel})") {
+            statusTv.text = engine.startNewGamePlus(); refreshInfo(); onSaved()
+        }
+
+        // --- Ship mastery / registration (#863, #881) ---
+        section("إتقان السفينة والتسجيل", "SHIP MASTERY & REGISTRATION")
+        actionBtn("إتقان السفينة +250 خبرة", "SHIP MASTERY +250 XP") {
+            statusTv.text = engine.awardShipMastery(250); refreshInfo(); onSaved()
+        }
+        actionBtn("تسجيل هيكل جديد", "NEW HULL REGISTRATION") {
+            statusTv.text = engine.setShipRegistration(
+                player.hullType.nameEn + "-" + (player.shipRegistration.renameCount + 1),
+                "SO-" + (1000 + player.shipRegistration.renameCount * 7)
+            )
+            refreshInfo(); onSaved()
+        }
+        actionBtn("مقارنة بمرجع الفئة (#892)", "CLASS BENCHMARK (#892)") {
+            statusTv.text = engine.compareToClassReference(); onSaved()
+        }
+
+        // --- Research (#864) ---
+        section("مختبر الأبحاث", "RESEARCH LAB")
+        actionBtn("+10 نقاط بحث", "+10 RESEARCH POINTS") {
+            statusTv.text = engine.gainResearchPoints(10); refreshInfo(); onSaved()
+        }
+        actionBtn("فتح تقنية تبريد متقدم", "UNLOCK ADVANCED COOLING") {
+            statusTv.text = engine.unlockResearchTech("tech_cooling", "تبريد متقدم", "Advanced Cooling", 20)
+            refreshInfo(); onSaved()
+        }
+        actionBtn("فتح مستشعر عميق", "UNLOCK DEEP SENSOR") {
+            statusTv.text = engine.unlockResearchTech("tech_sensor", "مستشعر عميق", "Deep Sensor", 30)
+            refreshInfo(); onSaved()
+        }
+
+        // --- Trophies & ornaments (#865, #866) ---
+        section("تذكارات القمرة والزينة", "COCKPIT TROPHIES & ORNAMENTS")
+        actionBtn("إضافة تذكار زعيم", "ADD BOSS TROPHY") {
+            statusTv.text = engine.addBossTrophy("زعيم الأسطول", "Fleet Warlord"); refreshInfo(); onSaved()
+        }
+        for (o in player.ornaments) {
+            box.addView(
+                makeButton(
+                    ctx,
+                    "${if (o.equipped) "★ " else ""}${o.icon} ${Localization.text(lang, o.nameAr, o.nameEn)}",
+                    if (o.equipped) 0xFF166534.toInt() else 0xFF1E293B.toInt()
+                ) {
+                    statusTv.text = engine.equipOrnament(o.id); refreshInfo(); onSaved()
+                }
+            )
+        }
+
+        // --- Abilities (#867) ---
+        section("القدرات النشطة", "ACTIVE ABILITIES")
+        for (ab in player.abilities) {
+            box.addView(
+                makeButton(
+                    ctx,
+                    "${Localization.text(lang, ab.nameAr, ab.nameEn)} — ${if (ab.ready) Localization.text(lang, "جاهزة", "READY") else "${ab.cooldownRemaining.toInt()}s"}",
+                    if (ab.ready) 0xFF0E7490.toInt() else 0xFF1E293B.toInt(),
+                    enabled = ab.ready
+                ) {
+                    statusTv.text = engine.activateAbility(ab.id); refreshInfo(); onSaved()
+                }
+            )
+        }
+
+        // --- Traits (#868) ---
+        section("سمات الشخصية", "CHARACTER TRAITS")
+        for (t in player.traits) {
+            box.addView(
+                makeButton(
+                    ctx,
+                    "${if (t.selected) "✔ " else ""}${Localization.text(lang, t.nameAr, t.nameEn)} — ${Localization.text(lang, t.descAr, t.descEn)}",
+                    if (t.selected) 0xFF166534.toInt() else 0xFF1E293B.toInt()
+                ) {
+                    statusTv.text = engine.chooseTrait(t.id); refreshInfo(); onSaved()
+                }
+            )
+        }
+
+        // --- Certificates (#869) ---
+        section("شهادات الاستكشاف", "EXPLORER CERTIFICATES")
+        actionBtn("فحص شهادة 100 ألف سنة ضوئية (#869)", "CHECK 100K LY CERTIFICATE (#869)") {
+            statusTv.text = engine.checkExplorerCertificate(); refreshInfo(); onSaved()
+        }
+
+        // --- Reputation store (#870) ---
+        section("متجر السمعة", "REPUTATION STORE")
+        for (item in player.reputationStore) {
+            box.addView(
+                makeButton(
+                    ctx,
+                    "${Localization.text(lang, item.nameAr, item.nameEn)} — ${item.repCost} سمعة${if (item.purchased) " ✔" else ""}",
+                    if (item.purchased) 0xFF166534.toInt() else 0xFF1E293B.toInt()
+                ) {
+                    statusTv.text = engine.buyReputationItem(item.id); refreshInfo(); onSaved()
+                }
+            )
+        }
+
+        // --- Codex (#871) ---
+        section("الموسوعة الفلكية", "GALACTIC CODEX")
+        for (c in player.codexCategories) {
+            box.addView(
+                makeButton(
+                    ctx,
+                    "${Localization.text(lang, c.nameAr, c.nameEn)} — ${c.discoveredEntries}/${c.totalEntries} (${c.pct.toInt()}%)",
+                    0xFF1E293B.toInt()
+                ) {
+                    statusTv.text = engine.discoverCodexEntry(c.id); refreshInfo(); onSaved()
+                }
+            )
+        }
+        actionBtn("تسجيل عينة علمية (#890)", "LOG SCIENCE SAMPLE (#890)") {
+            statusTv.text = engine.logScienceSample(); onSaved()
+        }
+        actionBtn("بدء سباق البيانات (#890)", "START SCIENCE RACE (#890)") {
+            statusTv.text = engine.startScienceRace(); onSaved()
+        }
+
+        // --- Challenges (#873, #874, #885) ---
+        section("التحديات", "CHALLENGES")
+        for (c in player.skillChallenges) {
+            box.addView(
+                makeButton(
+                    ctx,
+                    "${Localization.text(lang, c.nameAr, c.nameEn)} — أفضل ${c.bestScore}${if (c.completed) " ✔" else ""}",
+                    if (c.completed) 0xFF166534.toInt() else 0xFF0E7490.toInt()
+                ) {
+                    statusTv.text = engine.runSkillChallenge(c.id); refreshInfo(); onSaved()
+                }
+            )
+        }
+        actionBtn("تحقق من تحدي التقشف (#874)", "VALIDATE AUSTERITY RUN (#874)") {
+            statusTv.text = engine.validateAusterityRun(player.hullType, 0); onSaved()
+        }
+        for (lg in player.legendaryChallenges) {
+            box.addView(
+                makeButton(
+                    ctx,
+                    "${if (lg.unlocked) "🗝 " else "🔒 "}${Localization.text(lang, lg.nameAr, lg.nameEn)} (${lg.requiredCodexEntries} مدخل)",
+                    if (lg.unlocked) 0xFF166534.toInt() else 0xFF1E293B.toInt()
+                ) {
+                    statusTv.text = engine.solveLegendaryRiddle(lg.id); refreshInfo(); onSaved()
+                }
+            )
+        }
+
+        // --- Milestones (#875) ---
+        section("المحطات البارزة", "MILESTONES")
+        actionBtn("تحديث المحطات", "REFRESH MILESTONES") {
+            statusTv.text = engine.updateMilestones(); refreshInfo(); onSaved()
+        }
+        for (m in player.milestones) {
+            box.addView(
+                makeText(
+                    ctx,
+                    "${if (m.reached) "✦" else "○"} ${Localization.text(lang, m.nameAr, m.nameEn)} — ${m.currentValue}/${m.targetValue}",
+                    10.5f, if (m.reached) 0xFFFBBF24.toInt() else 0xFF94A3B8.toInt()
+                )
+            )
+        }
+
+        // --- Station & showroom (#876, #877) ---
+        section("المقر وقاعة العرض", "HEADQUARTERS & SHOWROOM")
+        actionBtn("بناء مقر الأسطول (500,000 CR)", "BUILD FLEET HQ (500,000 CR)") {
+            statusTv.text = engine.buildPersonalStation(); refreshInfo(); onSaved()
+        }
+        actionBtn("فتح قاعة العرض", "OPEN SHOWROOM") {
+            statusTv.text = engine.openHangarShowroom(); refreshInfo(); onSaved()
+        }
+        actionBtn("تمويل محطة حدودية (50,000 CR)", "FUND FRONTIER STATION (50,000 CR)") {
+            statusTv.text = engine.donateToStation(50_000); refreshInfo(); onSaved()
+        }
+
+        // --- Threat scaling (#878) ---
+        section("تصعيد التهديد", "THREAT SCALING")
+        actionBtn("تحديث تصعيد التهديد", "REFRESH THREAT SCALING") {
+            statusTv.text = engine.updateThreatScaling(); refreshInfo(); onSaved()
+        }
+
+        // --- Secret permits (#879) ---
+        section("التصاريح السرية", "SECRET PERMITS")
+        for (p in player.secretPermits) {
+            box.addView(
+                makeButton(
+                    ctx,
+                    "${if (p.granted) "✔ " else ""}${Localization.text(lang, p.orgAr, p.orgEn)} — ${Localization.text(lang, p.requirementAr, p.requirementEn)}",
+                    if (p.granted) 0xFF166534.toInt() else 0xFF1E293B.toInt()
+                ) {
+                    statusTv.text = engine.requestSecretPermit(p.id); refreshInfo(); onSaved()
+                }
+            )
+        }
+
+        // --- Mission grading (#880) ---
+        section("تقييم المهام", "MISSION GRADING")
+        actionBtn("تقييم مهمة (S/A/B/C/D)", "GRADE MISSION (S/A/B/C/D)") {
+            statusTv.text = engine.gradeMission("mission_${player.campaignDay}", 92f, 45f, 90f)
+            refreshInfo(); onSaved()
+        }
+
+        // --- Physiology (#883) ---
+        section("فسيولوجيا الطيار", "PILOT PHYSIOLOGY")
+        actionBtn("تحديث الترقيات الفسيولوجية", "REFRESH PHYSIOLOGY UPGRADES") {
+            statusTv.text = engine.applyPhysiologyUpgrades(); onSaved()
+        }
+
+        // --- Iron streak / rescuer / negotiation (#886, #887, #888) ---
+        section("الاستمرارية والإنقاذ والوساطة", "STREAKS, RESCUE & NEGOTIATION")
+        actionBtn("تسجيل سلسلة نجاة (#886)", "LOG IRON STREAK (#886)") {
+            statusTv.text = engine.registerSurvivalStreak(); refreshInfo(); onSaved()
+        }
+        actionBtn("فتح تخصص المنقذ (#887)", "UNLOCK RESCUER (#887)") {
+            statusTv.text = engine.unlockRescuerSpecialisation(); refreshInfo(); onSaved()
+        }
+        actionBtn("الرد على إشارة إنقاذ (#887)", "ANSWER RESCUE SIGNAL (#887)") {
+            statusTv.text = engine.answerRescueSignal(); refreshInfo(); onSaved()
+        }
+        actionBtn("وساطة مع تحالف الأرض (#888)", "NEGOTIATE WITH TERRAN ALLIANCE (#888)") {
+            statusTv.text = engine.negotiateDeal(MajorFaction.TERRAN_ALLIANCE); refreshInfo(); onSaved()
+        }
+        actionBtn("تقرير التحليل المجري (#889)", "GALACTIC ANALYSIS (#889)") {
+            statusTv.text = engine.galacticAnalysisReport(); onSaved()
+        }
+
+        // --- Loadouts (#891) ---
+        section("تجهيزات محفوظة", "LOADOUT PRESETS")
+        actionBtn("حفظ تجهيز قتالي", "SAVE COMBAT LOADOUT") {
+            statusTv.text = engine.saveLoadoutPreset("قتالي", "Combat", "BURST", "SHIELDED", "LIGHT")
+            refreshInfo(); onSaved()
+        }
+        for (p in player.loadoutPresets) {
+            box.addView(
+                makeButton(ctx, Localization.text(lang, p.nameAr, p.nameEn), 0xFF1E293B.toInt()) {
+                    statusTv.text = engine.applyLoadoutPreset(p.id); onSaved()
+                }
+            )
+        }
+
+        // --- Hull fault log (#893) ---
+        section("سجل الأعطال", "HULL FAULT LOG")
+        actionBtn("تسجيل عطل مُصلح", "LOG REPAIRED FAULT") {
+            statusTv.text = engine.logHullFault("تسرب في المبرد", "Coolant leak", true, 4_500, "حصار حراري", "Thermal siege")
+            onSaved()
+        }
+
+        // --- Menu theme (#894) ---
+        section("خلفية القائمة الديناميكية", "DYNAMIC MENU THEME")
+        actionBtn("تحديث الثيم حسب النظام", "REFRESH THEME FROM SYSTEM") {
+            statusTv.text = engine.updateMenuTheme(); refreshInfo(); onSaved()
+        }
+
+        // --- Rare discoveries (#895, #872) ---
+        section("الاكتشافات النادرة والتذكارات", "RARE DISCOVERIES & RELICS")
+        for (rd in player.rareDiscoveries) {
+            box.addView(
+                makeButton(
+                    ctx,
+                    "${if (rd.found) "✨ " else ""}${Localization.text(lang, rd.nameAr, rd.nameEn)}",
+                    if (rd.found) 0xFF166534.toInt() else 0xFF1E293B.toInt()
+                ) {
+                    statusTv.text = engine.registerRareDiscovery(rd.id); refreshInfo(); onSaved()
+                }
+            )
+        }
+        actionBtn("استعادة تذكار فريد (#872)", "RECOVER HIDDEN RELIC (#872)") {
+            statusTv.text = engine.recoverHiddenRelic(); refreshInfo(); onSaved()
+        }
+
+        // --- Weapon diversity (#896) ---
+        section("تنوّع الأسلحة", "WEAPON DIVERSITY")
+        actionBtn("تسجيل استخدام ريلغن", "LOG RAILGUN USE") {
+            statusTv.text = engine.recordWeaponUse("railgun", true); refreshInfo(); onSaved()
+        }
+        actionBtn("تسجيل استخدام صواريخ", "LOG MISSILE USE") {
+            statusTv.text = engine.recordWeaponUse("missile"); refreshInfo(); onSaved()
+        }
+        actionBtn("تسجيل استخدام ليزر", "LOG LASER USE") {
+            statusTv.text = engine.recordWeaponUse("laser"); refreshInfo(); onSaved()
+        }
+
+        // --- Starter packs (#898) ---
+        section("حزم البداية", "STARTER PACKS")
+        for (pack in StarterPack.entries) {
+            box.addView(
+                makeButton(
+                    ctx,
+                    (if (player.starterPack == pack) "✔ " else "") + Localization.text(lang, pack.nameAr, pack.nameEn),
+                    if (player.starterPack == pack) 0xFF166534.toInt() else 0xFF1E293B.toInt()
+                ) {
+                    statusTv.text = engine.applyStarterPack(pack); refreshInfo(); onSaved()
+                }
+            )
+        }
+
+        // --- Elite Horizon (#900) ---
+        section("أفق النخبة", "ELITE HORIZON")
+        actionBtn("احتفال ألعاب نارية Elite Horizon (#900)", "ELITE HORIZON FIREWORKS (#900)") {
+            statusTv.text = engine.celebrateEliteHorizon(); refreshInfo(); onSaved()
+        }
+        actionBtn("ملخص التقدّم الكامل (#897)", "FULL PROGRESSION SUMMARY (#897)") {
+            statusTv.text = engine.progressionSummary(); refreshInfo(); onSaved()
+        }
+
+        refreshInfo()
+        statusTv.text = Localization.text(
+            lang,
+            "كل شيء هنا مرتبط بمحرك اللعبة ويُحفظ تلقائياً: المهارات، الرتب، الإنجازات، الطاقم، الكارما، الأوضاع، الأبحاث والتحف.",
+            "Everything here is wired to the live engine and saved automatically: skills, ranks, achievements, crew, karma, modes, research and trophies."
         )
 
         val dialog = AlertDialog.Builder(ctx)

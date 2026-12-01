@@ -892,6 +892,180 @@ object SaveManager {
         root.put("trfRivals", trfRivalArr)
 
         // ------------------------------------------------------------------
+        // Section 18: Progression, Skills, Reputation & Achievements (851-900)
+        // ------------------------------------------------------------------
+        root.put("prgSkillPoints", player.skillPoints)
+        root.put("prgSkillSpent", player.skillPointsSpent)
+        root.put("prgKarma", player.karma)
+        root.put("prgAlignment", player.alignment.name)
+        root.put("prgMode", player.progressionMode.name)
+        root.put("prgIronLives", player.ironmanLives)
+        root.put("prgIronDeaths", player.ironmanDeaths)
+        root.put("prgCombatRank", player.combatRankIndex)
+        root.put("prgTradeRank", player.tradeRankIndex)
+        root.put("prgExplorerRank", player.explorerRankIndex)
+        root.put("prgCombatXp", player.combatRankXp)
+        root.put("prgTradeXp", player.tradeRankXp)
+        root.put("prgExplorerXp", player.explorerRankXp)
+        root.put("prgRankUps", player.rankUpsTotal)
+        root.put("prgEliteHorizon", player.eliteHorizonCelebrated)
+        root.put("prgSkillsTotal", player.skillsUnlockedTotal)
+        root.put("prgCodexCount", player.codexEntriesDiscovered)
+        root.put("prgStarterPack", player.starterPack.name)
+        root.put("prgEquippedTitle", player.equippedTitleId)
+        root.put("prgOrnament", player.equippedOrnamentId)
+        root.put("prgResearchPts", player.research.points)
+        root.put("prgResearchTotal", player.research.totalEarned)
+        root.put("prgLabLevel", player.research.labLevel)
+        root.put("prgCrewHired", player.crewHired)
+        root.put("prgCrewLost", player.crewLost)
+        root.put("prgDailyDay", player.dailyChallengeDay)
+        root.put("prgDailyDone", player.dailyChallengeDone)
+        root.put("prgDirectiveWeek", player.directiveWeek)
+        root.put("prgPrestigeLv", player.prestige.prestigeLevel)
+        root.put("prgPrestigeDanger", player.prestige.dangerMultiplier.toDouble())
+        root.put("prgFireworks", player.fireworksShown)
+        root.put("prgAchChecked", player.achievementsChecked)
+        root.put("prgCallsign", player.callsignState.callsign)
+        root.put("prgCallsignScans", player.callsignState.scansRecognised)
+        root.put("prgIronStreak", player.ironStreak.currentStreak)
+        root.put("prgIronBest", player.ironStreak.bestStreak)
+        root.put("prgDossierSign", player.dossier.callsign)
+        root.put("prgDossierBioAr", player.dossier.bioAr)
+        root.put("prgDossierBioEn", player.dossier.bioEn)
+        root.put("prgShipName", player.shipRegistration.shipName)
+        root.put("prgShipReg", player.shipRegistration.registrationId)
+        root.put("prgShipRenames", player.shipRegistration.renameCount)
+        root.put("prgMenuTheme", player.menuTheme.currentThemeId)
+        root.put("prgStationBuilt", player.fleetHangar.stationBuilt)
+        root.put("prgStationDonated", player.stationFunding.creditsDonated)
+        root.put("prgStationFunded", player.stationFunding.stationsFunded)
+        root.put("prgCertEarned", player.certificate.earned)
+        root.put("prgCertCorners", player.certificate.cornersVisited)
+        root.put("prgCertCentre", player.certificate.centreVisited)
+        root.put("prgThreatBase", player.threatScaling.basePirateLevel)
+
+        val prgSkillArr = JSONArray()
+        for (n in player.skillNodes) {
+            prgSkillArr.put(JSONObject().apply {
+                put("id", n.id)
+                put("spent", n.spentPoints)
+                put("unlocked", n.unlocked)
+            })
+        }
+        root.put("prgSkills", prgSkillArr)
+
+        val prgAchArr = JSONArray()
+        for (a in player.achievements) {
+            prgAchArr.put(JSONObject().apply {
+                put("id", a.id)
+                put("prog", a.progress)
+                put("unlocked", a.unlocked)
+                put("day", a.unlockedDay)
+            })
+        }
+        root.put("prgAchievements", prgAchArr)
+
+        val prgTitleArr = JSONArray()
+        for (t in player.honorTitles) {
+            prgTitleArr.put(JSONObject().apply {
+                put("id", t.id)
+                put("earned", t.earned)
+            })
+        }
+        root.put("prgTitles", prgTitleArr)
+
+        val prgCrewArr = JSONArray()
+        for (c in player.crew) {
+            prgCrewArr.put(JSONObject().apply {
+                put("id", c.id)
+                put("nameAr", c.nameAr)
+                put("nameEn", c.nameEn)
+                put("role", c.role.name)
+                put("pilot", c.skillPiloting)
+                put("eng", c.skillEngineering)
+                put("gun", c.skillGunnery)
+                put("sci", c.skillScience)
+                put("lvl", c.level)
+                put("xp", c.xp)
+                put("salary", c.salaryPerDay)
+                put("loyalty", c.loyaltyPct.toDouble())
+                put("lost", c.lost)
+            })
+        }
+        root.put("prgCrew", prgCrewArr)
+
+        val prgMasteryArr = JSONArray()
+        for (m in player.shipMasteries) {
+            prgMasteryArr.put(JSONObject().apply {
+                put("hull", m.hull.name)
+                put("xp", m.masteryXp)
+                put("rank", m.rank)
+                put("decal", m.decalUnlocked)
+                put("paint", m.paintUnlocked)
+                put("engine", m.engineTintUnlocked)
+            })
+        }
+        root.put("prgMasteries", prgMasteryArr)
+
+        val prgCodexArr = JSONArray()
+        for (c in player.codexCategories) {
+            prgCodexArr.put(JSONObject().apply {
+                put("id", c.id)
+                put("found", c.discoveredEntries)
+            })
+        }
+        root.put("prgCodex", prgCodexArr)
+
+        val prgMilestoneArr = JSONArray()
+        for (m in player.milestones) {
+            prgMilestoneArr.put(JSONObject().apply {
+                put("id", m.id)
+                put("cur", m.currentValue)
+                put("reached", m.reached)
+            })
+        }
+        root.put("prgMilestones", prgMilestoneArr)
+
+        val prgPresetArr = JSONArray()
+        for (p in player.loadoutPresets) {
+            prgPresetArr.put(JSONObject().apply {
+                put("id", p.id)
+                put("nameAr", p.nameAr)
+                put("nameEn", p.nameEn)
+                put("hull", p.hull.name)
+                put("weapon", p.weaponProfile)
+                put("utility", p.utilityProfile)
+                put("cargo", p.cargoProfile)
+            })
+        }
+        root.put("prgPresets", prgPresetArr)
+
+        val prgRelicArr = JSONArray()
+        for (r in player.prestige.relicsKept) prgRelicArr.put(r)
+        root.put("prgRelics", prgRelicArr)
+
+        val prgTrophyArr = JSONArray()
+        for (t in player.cockpitTrophies) {
+            prgTrophyArr.put(JSONObject().apply {
+                put("id", t.id)
+                put("nameAr", t.nameAr)
+                put("nameEn", t.nameEn)
+                put("boss", t.bossName)
+            })
+        }
+        root.put("prgTrophies", prgTrophyArr)
+
+        val prgWeaponArr = JSONArray()
+        for ((k, v) in player.weaponDiversity.weaponUseCounts) {
+            prgWeaponArr.put(JSONObject().apply {
+                put("id", k)
+                put("uses", v)
+            })
+        }
+        root.put("prgWeapons", prgWeaponArr)
+
+        // ------------------------------------------------------------------
         // Section 17: UI, Gameplay Flow & Controls (801-850)
         // ------------------------------------------------------------------
         root.put("uiScheme", player.controlScheme.name)
@@ -2390,6 +2564,207 @@ object SaveManager {
                 )
             }
         }
+
+        // ------------------------------------------------------------------
+        // Section 18: Progression, Skills, Reputation & Achievements (851-900)
+        // ------------------------------------------------------------------
+        engine.ensureSkillTree()
+        engine.ensureAchievements()
+        engine.ensureTitles()
+        engine.ensureMilestones()
+        engine.ensureAbilities()
+        engine.ensureOrnaments()
+        engine.ensureCodex()
+        engine.ensureTraits()
+        engine.ensureChallenges()
+        engine.ensureLegendaryChallenges()
+        engine.ensureSecretPermits()
+        engine.ensureRareDiscoveries()
+        engine.ensureReputationStore()
+        player.skillPoints = root.optInt("prgSkillPoints", player.skillPoints)
+        player.skillPointsSpent = root.optInt("prgSkillSpent", 0)
+        player.karma = root.optInt("prgKarma", 0)
+        player.alignment = AlignmentAxis.entries.firstOrNull { it.name == root.optString("prgAlignment", "NEUTRAL") }
+            ?: AlignmentAxis.NEUTRAL
+        player.progressionMode = ProgressionMode.entries.firstOrNull { it.name == root.optString("prgMode", "STANDARD") }
+            ?: ProgressionMode.STANDARD
+        player.sandboxUnlimited = player.progressionMode == ProgressionMode.SANDBOX
+        player.ironmanLives = root.optInt("prgIronLives", 1)
+        player.ironmanDeaths = root.optInt("prgIronDeaths", 0)
+        player.combatRankIndex = root.optInt("prgCombatRank", 0).coerceIn(0, 9)
+        player.tradeRankIndex = root.optInt("prgTradeRank", 0).coerceIn(0, 9)
+        player.explorerRankIndex = root.optInt("prgExplorerRank", 0).coerceIn(0, 9)
+        player.combatRankXp = root.optInt("prgCombatXp", 0)
+        player.tradeRankXp = root.optInt("prgTradeXp", 0)
+        player.explorerRankXp = root.optInt("prgExplorerXp", 0)
+        player.rankUpsTotal = root.optInt("prgRankUps", 0)
+        player.eliteHorizonCelebrated = root.optBoolean("prgEliteHorizon", false)
+        player.skillsUnlockedTotal = root.optInt("prgSkillsTotal", 0)
+        player.codexEntriesDiscovered = root.optInt("prgCodexCount", 0)
+        player.starterPack = StarterPack.entries.firstOrNull { it.name == root.optString("prgStarterPack", "EXPLORER") }
+            ?: StarterPack.EXPLORER
+        player.equippedTitleId = root.optString("prgEquippedTitle", "")
+        player.equippedOrnamentId = root.optString("prgOrnament", "orn_planet")
+        player.research.points = root.optInt("prgResearchPts", 0)
+        player.research.totalEarned = root.optInt("prgResearchTotal", 0)
+        player.research.labLevel = root.optInt("prgLabLevel", 1)
+        player.crewHired = root.optInt("prgCrewHired", 0)
+        player.crewLost = root.optInt("prgCrewLost", 0)
+        player.dailyChallengeDay = root.optInt("prgDailyDay", 0)
+        player.dailyChallengeDone = root.optBoolean("prgDailyDone", false)
+        player.directiveWeek = root.optInt("prgDirectiveWeek", -1)
+        player.prestige.prestigeLevel = root.optInt("prgPrestigeLv", 0)
+        player.prestige.dangerMultiplier = root.optDouble("prgPrestigeDanger", 1.0).toFloat()
+        player.fireworksShown = root.optInt("prgFireworks", 0)
+        player.achievementsChecked = root.optInt("prgAchChecked", 0)
+        player.callsignState.callsign = root.optString("prgCallsign", "CMDR-ODYSSEY")
+        player.callsignState.scansRecognised = root.optInt("prgCallsignScans", 0)
+        player.ironStreak.currentStreak = root.optInt("prgIronStreak", 0)
+        player.ironStreak.bestStreak = root.optInt("prgIronBest", 0)
+        player.dossier.callsign = root.optString("prgDossierSign", player.callsignState.callsign)
+        player.dossier.bioAr = root.optString("prgDossierBioAr", "")
+        player.dossier.bioEn = root.optString("prgDossierBioEn", "")
+        player.shipRegistration.shipName = root.optString("prgShipName", "Odyssey")
+        player.shipRegistration.registrationId = root.optString("prgShipReg", "SO-0001")
+        player.shipRegistration.renameCount = root.optInt("prgShipRenames", 0)
+        player.menuTheme.currentThemeId = root.optString("prgMenuTheme", "menu_deep_space")
+        player.fleetHangar.stationBuilt = root.optBoolean("prgStationBuilt", false)
+        player.stationFunding.creditsDonated = root.optInt("prgStationDonated", 0)
+        player.stationFunding.stationsFunded = root.optInt("prgStationFunded", 0)
+        player.stationFunding.founderTitleEarned = player.stationFunding.creditsDonated >= 250_000
+        player.certificate.earned = root.optBoolean("prgCertEarned", false)
+        player.certificate.cornersVisited = root.optInt("prgCertCorners", 0)
+        player.certificate.centreVisited = root.optBoolean("prgCertCentre", false)
+        player.threatScaling.basePirateLevel = root.optInt("prgThreatBase", 1)
+
+        root.optJSONArray("prgSkills")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val node = player.skillNodes.firstOrNull { it.id == o.optString("id") } ?: continue
+                node.spentPoints = o.optInt("spent", 0)
+                node.unlocked = o.optBoolean("unlocked", node.spentPoints > 0)
+            }
+        }
+        root.optJSONArray("prgAchievements")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val a = player.achievements.firstOrNull { it.id == o.optString("id") } ?: continue
+                a.progress = o.optInt("prog", 0)
+                a.unlocked = o.optBoolean("unlocked", false)
+                a.unlockedDay = o.optInt("day", 0)
+            }
+        }
+        root.optJSONArray("prgTitles")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val t = player.honorTitles.firstOrNull { it.id == o.optString("id") } ?: continue
+                t.earned = o.optBoolean("earned", false)
+                t.equipped = t.id == player.equippedTitleId
+            }
+        }
+        root.optJSONArray("prgCrew")?.let { arr ->
+            player.crew.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.crew.add(
+                    CrewMember(
+                        id = o.optString("id"),
+                        nameAr = o.optString("nameAr"),
+                        nameEn = o.optString("nameEn"),
+                        role = CrewRole.entries.firstOrNull { it.name == o.optString("role") } ?: CrewRole.NAVIGATOR,
+                        skillPiloting = o.optInt("pilot", 2),
+                        skillEngineering = o.optInt("eng", 2),
+                        skillGunnery = o.optInt("gun", 2),
+                        skillScience = o.optInt("sci", 2),
+                        level = o.optInt("lvl", 1),
+                        xp = o.optInt("xp", 0),
+                        salaryPerDay = o.optInt("salary", 120),
+                        loyaltyPct = o.optDouble("loyalty", 60.0).toFloat(),
+                        aboard = !o.optBoolean("lost", false),
+                        lost = o.optBoolean("lost", false)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("prgMasteries")?.let { arr ->
+            player.shipMasteries.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val hull = ShipHullType.entries.firstOrNull { it.name == o.optString("hull") } ?: continue
+                player.shipMasteries.add(
+                    ShipMastery(
+                        hull = hull,
+                        masteryXp = o.optInt("xp", 0),
+                        rank = o.optInt("rank", 0),
+                        decalUnlocked = o.optBoolean("decal", false),
+                        paintUnlocked = o.optBoolean("paint", false),
+                        engineTintUnlocked = o.optBoolean("engine", false)
+                    )
+                )
+            }
+        }
+        root.optJSONArray("prgCodex")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val c = player.codexCategories.firstOrNull { it.id == o.optString("id") } ?: continue
+                c.discoveredEntries = o.optInt("found", 0).coerceIn(0, c.totalEntries)
+            }
+        }
+        root.optJSONArray("prgMilestones")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val m = player.milestones.firstOrNull { it.id == o.optString("id") } ?: continue
+                m.currentValue = o.optLong("cur", 0L)
+                m.reached = o.optBoolean("reached", false)
+            }
+        }
+        root.optJSONArray("prgPresets")?.let { arr ->
+            player.loadoutPresets.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val hull = ShipHullType.entries.firstOrNull { it.name == o.optString("hull") } ?: player.hullType
+                player.loadoutPresets.add(
+                    LoadoutPreset(
+                        id = o.optString("id"),
+                        nameAr = o.optString("nameAr"),
+                        nameEn = o.optString("nameEn"),
+                        hull = hull,
+                        weaponProfile = o.optString("weapon", "BALANCED"),
+                        utilityProfile = o.optString("utility", "BALANCED"),
+                        cargoProfile = o.optString("cargo", "BALANCED")
+                    )
+                )
+            }
+        }
+        root.optJSONArray("prgRelics")?.let { arr ->
+            player.prestige.relicsKept.clear()
+            for (i in 0 until arr.length()) player.prestige.relicsKept.add(arr.optString(i))
+        }
+        root.optJSONArray("prgTrophies")?.let { arr ->
+            player.cockpitTrophies.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.cockpitTrophies.add(
+                    CockpitTrophy(
+                        id = o.optString("id"),
+                        nameAr = o.optString("nameAr"),
+                        nameEn = o.optString("nameEn"),
+                        kind = "BOSS",
+                        bossName = o.optString("boss")
+                    )
+                )
+            }
+        }
+        root.optJSONArray("prgWeapons")?.let { arr ->
+            player.weaponDiversity.weaponUseCounts.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                player.weaponDiversity.weaponUseCounts[o.optString("id")] = o.optInt("uses", 0)
+            }
+        }
+        for (o in player.ornaments) o.equipped = o.id == player.equippedOrnamentId
+        for (t in player.honorTitles) t.equipped = t.id == player.equippedTitleId
+        engine.updateThreatScaling()
 
         // ------------------------------------------------------------------
         // Section 17: UI, Gameplay Flow & Controls (801-850)

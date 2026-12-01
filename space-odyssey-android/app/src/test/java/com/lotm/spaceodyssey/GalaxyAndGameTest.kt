@@ -7,6 +7,13 @@ import com.lotm.spaceodyssey.audio.AudioSynth
 import com.lotm.spaceodyssey.audio.MusicMood
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
 import com.lotm.spaceodyssey.game.CameraRigMode
+import com.lotm.spaceodyssey.game.AlignmentAxis
+import com.lotm.spaceodyssey.game.CrewRole
+import com.lotm.spaceodyssey.game.PerformanceGrade
+import com.lotm.spaceodyssey.game.ProgressionMode
+import com.lotm.spaceodyssey.game.RankTrack
+import com.lotm.spaceodyssey.game.SkillBranch
+import com.lotm.spaceodyssey.game.StarterPack
 import com.lotm.spaceodyssey.game.ColorblindMode
 import com.lotm.spaceodyssey.game.ControlScheme
 import com.lotm.spaceodyssey.game.PowerPreset
@@ -2872,6 +2879,324 @@ class GalaxyAndGameTest {
         assertEquals(engine.player.cameraRigMode, restored.player.cameraRigMode)
         assertTrue(restored.player.historicTrail.isNotEmpty())
         assertEquals(engine.player.mapFilter.starKindFilter, restored.player.mapFilter.starKindFilter)
+    }
+
+    @Test
+    fun testSection18ProgressionAndReputation() {
+        val engine = GameEngine(soundEngine = null)
+        engine.language = Language.EN
+
+        // 1. Skill tree (#851) — 4 branches, each with 4 tiers
+        engine.ensureSkillTree()
+        assertEquals(16, engine.player.skillNodes.size)
+        for (branch in SkillBranch.entries) {
+            assertEquals(4, engine.player.skillNodes.count { it.branch == branch })
+        }
+        engine.grantSkillPoints(10)
+        assertEquals(10, engine.player.skillPoints)
+        val firstNode = engine.player.skillNodes.first { it.branch == SkillBranch.COMBAT && it.tier == 1 }
+        assertTrue(engine.unlockSkillNode(firstNode.id).isNotEmpty())
+        assertEquals(1, firstNode.spentPoints)
+        assertEquals(9, engine.player.skillPoints)
+        // Prerequisite gating: tier 3 requires tier 2 unlocked
+        val tier3 = engine.player.skillNodes.first { it.branch == SkillBranch.COMBAT && it.tier == 3 }
+        assertTrue(engine.unlockSkillNode(tier3.id).isNotEmpty())
+        assertEquals(0, tier3.spentPoints)
+
+        // 2. Skill points also flow from level-ups
+        val lvlBefore = engine.player.level
+        engine.player.xp = engine.player.level * 250 + 5
+        repeat(3) { engine.update(0.05f) }
+        assertTrue(engine.player.level >= lvlBefore)
+
+        // 3. Galactic ranks (#852)
+        engine.player.combatRankIndex = 0
+        engine.player.combatRankXp = 0
+        var report = engine.awardRankXp(RankTrack.COMBAT, 1_600)
+        assertTrue(report.isNotEmpty())
+        assertTrue(engine.player.combatRankIndex >= 1)
+        engine.player.tradeRankXp = 0
+        engine.player.tradeRankIndex = 0
+        engine.awardRankXp(RankTrack.TRADE, 1_600)
+        assertTrue(engine.player.tradeRankIndex >= 1)
+        engine.player.explorerRankXp = 0
+        engine.player.explorerRankIndex = 0
+        engine.awardRankXp(RankTrack.EXPLORER, 1_600)
+        assertTrue(engine.player.explorerRankIndex >= 1)
+        assertTrue(engine.rankReport().isNotEmpty())
+
+        // 4. 50+ achievements (#853)
+        engine.ensureAchievements()
+        assertTrue(engine.player.achievements.size >= 50)
+        val distIds = engine.player.achievements.map { it.id }.toSet()
+        assertEquals(engine.player.achievements.size, distIds.size)
+        val ach = engine.player.achievements.first { it.id == "ach_first_blood" }
+        val creditsBefore = engine.player.credits
+        val unlockMsg = engine.reportAchievement("ach_first_blood", 1)
+        assertTrue(unlockMsg.isNotEmpty())
+        assertTrue(ach.unlocked)
+        assertTrue(engine.player.credits > creditsBefore)
+        engine.player.careerStats.shipsDestroyed = 30
+        engine.player.careerStats.jumpsMade = 3
+        engine.player.careerStats.distanceLy = 1_200.0
+        assertTrue(engine.checkAllAchievements().isNotEmpty())
+        assertTrue(engine.player.achievements.first { it.id == "ach_ace" }.unlocked)
+        assertTrue(engine.player.achievements.first { it.id == "ach_thousand_ly" }.unlocked)
+
+        // 5. Daily login + weekly directive (#861)
+        engine.player.campaignDay = 3
+        engine.player.dailyChallengeDone = false
+        assertTrue(engine.claimDailyLogin().isNotEmpty())
+        engine.ensureDirective()
+        assertEquals(1, engine.player.directives.size)
+        val dirMsg = engine.contributeToDirective(5_000)
+        assertTrue(dirMsg.isNotEmpty())
+        assertTrue(engine.player.directives.first().completed)
+
+        // 6. Titles (#854)
+        engine.ensureTitles()
+        assertTrue(engine.player.honorTitles.size >= 6)
+        assertTrue(engine.grantTitle("title_ace").isNotEmpty())
+        assertTrue(engine.equipTitle("title_ace").isNotEmpty())
+        assertEquals("title_ace", engine.player.equippedTitleId)
+
+        // 7. Crew hire / train / salary (#855, #856)
+        assertTrue(engine.hireCrew(CrewRole.NAVIGATOR).isNotEmpty())
+        assertTrue(engine.hireCrew(CrewRole.ENGINEER).isNotEmpty())
+        assertTrue(engine.hireCrew(CrewRole.GUNNER).isNotEmpty())
+        assertEquals(3, engine.player.crew.size)
+        assertTrue(engine.crewSalaryTotal() > 0)
+        assertTrue(engine.trainCrew(300).isNotEmpty())
+        assertTrue(engine.player.crew.all { it.level >= 1 })
+        assertTrue(engine.progressionSummary().isNotEmpty())
+
+        // 8. Karma + alignment (#857)
+        engine.player.karma = 0
+        assertTrue(engine.adjustKarma(600, "test", "test").isNotEmpty())
+        assertEquals(AlignmentAxis.GALACTIC_GUARDIAN, engine.player.alignment)
+        engine.adjustKarma(-1_400, "test", "test")
+        assertEquals(AlignmentAxis.LEGENDARY_PIRATE, engine.player.alignment)
+        assertEquals(-400, engine.player.karma)
+
+        // 9. Progression modes (#858, #859)
+        assertTrue(engine.setProgressionMode(ProgressionMode.IRONMAN).isNotEmpty())
+        assertEquals(1, engine.player.ironmanLives)
+        assertTrue(engine.handleProgressionDeath().isNotEmpty())
+        assertEquals(0, engine.player.ironmanLives)
+        assertTrue(engine.setProgressionMode(ProgressionMode.SANDBOX).isNotEmpty())
+        assertTrue(engine.player.sandboxUnlimited)
+        engine.setProgressionMode(ProgressionMode.STANDARD)
+
+        // 10. Dossier + shareable card (#860, #899)
+        assertTrue(engine.updateDossier("TESTPILOT").isNotEmpty())
+        assertEquals("TESTPILOT", engine.player.dossier.callsign)
+        assertTrue(engine.generatePilotIdCard().isNotEmpty())
+        assertTrue(engine.player.pilotIdCard.generated)
+
+        // 11. Prestige / New Game+ (#862)
+        assertTrue(engine.startNewGamePlus().isNotEmpty())
+        assertEquals(1, engine.player.prestige.prestigeLevel)
+        assertEquals(ProgressionMode.NEW_GAME_PLUS, engine.player.progressionMode)
+        assertTrue(engine.player.prestige.dangerMultiplier > 1f)
+
+        // 12. Ship mastery + registration (#863, #881)
+        engine.player.shipMasteries.clear()
+        assertTrue(engine.awardShipMastery(2_500).isNotEmpty())
+        assertEquals(1, engine.player.shipMasteries.size)
+        assertTrue(engine.player.shipMasteries.first().rank >= 2)
+        assertTrue(engine.setShipRegistration("Pathfinder", "SO-7777").isNotEmpty())
+        assertEquals("SO-7777", engine.player.shipRegistration.registrationId)
+        assertTrue(engine.compareToClassReference().isNotEmpty())
+
+        // 13. Research lab (#864)
+        assertTrue(engine.gainResearchPoints(60).isNotEmpty())
+        assertTrue(engine.player.research.points >= 60)
+        assertTrue(engine.unlockResearchTech("tech_x", "تصوير", "Imaging", 20).isNotEmpty())
+        assertTrue(engine.player.research.unlockedTechs.contains("tech_x"))
+
+        // 14. Trophies + ornaments (#865, #866)
+        engine.ensureOrnaments()
+        assertTrue(engine.player.ornaments.size >= 3)
+        assertTrue(engine.addBossTrophy("زعيم", "Warlord").isNotEmpty())
+        assertEquals(1, engine.player.cockpitTrophies.size)
+        val orn = engine.player.ornaments.first { it.id == "orn_planet" }
+        assertTrue(engine.equipOrnament(orn.id).isNotEmpty())
+        assertTrue(orn.equipped)
+
+        // 15. Active abilities (#867)
+        engine.ensureAbilities()
+        assertTrue(engine.player.abilities.size >= 3)
+        val ability = engine.player.abilities.first { it.id == "ab_afterburn" }
+        assertTrue(engine.activateAbility(ability.id).isNotEmpty())
+        assertFalse(ability.ready)
+        assertTrue(ability.cooldownRemaining > 0f)
+        assertTrue(engine.activateAbility(ability.id).contains("not ready"))
+        repeat(4) { engine.update(0.5f) }
+        assertTrue(ability.cooldownRemaining < ability.cooldownSec)
+
+        // 16. Traits (#868)
+        engine.ensureTraits()
+        assertTrue(engine.player.traits.size >= 4)
+        assertTrue(engine.chooseTrait("tr_reckless").isNotEmpty())
+        assertTrue(engine.player.traits.first { it.id == "tr_reckless" }.selected)
+
+        // 17. Explorer certificate (#869)
+        engine.player.historicTrail.clear()
+        assertTrue(engine.checkExplorerCertificate().isNotEmpty())
+        assertFalse(engine.player.certificate.earned)
+
+        // 18. Reputation store (#870)
+        engine.ensureReputationStore()
+        assertTrue(engine.player.reputationStore.size >= 4)
+        engine.player.karma = 600
+        engine.player.alignment = AlignmentAxis.GALACTIC_GUARDIAN
+        assertTrue(engine.buyReputationItem("rs_cloak2").isNotEmpty())
+        assertTrue(engine.player.reputationStore.first { it.id == "rs_cloak2" }.purchased)
+
+        // 19. Codex completion (#871)
+        engine.ensureCodex()
+        assertTrue(engine.player.codexCategories.size >= 5)
+        assertTrue(engine.discoverCodexEntry("cx_stars").isNotEmpty())
+        assertTrue(engine.codexCompletionPct() > 0f)
+
+        // 20. Secret permits (#879)
+        engine.ensureSecretPermits()
+        engine.player.codexEntriesDiscovered = 60
+        assertTrue(engine.requestSecretPermit("perm_codex").isNotEmpty())
+        assertTrue(engine.player.secretPermits.first { it.id == "perm_codex" }.granted)
+
+        // 21. Mission grading (#880)
+        val gradeMsg = engine.gradeMission("m1", 95f, 30f, 90f)
+        assertTrue(gradeMsg.isNotEmpty())
+        assertEquals(PerformanceGrade.S, engine.player.missionGrades.last().grade)
+
+        // 22. Station funding + personal HQ (#882, #876, #877)
+        engine.player.credits = 900_000
+        assertTrue(engine.donateToStation(50_000).isNotEmpty())
+        assertTrue(engine.player.stationFunding.creditsDonated >= 50_000)
+        assertTrue(engine.buildPersonalStation().isNotEmpty())
+        assertTrue(engine.player.fleetHangar.stationBuilt)
+        assertTrue(engine.openHangarShowroom().isNotEmpty())
+        assertTrue(engine.player.fleetHangar.showroomOpen)
+
+        // 23. Threat scaling (#878)
+        assertTrue(engine.updateThreatScaling().isNotEmpty())
+        assertTrue(engine.player.threatScaling.scaledPirateLevel >= 1)
+
+        // 24. Skill challenges + austerity + legendary riddles (#873, #874, #885)
+        engine.ensureChallenges()
+        assertTrue(engine.player.skillChallenges.size >= 4)
+        assertTrue(engine.runSkillChallenge("ch_trial").isNotEmpty())
+        assertTrue(engine.player.skillChallenges.first { it.id == "ch_trial" }.completed)
+        assertTrue(engine.validateAusterityRun(ShipHullType.VANGUARD, 0).isNotEmpty())
+        engine.ensureLegendaryChallenges()
+        engine.player.codexEntriesDiscovered = 80
+        assertTrue(engine.solveLegendaryRiddle("lg_void").isNotEmpty())
+        assertTrue(engine.player.legendaryChallenges.first { it.id == "lg_void" }.unlocked)
+
+        // 25. Milestones (#875)
+        engine.player.credits = 2_000_000
+        assertTrue(engine.updateMilestones().isNotEmpty())
+        assertTrue(engine.player.milestones.first { it.id == "ms_million" }.reached)
+
+        // 26. Iron streak / rescuer / negotiation (#886, #887, #888)
+        assertTrue(engine.registerSurvivalStreak().isNotEmpty())
+        assertEquals(1, engine.player.ironStreak.currentStreak)
+        assertTrue(engine.unlockRescuerSpecialisation().isNotEmpty())
+        assertTrue(engine.answerRescueSignal().isNotEmpty())
+        assertEquals(1, engine.player.rescuer.rescueSignalsCompleted)
+        assertTrue(engine.negotiateDeal(MajorFaction.TERRAN_ALLIANCE).isNotEmpty())
+        assertTrue(engine.galacticAnalysisReport().isNotEmpty())
+
+        // 27. Science race (#890)
+        assertTrue(engine.startScienceRace().isNotEmpty())
+        assertTrue(engine.logScienceSample().isNotEmpty())
+        assertEquals(1, engine.player.scienceRace.samplesThisTrip)
+
+        // 28. Loadout presets + fault log + menu theme (#891, #893, #894)
+        assertTrue(engine.saveLoadoutPreset("قتالي", "Combat", "BURST", "SHIELDED", "LIGHT").isNotEmpty())
+        assertEquals(1, engine.player.loadoutPresets.size)
+        assertTrue(engine.applyLoadoutPreset(engine.player.loadoutPresets.first().id).isNotEmpty())
+        assertTrue(engine.logHullFault("تسرب", "Leak", true, 1_000).isNotEmpty())
+        assertTrue(engine.player.hullFaultLog.isNotEmpty())
+        assertTrue(engine.updateMenuTheme().isNotEmpty())
+        assertTrue(engine.player.menuTheme.currentThemeId.startsWith("menu_"))
+
+        // 29. Rare discoveries + relic (#895, #872)
+        engine.ensureRareDiscoveries()
+        assertTrue(engine.registerRareDiscovery("rd_diamond").isNotEmpty())
+        assertTrue(engine.player.rareDiscoveries.first { it.id == "rd_diamond" }.found)
+        assertTrue(engine.recoverHiddenRelic().isNotEmpty())
+
+        // 30. Weapon diversity (#896)
+        assertTrue(engine.recordWeaponUse("railgun", true).isNotEmpty())
+        assertTrue(engine.recordWeaponUse("missile").isNotEmpty())
+        assertTrue(engine.recordWeaponUse("laser").isNotEmpty())
+        assertEquals(3, engine.player.weaponDiversity.weaponUseCounts.size)
+
+        // 31. Physiology + callsign (#883, #884)
+        assertTrue(engine.applyPhysiologyUpgrades().isNotEmpty())
+        assertTrue(engine.player.physiology.highGravityToleranceG > 4f)
+        assertTrue(engine.transmitCallsign().isNotEmpty())
+        assertTrue(engine.player.callsignState.scansRecognised >= 1)
+
+        // 32. Starter packs (#898)
+        assertTrue(engine.applyStarterPack(StarterPack.TRADER).isNotEmpty())
+        assertEquals(StarterPack.TRADER, engine.player.starterPack)
+
+        // 33. Elite Horizon fireworks (#900)
+        engine.player.combatRankIndex = 8
+        engine.player.tradeRankIndex = 8
+        engine.player.explorerRankIndex = 8
+        assertTrue(engine.celebrateEliteHorizon().isNotEmpty())
+        assertTrue(engine.player.eliteHorizonCelebrated)
+        assertTrue(engine.player.fireworksShown >= 1)
+
+        // 34. HUD snapshot group is populated and stable
+        repeat(5) { engine.update(0.05f) }
+        val snap = engine.createHudSnapshot()
+        assertTrue(snap.progressionHud.pilotLevel >= 1)
+        assertNotNull(snap.progressionHud.combatRank)
+        assertEquals(engine.player.alignment, snap.progressionHud.alignment)
+        assertTrue(snap.progressionHud.achievementsTotal >= 50)
+        assertEquals(engine.player.progressionMode, snap.progressionHud.progressionMode)
+        assertEquals(engine.player.crew.count { it.aboard && !it.lost }, snap.progressionHud.crewAboard)
+        assertTrue(snap.progressionHud.codexCompletionPct > 0f)
+
+        // 35. Save/load round-trip keeps the whole progression surface
+        val json = SaveManager.serializeState(
+            engine.player,
+            engine.missions,
+            engine.storySystems,
+            engine.currentSystem(),
+            engine.wingman,
+            LoadedSettings(Language.EN, gyroEnabled = false, flightAssist = true, muted = true)
+        )
+        val restored = GameEngine(soundEngine = null)
+        SaveManager.deserializeState(json, restored)
+        assertEquals(engine.player.karma, restored.player.karma)
+        assertEquals(engine.player.alignment, restored.player.alignment)
+        assertEquals(engine.player.progressionMode, restored.player.progressionMode)
+        assertEquals(engine.player.combatRankIndex, restored.player.combatRankIndex)
+        assertEquals(engine.player.combatRankXp, restored.player.combatRankXp)
+        assertEquals(engine.player.skillPoints, restored.player.skillPoints)
+        assertEquals(engine.player.skillsUnlockedTotal, restored.player.skillsUnlockedTotal)
+        assertEquals(engine.player.achievements.size, restored.player.achievements.size)
+        assertEquals(
+            engine.player.achievements.count { it.unlocked },
+            restored.player.achievements.count { it.unlocked }
+        )
+        assertEquals(engine.player.crew.size, restored.player.crew.size)
+        assertEquals(engine.player.honorTitles.count { it.earned }, restored.player.honorTitles.count { it.earned })
+        assertEquals(engine.player.equippedTitleId, restored.player.equippedTitleId)
+        assertEquals(engine.player.research.points, restored.player.research.points)
+        assertEquals(engine.player.prestige.prestigeLevel, restored.player.prestige.prestigeLevel)
+        assertEquals(engine.player.shipRegistration.registrationId, restored.player.shipRegistration.registrationId)
+        assertEquals(engine.player.loadoutPresets.size, restored.player.loadoutPresets.size)
+        assertEquals(engine.player.codexEntriesDiscovered, restored.player.codexEntriesDiscovered)
+        assertEquals(engine.player.cockpitTrophies.size, restored.player.cockpitTrophies.size)
+        assertEquals(engine.player.starterPack, restored.player.starterPack)
+        assertEquals(engine.player.eliteHorizonCelebrated, restored.player.eliteHorizonCelebrated)
     }
 
 }

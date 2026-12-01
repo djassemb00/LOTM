@@ -662,6 +662,7 @@ class GameEngine(
             updateSection15Graphics(dt, sys)
             updateSection16Audio(dt, sys)
             updateSection17Ui(dt)
+            updateSection18Progression(dt)
             updateWingman(dt, sys)
             updateProbesAndDebris(dt, sys)
             updateWeaponsAndMining(dt, sys)
@@ -4764,6 +4765,9 @@ class GameEngine(
             player.xp -= req
             player.level += 1
             player.credits += 300
+            player.skillPoints += 2
+            player.research.points += 3
+            applyPhysiologyAuto()
             req = player.level * 250
             showBanner(Localization.text(language, "ترقية مستوى! المستوى ${player.level}", "LEVEL UP! Level ${player.level}"), 3.0f)
         }
@@ -15386,6 +15390,1864 @@ class GameEngine(
     }
 
 
+    // =========================================================================
+    // Section 18: Progression, Skills, Reputation & Achievements (851-900)
+    // =========================================================================
+
+    private var s18MilestoneTick: Float = 0f
+    private var s18CrewTick: Float = 0f
+
+    /** (#852) Rank ladder definitions per track. */
+    private val combatRanks = listOf(
+        "Harmless", "Mostly Harmless", "Novice", "Competent", "Expert",
+        "Master", "Dangerous", "Deadly", "Elite", "Elite V"
+    )
+    private val tradeRanks = listOf(
+        "Penniless", "Mostly Penniless", "Peddler", "Dealer", "Merchant",
+        "Broker", "Entrepreneur", "Tycoon", "Elite Trader", "Elite Magnate"
+    )
+    private val explorerRanks = listOf(
+        "Aimless", "Mostly Aimless", "Scout", "Surveyor", "Trailblazer",
+        "Pathfinder", "Ranger", "Pioneer", "Elite Explorer", "Elite Voyager"
+    )
+    private val rankXpThreshold = intArrayOf(0, 500, 1_500, 4_000, 9_000, 18_000, 34_000, 60_000, 100_000, 180_000)
+
+    /** (#851) Builds the four-branch skill tree. */
+    fun ensureSkillTree() {
+        synchronized(stateLock) {
+            if (player.skillNodes.isNotEmpty()) return
+            val tree = listOf(
+                SkillBranch.COMBAT to listOf(
+                    "دقة الليزر" to "Laser Precision",
+                    "حِمل الأسلحة" to "Weapon Loadout",
+                    "مناورات تفادي" to "Evasive Manoeuvres",
+                    "إتقان الزعماء" to "Boss Mastery"
+                ),
+                SkillBranch.EXPLORATION to listOf(
+                    "مدى الماسح" to "Scanner Range",
+                    "كفاءة السوبركروز" to "Supercruise Efficiency",
+                    "صبر المستكشف" to "Explorer Stamina",
+                    "رؤية المجرة" to "Galactic Vision"
+                ),
+                SkillBranch.TRADE to listOf(
+                    "فتنة التجارة" to "Trade Charm",
+                    "سعة المستودع" to "Warehouse Capacity",
+                    "شبكة الوسطاء" to "Broker Network",
+                    "احتكار الأسواق" to "Market Monopoly"
+                ),
+                SkillBranch.ENGINEERING to listOf(
+                    "تبريد الهيكل" to "Hull Cooling",
+                    "كفاءة الوقود" to "Fuel Efficiency",
+                    "سرعة الإصلاح" to "Repair Speed",
+                    "أنظمة احتياطية" to "Redundant Systems"
+                )
+            )
+            for ((branch, names) in tree) {
+                val prefix = "sk_" + branch.name.lowercase()
+                names.forEachIndexed { i, pair ->
+                    val tier = i + 1
+                    player.skillNodes.add(
+                        SkillNode(
+                            id = "${prefix}_$tier",
+                            branch = branch,
+                            tier = tier,
+                            nameAr = pair.first,
+                            nameEn = pair.second,
+                            descAr = "مهارة ${branch.nameAr} — المستوى $tier",
+                            descEn = "${branch.nameEn} skill — tier $tier",
+                            costPoints = tier,
+                            requiredLevel = tier * 2,
+                            parentId = if (tier == 1) null else "${prefix}_${tier - 1}",
+                            effectKey = "${branch.name}_$tier"
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    /** (#851) Spend a skill point on a node. */
+    fun unlockSkillNode(nodeId: String): String {
+        synchronized(stateLock) {
+            ensureSkillTree()
+            val node = player.skillNodes.firstOrNull { it.id == nodeId }
+                ?: return Localization.text(language, "مهارة غير معروفة", "Unknown skill")
+            if (node.maxed) {
+                return Localization.text(language, "تم إتمام ${node.nameAr} بالفعل", "${node.nameEn} is already maxed")
+            }
+            if (player.skillPoints < node.costPoints) {
+                return Localization.text(
+                    language,
+                    "نقاط مهارة غير كافية (تحتاج ${node.costPoints})",
+                    "Not enough skill points (need ${node.costPoints})"
+                )
+            }
+            if (player.level < node.requiredLevel) {
+                return Localization.text(
+                    language,
+                    "تحتاج المستوى ${node.requiredLevel}",
+                    "Requires pilot level ${node.requiredLevel}"
+                )
+            }
+            node.parentId?.let { pid ->
+                val parent = player.skillNodes.firstOrNull { it.id == pid }
+                if (parent != null && parent.spentPoints == 0) {
+                    val pname = Localization.text(language, parent.nameAr, parent.nameEn)
+                    return Localization.text(
+                        language,
+                        "افتح $pname أولاً (المستوى ${parent.tier})",
+                        "Unlock $pname first (tier ${parent.tier})"
+                    )
+                }
+            }
+            player.skillPoints -= node.costPoints
+            player.skillPointsSpent += node.costPoints
+            node.spentPoints += 1
+            node.unlocked = true
+            player.skillsUnlockedTotal += 1
+            applySkillEffects(node)
+            soundEngine?.playUiVoice("confirm")
+            return Localization.text(
+                language,
+                "${node.nameAr} — رتبة ${node.spentPoints}/${node.maxRank} (نقاط متبقية ${player.skillPoints})",
+                "${node.nameEn} — rank ${node.spentPoints}/${node.maxRank} (${player.skillPoints} points left)"
+            )
+        }
+    }
+
+    /** (#851, #883) Applies a skill node's effect to player state. */
+    private fun applySkillEffects(node: SkillNode) {
+        when (node.effectKey) {
+            "COMBAT_1" -> { /* laser precision handled by damage calc */ }
+            "COMBAT_3" -> player.physiology.neuralReflexPct += 3f
+            "EXPLORATION_2" -> player.fovAutoCinematic = true
+            "EXPLORATION_3" -> player.physiology.staminaPct += 5f
+            "TRADE_2" -> player.negotiation.warehouseCapacityBonusPct += 4f
+            "TRADE_3" -> player.negotiation.alliedDiscountPct += 2f
+            "ENGINEERING_1" -> player.physiology.coolingResponsePct += 4f
+            "ENGINEERING_2" -> player.fuel = (player.fuel + 5f).coerceAtMost(player.maxFuelCapacity())
+        }
+    }
+
+    /** (#851) Skill points awarded on level-up. */
+    fun skillPointsAvailable(): Int = player.skillPoints
+
+    /** (#851) Grant skill points (called on level-up and milestones). */
+    fun grantSkillPoints(count: Int): String {
+        synchronized(stateLock) {
+            player.skillPoints += count
+            return Localization.text(
+                language,
+                "+$count نقطة مهارة (المجموع ${player.skillPoints})",
+                "+$count skill points (${player.skillPoints} total)"
+            )
+        }
+    }
+
+    /** (#852) Award rank XP on a track and promote as thresholds are met. */
+    fun awardRankXp(track: RankTrack, amount: Int): String {
+        synchronized(stateLock) {
+            var promoted = 0
+            when (track) {
+                RankTrack.COMBAT, RankTrack.CQC -> {
+                    player.combatRankXp += amount
+                    while (player.combatRankIndex < combatRanks.size - 1 &&
+                        player.combatRankXp >= rankXpThreshold[player.combatRankIndex + 1]
+                    ) {
+                        player.combatRankIndex++
+                        promoted++
+                    }
+                }
+                RankTrack.TRADE -> {
+                    player.tradeRankXp += amount
+                    while (player.tradeRankIndex < tradeRanks.size - 1 &&
+                        player.tradeRankXp >= rankXpThreshold[player.tradeRankIndex + 1]
+                    ) {
+                        player.tradeRankIndex++
+                        promoted++
+                    }
+                }
+                RankTrack.EXPLORER, RankTrack.EXOBIOLOGIST -> {
+                    player.explorerRankXp += amount
+                    while (player.explorerRankIndex < explorerRanks.size - 1 &&
+                        player.explorerRankXp >= rankXpThreshold[player.explorerRankIndex + 1]
+                    ) {
+                        player.explorerRankIndex++
+                        promoted++
+                    }
+                }
+                RankTrack.FEDERATION -> {
+                    player.tradeRankXp += amount / 2
+                    player.combatRankXp += amount / 2
+                }
+            }
+            if (promoted > 0) {
+                player.rankUpsTotal += promoted
+                soundEngine?.playLevelUpFanfare()
+            }
+            val label = when (track) {
+                RankTrack.COMBAT, RankTrack.CQC -> combatRanks[player.combatRankIndex]
+                RankTrack.TRADE, RankTrack.FEDERATION -> tradeRanks[player.tradeRankIndex]
+                RankTrack.EXPLORER, RankTrack.EXOBIOLOGIST -> explorerRanks[player.explorerRankIndex]
+            }
+            checkEliteHorizon()
+            return Localization.text(
+                language,
+                "رتبة ${track.nameAr}: $label (+$amount نقطة)",
+                "${track.nameEn} rank: $label (+$amount xp)"
+            )
+        }
+    }
+
+    /** (#852) Current rank labels per track. */
+    fun rankReport(): String {
+        synchronized(stateLock) {
+            return Localization.text(
+                language,
+                "الرتب: قتالي ${combatRanks[player.combatRankIndex]} · تجاري ${tradeRanks[player.tradeRankIndex]} · استكشافي ${explorerRanks[player.explorerRankIndex]}",
+                "Ranks: Combat ${combatRanks[player.combatRankIndex]} · Trade ${tradeRanks[player.tradeRankIndex]} · Explorer ${explorerRanks[player.explorerRankIndex]}"
+            )
+        }
+    }
+
+    /** (#900) Elite Horizon celebration when every track reaches the top. */
+    private fun checkEliteHorizon() {
+        val allElite = player.combatRankIndex >= combatRanks.size - 2 &&
+            player.tradeRankIndex >= tradeRanks.size - 2 &&
+            player.explorerRankIndex >= explorerRanks.size - 2
+        if (allElite && !player.eliteHorizonCelebrated) {
+            player.eliteHorizonCelebrated = true
+            player.fireworksShown += 1
+            soundEngine?.playLevelUpFanfare()
+            pushToast("Elite Horizon — أعلى رتبة مجرية!", "Elite Horizon — the highest galactic rank!", "INFO", "🎆")
+        }
+    }
+
+    /** (#853) Builds the 50+ achievement catalogue. */
+    fun ensureAchievements() {
+        synchronized(stateLock) {
+            if (player.achievements.isNotEmpty()) return
+            val catalogue = listOf(
+                arrayOf("ach_first_blood", "أول دم", "First Blood", "دمّر أول سفينة معادية", "Destroy your first hostile", "COMBAT", "BRONZE", 1, 250),
+                arrayOf("ach_ace", "الآس", "Ace", "دمّر 25 سفينة", "Destroy 25 ships", "COMBAT", "SILVER", 25, 2_500),
+                arrayOf("ach_butcher", "الجزار", "Butcher", "دمّر 100 سفينة", "Destroy 100 ships", "COMBAT", "GOLD", 100, 12_000),
+                arrayOf("ach_warlord", "أمير الحرب", "Warlord", "دمّر 500 سفينة", "Destroy 500 ships", "COMBAT", "PLATINUM", 500, 60_000),
+                arrayOf("ach_boss_slayer", "قاتل الزعماء", "Boss Slayer", "اهزم زعيماً واحداً", "Defeat a single boss", "COMBAT", "SILVER", 1, 5_000),
+                arrayOf("ach_boss_legend", "أسطورة الزعماء", "Boss Legend", "اهزم 10 زعماء", "Defeat 10 bosses", "COMBAT", "GOLD", 10, 30_000),
+                arrayOf("ach_untouchable", "لا يُلمس", "Untouchable", "أكمل 5 معارك دون أضرار", "Win 5 fights without damage", "COMBAT", "GOLD", 5, 8_000),
+                arrayOf("ach_railgun_master", "سيد الريلغن", "Railgun Master", "أطلق 200 طلقة ريلغن", "Fire 200 railgun rounds", "COMBAT", "SILVER", 200, 4_000),
+                arrayOf("ach_missile_hail", "وابل صواريخ", "Missile Hail", "أطلق 100 صاروخ", "Fire 100 missiles", "COMBAT", "BRONZE", 100, 3_000),
+                arrayOf("ach_rammer", "النسر الصادم", "Rammer", "دمّر سفينة بالاصطدام", "Destroy a ship by ramming", "COMBAT", "SILVER", 1, 2_000),
+
+                arrayOf("ach_first_jump", "أول قفزة", "First Jump", "اقفز إلى نظام جديد", "Jump to a new system", "EXPLORATION", "BRONZE", 1, 200),
+                arrayOf("ach_bubble_tourist", "سائح الفقاعة", "Bubble Tourist", "زر 25 نظاماً", "Visit 25 systems", "EXPLORATION", "SILVER", 25, 3_000),
+                arrayOf("ach_deep_space", "الفضاء العميق", "Deep Space", "زر 100 نظام", "Visit 100 systems", "EXPLORATION", "GOLD", 100, 15_000),
+                arrayOf("ach_century_ly", "مائة سنة ضوئية", "Century Light-Year", "سافر 100 ly", "Travel 100 ly", "EXPLORATION", "BRONZE", 100, 1_500),
+                arrayOf("ach_thousand_ly", "ألف سنة ضوئية", "Thousand Light-Years", "سافر 1,000 ly", "Travel 1,000 ly", "EXPLORATION", "GOLD", 1000, 20_000),
+                arrayOf("ach_hundred_k", "نادي المائة ألف", "100k Club", "سافر 100,000 ly", "Travel 100,000 ly", "EXPLORATION", "PLATINUM", 100000, 100_000),
+                arrayOf("ach_rare_planet", "عالم نادر", "Rare World", "اكتشف كوكباً نادراً", "Discover a rare planet", "EXPLORATION", "SILVER", 1, 6_000),
+                arrayOf("ach_earthlike", "شبيه الأرض", "Earth-like", "اكتشف عالماً بحراً", "Discover an ocean world", "EXPLORATION", "SILVER", 1, 5_000),
+                arrayOf("ach_codex_25", "موسوعي مبتدئ", "Codex Novice", "سجّل 25 مدخلاً في الموسوعة", "Log 25 codex entries", "EXPLORATION", "BRONZE", 25, 2_000),
+                arrayOf("ach_codex_100", "موسوعي خبير", "Codex Expert", "سجّل 100 مدخل", "Log 100 codex entries", "EXPLORATION", "GOLD", 100, 12_000),
+                arrayOf("ach_milky_way", "خط الاستواء المجري", "Galactic Equator", "اعبر مستوى المجرة", "Cross the galactic plane", "EXPLORATION", "SILVER", 1, 3_000),
+                arrayOf("ach_lone_wolf", "الذئب المنفرد", "Lone Wolf", "سافر 50 نظاماً بلا رفيق", "Travel 50 systems alone", "EXPLORATION", "SILVER", 50, 4_000),
+
+                arrayOf("ach_first_sale", "أول بيع", "First Sale", "بِع سلعة واحدة", "Sell a single good", "TRADE", "BRONZE", 1, 150),
+                arrayOf("ach_millionaire", "المليونير", "Millionaire", "امتلك مليون كريدت", "Hold one million credits", "TRADE", "GOLD", 1_000_000, 25_000),
+                arrayOf("ach_billionaire", "ملياردير", "Billionaire", "امتلك مليار كريدت", "Hold one billion credits", "TRADE", "PLATINUM", 1_000_000_000, 250_000),
+                arrayOf("ach_trade_route", "طريق التجارة الذهبي", "Golden Trade Route", "أكمل 50 رحلة تجارية", "Complete 50 trade runs", "TRADE", "SILVER", 50, 6_000),
+                arrayOf("ach_rare_goods", "تاجر النوادر", "Rare Goods Dealer", "بِع 20 سلعة نادرة", "Sell 20 rare goods", "TRADE", "SILVER", 20, 5_000),
+                arrayOf("ach_monopolist", "المحتكر", "Monopolist", "احتكر سوقاً كاملاً", "Monopolise a whole market", "TRADE", "GOLD", 1, 18_000),
+                arrayOf("ach_haggler", "المساوم", "Haggler", "احصل على 20% خصم", "Secure a 20% discount", "TRADE", "BRONZE", 1, 2_000),
+                arrayOf("ach_station_founder", "مؤسس محطة", "Station Founder", "موّل بناء محطة", "Fund the construction of a station", "TRADE", "GOLD", 1, 40_000),
+                arrayOf("ach_fleet_owner", "مالك أسطول", "Fleet Owner", "امتلك 6 سفن", "Own 6 ships", "TRADE", "GOLD", 6, 35_000),
+                arrayOf("ach_smuggler", "المهرب", "Smuggler", "هرّب 30 شحنة محظورة", "Smuggle 30 contraband loads", "TRADE", "SILVER", 30, 9_000),
+
+                arrayOf("ach_first_mine", "أول تعدين", "First Strike", "عدّن كويكباً", "Mine an asteroid", "MINING", "BRONZE", 1, 200),
+                arrayOf("ach_core_hunter", "صائد النوى", "Core Hunter", "عدّن 100 كويكب", "Mine 100 asteroids", "MINING", "SILVER", 100, 7_000),
+                arrayOf("ach_deep_core", "النواة العميقة", "Deep Core", "عدّن كويكباً بنواة بلورية", "Crack a crystalline core", "MINING", "GOLD", 1, 10_000),
+                arrayOf("ach_refiner", "المكرر", "Refiner", "كرّر 500 طناً", "Refine 500 tonnes", "MINING", "SILVER", 500, 6_500),
+                arrayOf("ach_prospector", "المنقّب", "Prospector", "استخدم 50 مسباراً", "Deploy 50 prospector limpets", "MINING", "BRONZE", 50, 2_500),
+
+                arrayOf("ach_engineer_1", "مهندس مبتدئ", "Junior Engineer", "ترقية مكوّن واحد", "Upgrade a single module", "ENGINEERING", "BRONZE", 1, 500),
+                arrayOf("ach_engineer_max", "مهندس خبير", "Master Engineer", "ترقية 30 مكوّناً", "Upgrade 30 modules", "ENGINEERING", "GOLD", 30, 20_000),
+                arrayOf("ach_guardian", "حامي", "Guardian", "دافع عن 10 سفن مدنية", "Defend 10 civilian ships", "ENGINEERING", "SILVER", 10, 8_000),
+                arrayOf("ach_mechanic", "الميكانيكي", "Mechanic", "أصلح هيكلك 50 مرة", "Repair your hull 50 times", "ENGINEERING", "SILVER", 50, 5_500),
+                arrayOf("ach_silent_runner", "الجري الصامت", "Silent Runner", "أكمل مهمة بلا رادار", "Complete a mission unseen", "ENGINEERING", "SILVER", 1, 4_500),
+
+                arrayOf("ach_crew_hired", "قبطان بلا crew? لا", "Not Alone", "وظّف أول فرد طاقم", "Hire your first crew member", "CREW", "BRONZE", 1, 800),
+                arrayOf("ach_crew_full", "طاقم كامل", "Full Complement", "وظّف 5 أفراد", "Hire 5 crew members", "CREW", "SILVER", 5, 6_000),
+                arrayOf("ach_crew_veteran", "طاقم محترف", "Veteran Crew", "ارفع فرداً للمستوى 10", "Level a crew member to 10", "CREW", "GOLD", 10, 12_000),
+                arrayOf("ach_no_losses", "بلا خسائر", "No Losses", "أكمل 20 مهمة دون فقدان فرد", "Complete 20 missions without losing crew", "CREW", "SILVER", 20, 9_500),
+
+                arrayOf("ach_guardian_rep", "حامي المجرة", "Galactic Guardian", "بلوغ كارما +500", "Reach +500 karma", "REPUTATION", "GOLD", 500, 15_000),
+                arrayOf("ach_pirate_legend", "قرصان أسطوري", "Legendary Pirate", "بلوغ كارما -500", "Reach -500 karma", "REPUTATION", "GOLD", 500, 15_000),
+                arrayOf("ach_permit", "تصريح سري", "Secret Permit", "احصل على تصريح منظمة سرية", "Gain a secret organisation permit", "REPUTATION", "PLATINUM", 1, 50_000),
+                arrayOf("ach_elite", "إيليت", "Elite", "بلغ رتبة Elite في أي تخصص", "Reach Elite in any track", "REPUTATION", "PLATINUM", 1, 75_000),
+                arrayOf("ach_ironman_survivor", "ناجٍ حديدي", "Iron Survivor", "أكمل 10 ساعات في وضع الحياة الواحدة", "Survive 10 hours in Ironman", "REPUTATION", "GOLD", 10, 30_000),
+                arrayOf("ach_sandbox", "مبدع حر", "Free Creator", "جرّب الوضع التجريبي", "Try the creative sandbox", "REPUTATION", "BRONZE", 1, 500),
+                arrayOf("ach_prestige", "برستيج", "Prestige", "ابدأ رحلة New Game+", "Start a New Game+ run", "REPUTATION", "GOLD", 1, 20_000)
+            )
+            for (a in catalogue) {
+                player.achievements.add(
+                    Achievement(
+                        id = a[0] as String,
+                        nameAr = a[1] as String,
+                        nameEn = a[2] as String,
+                        descAr = a[3] as String,
+                        descEn = a[4] as String,
+                        category = a[5] as String,
+                        trophyTier = a[6] as String,
+                        targetValue = a[7] as Int,
+                        rewardCredits = a[8] as Int
+                    )
+                )
+            }
+        }
+    }
+
+    /** (#853) Reports progress toward an achievement and unlocks it. */
+    fun reportAchievement(id: String, value: Int): String {
+        synchronized(stateLock) {
+            ensureAchievements()
+            val ach = player.achievements.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "إنجاز غير معروف", "Unknown achievement")
+            ach.progress = maxOf(ach.progress, value)
+            if (!ach.unlocked && ach.progress >= ach.targetValue) {
+                ach.unlocked = true
+                ach.unlockedDay = player.campaignDay
+                player.credits += ach.rewardCredits
+                soundEngine?.playLevelUpFanfare()
+                pushToast("إنجاز: ${ach.nameAr} (+${ach.rewardCredits} CR)", "Achievement: ${ach.nameEn} (+${ach.rewardCredits} CR)", "INFO", "🏆")
+                return Localization.text(
+                    language,
+                    "🏆 إنجاز جديد: ${ach.nameAr} — ${ach.descAr} (+${ach.rewardCredits} CR)",
+                    "🏆 Achievement unlocked: ${ach.nameEn} — ${ach.descEn} (+${ach.rewardCredits} CR)"
+                )
+            }
+            return Localization.text(
+                language,
+                "${ach.nameAr}: ${ach.progress}/${ach.targetValue} (${ach.pct.toInt()}%)",
+                "${ach.nameEn}: ${ach.progress}/${ach.targetValue} (${ach.pct.toInt()}%)"
+            )
+        }
+    }
+
+    /** (#853) Auto-scans every achievement against live player counters. */
+    fun checkAllAchievements(): String {
+        synchronized(stateLock) {
+            ensureAchievements()
+            player.achievementsChecked += 1
+            val pairs = mapOf(
+                "ach_first_blood" to player.careerStats.shipsDestroyed,
+                "ach_ace" to player.careerStats.shipsDestroyed,
+                "ach_butcher" to player.careerStats.shipsDestroyed,
+                "ach_warlord" to player.careerStats.shipsDestroyed,
+                "ach_first_jump" to player.careerStats.jumpsMade,
+                "ach_bubble_tourist" to player.historicTrail.size,
+                "ach_deep_space" to player.historicTrail.size,
+                "ach_century_ly" to player.careerStats.distanceLy.toInt(),
+                "ach_thousand_ly" to player.careerStats.distanceLy.toInt(),
+                "ach_hundred_k" to player.careerStats.distanceLy.toInt(),
+                "ach_codex_25" to player.codexEntriesDiscovered,
+                "ach_codex_100" to player.codexEntriesDiscovered,
+                "ach_first_mine" to player.careerStats.asteroidsMined,
+                "ach_core_hunter" to player.careerStats.asteroidsMined,
+                "ach_crew_hired" to player.crewHired,
+                "ach_crew_full" to player.crew.size,
+                "ach_guardian_rep" to maxOf(0, player.karma),
+                "ach_pirate_legend" to maxOf(0, -player.karma),
+                "ach_first_sale" to player.careerStats.creditsEarned
+            )
+            var unlocked = 0
+            for ((id, value) in pairs) {
+                val ach = player.achievements.firstOrNull { it.id == id } ?: continue
+                ach.progress = maxOf(ach.progress, value)
+                if (!ach.unlocked && ach.progress >= ach.targetValue) {
+                    ach.unlocked = true
+                    ach.unlockedDay = player.campaignDay
+                    player.credits += ach.rewardCredits
+                    unlocked++
+                }
+            }
+            if (unlocked > 0) soundEngine?.playLevelUpFanfare()
+            val total = player.achievements.size
+            val done = player.achievements.count { it.unlocked }
+            return Localization.text(
+                language,
+                "الإنجازات: $done/$total مفتوح${if (unlocked > 0) " (+$unlocked الآن)" else ""}",
+                "Achievements: $done/$total unlocked${if (unlocked > 0) " (+$unlocked now)" else ""}"
+            )
+        }
+    }
+
+    /** (#861) Daily login reward + weekly community directive. */
+    fun claimDailyLogin(): String {
+        synchronized(stateLock) {
+            if (player.dailyChallengeDone && player.dailyChallengeDay == player.campaignDay) {
+                return Localization.text(language, "استلمت مكافأة اليوم بالفعل", "Daily reward already claimed today")
+            }
+            player.dailyChallengeDone = true
+            player.dailyChallengeDay = player.campaignDay
+            val reward = 8_000 + player.level * 750
+            player.credits += reward
+            soundEngine?.playPickup()
+            return Localization.text(
+                language,
+                "مكافأة تسجيل الدخول اليوم ${player.campaignDay}: +$reward CR",
+                "Daily login reward for day ${player.campaignDay}: +$reward CR"
+            )
+        }
+    }
+
+    /** (#861) Ensure a weekly community directive exists. */
+    fun ensureDirective() {
+        synchronized(stateLock) {
+            val week = player.campaignDay / 7
+            if (player.directives.any { !it.completed } && player.directiveWeek == week) return
+            player.directiveWeek = week
+            player.directives.clear()
+            player.directives.add(
+                CommunityDirective(
+                    id = "dir_$week",
+                    titleAr = "مبادرة بناء المستشفى المداري",
+                    titleEn = "Orbital Hospital Initiative",
+                    goalAr = "سلّم 5,000 وحدة من المعادن",
+                    goalEn = "Deliver 5,000 units of metals",
+                    targetUnits = 5_000,
+                    expiresDay = player.campaignDay + 7
+                )
+            )
+        }
+    }
+
+    /** (#861) Contribute to the weekly directive. */
+    fun contributeToDirective(units: Int): String {
+        synchronized(stateLock) {
+            ensureDirective()
+            val d = player.directives.firstOrNull() ?: return Localization.text(language, "لا توجيه نشط", "No active directive")
+            d.deliveredUnits += units
+            if (d.deliveredUnits >= d.targetUnits && !d.completed) {
+                d.completed = true
+                player.credits += d.rewardCredits
+                soundEngine?.playLevelUpFanfare()
+            }
+            return Localization.text(
+                language,
+                "${d.titleAr}: ${d.deliveredUnits}/${d.targetUnits} (${d.pct.toInt()}%)${if (d.completed) " — مكتمل! +${d.rewardCredits} CR" else ""}",
+                "${d.titleEn}: ${d.deliveredUnits}/${d.targetUnits} (${d.pct.toInt()}%)${if (d.completed) " — complete! +${d.rewardCredits} CR" else ""}"
+            )
+        }
+    }
+
+    /** (#857) Apply karma and derive alignment. */
+    fun adjustKarma(delta: Int, reasonAr: String = "", reasonEn: String = ""): String {
+        synchronized(stateLock) {
+            player.karma = (player.karma + delta).coerceIn(-1000, 1000)
+            player.alignment = when {
+                player.karma >= 500 -> AlignmentAxis.GALACTIC_GUARDIAN
+                player.karma >= 150 -> AlignmentAxis.LAW_ABIDING
+                player.karma > -150 -> AlignmentAxis.NEUTRAL
+                player.karma > -500 -> AlignmentAxis.OUTLAW
+                else -> AlignmentAxis.LEGENDARY_PIRATE
+            }
+            if (reasonAr.isNotBlank() || delta != 0) {
+                pushToast("$reasonAr (${if (delta >= 0) "+" else ""}$delta)", "$reasonEn (${if (delta >= 0) "+" else ""}$delta)", "INFO", "⚖")
+            }
+            return Localization.text(
+                language,
+                "الكارما ${player.karma} — ${player.alignment.nameAr}",
+                "Karma ${player.karma} — ${player.alignment.nameEn}"
+            )
+        }
+    }
+
+    /** (#855) Hire a crew member. */
+    fun hireCrew(role: CrewRole, nameAr: String = "", nameEn: String = ""): String {
+        synchronized(stateLock) {
+            if (player.crew.size >= 5) {
+                return Localization.text(language, "الطاقم مكتمل (5 أفراد)", "Crew roster is full (5)")
+            }
+            val idx = player.crew.size
+            val baseSkill = 2 + player.level / 4
+            val member = CrewMember(
+                id = "crew_${idx}_${player.campaignDay}",
+                nameAr = nameAr.ifBlank { "طاقم ${idx + 1}" },
+                nameEn = nameEn.ifBlank { "Crew ${idx + 1}" },
+                role = role,
+                skillPiloting = if (role == CrewRole.NAVIGATOR) baseSkill + 3 else baseSkill,
+                skillEngineering = if (role == CrewRole.ENGINEER) baseSkill + 3 else baseSkill,
+                skillGunnery = if (role == CrewRole.GUNNER) baseSkill + 3 else baseSkill,
+                skillScience = if (role == CrewRole.SCIENTIST) baseSkill + 3 else baseSkill,
+                salaryPerDay = 120 + idx * 40
+            )
+            player.crew.add(member)
+            player.crewHired += 1
+            return Localization.text(
+                language,
+                "وظّفت ${member.nameAr} كـ${role.nameAr} (راتب ${member.salaryPerDay} CR/يوم)",
+                "Hired ${member.nameEn} as ${role.nameEn} (${member.salaryPerDay} CR/day)"
+            )
+        }
+    }
+
+    /** (#856) Award crew XP from battles and voyages. */
+    fun trainCrew(xp: Int): String {
+        synchronized(stateLock) {
+            if (player.crew.isEmpty()) {
+                return Localization.text(language, "لا طاقم على متن السفينة", "No crew aboard")
+            }
+            var levelUps = 0
+            for (m in player.crew) {
+                if (m.lost) continue
+                m.xp += xp
+                var req = m.level * 120
+                while (m.xp >= req) {
+                    m.xp -= req
+                    m.level++
+                    m.skillPiloting += 1
+                    m.skillEngineering += 1
+                    m.skillGunnery += 1
+                    m.skillScience += 1
+                    m.loyaltyPct = (m.loyaltyPct + 3f).coerceAtMost(100f)
+                    levelUps++
+                    req = m.level * 120
+                }
+                m.missionsSurvived += 1
+            }
+            return Localization.text(
+                language,
+                "تدريب الطاقم: +$xp خبرة${if (levelUps > 0) " · $levelUps ترقية" else ""}",
+                "Crew training: +$xp xp${if (levelUps > 0) " · $levelUps level-ups" else ""}"
+            )
+        }
+    }
+
+    /** (#856) Risk losing a crew member when the ship is nearly destroyed. */
+    fun crewCasualtyRisk(force: Boolean = false): String {
+        synchronized(stateLock) {
+            if (player.crew.isEmpty()) return Localization.text(language, "لا طاقم للخطر", "No crew at risk")
+            val alive = player.crew.filter { !it.lost }
+            if (!force && alive.size <= 1) {
+                return Localization.text(language, "فرد واحد فقط — اتخذ قراراً #856", "Only one member left — take the risk")
+            }
+            val atRisk = alive.minByOrNull { it.salaryPerDay }
+                ?: return Localization.text(language, "كل الطاقم مفقود", "All crew already lost")
+            atRisk.lost = true
+            atRisk.aboard = false
+            player.crewLost += 1
+            player.karma -= 25
+            soundEngine?.playAlert()
+            return Localization.text(
+                language,
+                "فُقد ${atRisk.nameAr} في الانفجار! (${player.crew.count { !it.lost }} باقون)",
+                "${atRisk.nameEn} was lost in the explosion! (${player.crew.count { !it.lost }} remain)"
+            )
+        }
+    }
+
+    /** (#855) Total daily crew salary. */
+    fun crewSalaryTotal(): Int = player.crew.filter { !it.lost && it.aboard }.sumOf { it.salaryPerDay }
+
+    /** (#866, #865) Cockpit trophies and ornaments. */
+    fun ensureOrnaments() {
+        synchronized(stateLock) {
+            if (player.ornaments.isNotEmpty()) return
+            player.ornaments.addAll(
+                listOf(
+                    DashboardOrnament("orn_planet", "مجسم كوكب زجاجي", "Glass Planet Model", "🪐", unlockedBy = "start"),
+                    DashboardOrnament("orn_plant", "نبات فضائي متوهج", "Glowing Space Plant", "🌿", unlockedBy = "start"),
+                    DashboardOrnament("orn_flag", "علم الاتحاد", "Alliance Flag", "🚩", unlockedBy = "reputation"),
+                    DashboardOrnament("orn_nasa", "شارة ناسا", "NASA Badge", "🛰", unlockedBy = "exploration"),
+                    DashboardOrnament("orn_bobble", "دمية زعيم", "Boss Bobblehead", "🎭", unlockedBy = "combat")
+                )
+            )
+            player.ornaments.first().equipped = true
+            player.equippedOrnamentId = player.ornaments.first().id
+        }
+    }
+
+    /** (#865) Hang a defeated boss trophy in the cockpit. */
+    fun addBossTrophy(bossNameAr: String, bossNameEn: String): String {
+        synchronized(stateLock) {
+            val trophy = CockpitTrophy(
+                id = "trophy_${player.cockpitTrophies.size}",
+                nameAr = "تذكار $bossNameAr",
+                nameEn = "$bossNameEn Trophy",
+                kind = "BOSS",
+                bossName = bossNameEn,
+                xPct = 0.42f + (player.cockpitTrophies.size % 3) * 0.06f,
+                yPct = 0.10f + (player.cockpitTrophies.size % 2) * 0.05f
+            )
+            player.cockpitTrophies.add(trophy)
+            ensureOrnaments()
+            player.ornaments.firstOrNull { it.id == "orn_bobble" }?.let { it.equipped = true }
+            player.equippedOrnamentId = "orn_bobble"
+            return Localization.text(
+                language,
+                "عُلّق تذكار $bossNameAr داخل القمرة (${player.cockpitTrophies.size} تذكار)",
+                "$bossNameEn trophy hung inside the cockpit (${player.cockpitTrophies.size} trophies)"
+            )
+        }
+    }
+
+    /** (#866) Equip a dashboard ornament. */
+    fun equipOrnament(id: String): String {
+        synchronized(stateLock) {
+            ensureOrnaments()
+            val orn = player.ornaments.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "زينة غير معروفة", "Unknown ornament")
+            for (o in player.ornaments) o.equipped = o.id == id
+            player.equippedOrnamentId = id
+            return Localization.text(
+                language,
+                "زينة اللوحة: ${orn.icon} ${orn.nameAr}",
+                "Dashboard ornament: ${orn.icon} ${orn.nameEn}"
+            )
+        }
+    }
+
+    /** (#867) Active pilot abilities with cooldowns. */
+    fun ensureAbilities() {
+        synchronized(stateLock) {
+            if (player.abilities.isNotEmpty()) return
+            player.abilities.addAll(
+                listOf(
+                    ActiveAbility("ab_charge", "نبضة الشحن الفوري", "Instant Charge Pulse", "يشحن الدروع فوراً", "Instantly restores shields", 45f),
+                    ActiveAbility("ab_emp", "موجة التجميد الكهرومغناطيسي", "Cryo-EMP Wave", "يعطّل أعداء القرب 4 ثوان", "Disables nearby hostiles for 4s", 60f, 4f),
+                    ActiveAbility("ab_afterburn", "دفعة الاحتراق الخلفي", "Afterburner Surge", "سرعة قصوى لثلاث ثوان", "Max speed for three seconds", 30f, 3f),
+                    ActiveAbility("ab_shield", "فقاعة الدرع الموقتة", "Temporary Shield Bubble", "درع مؤقت 8 ثوان", "Temporary shield for 8s", 90f, 8f)
+                )
+            )
+        }
+    }
+
+    /** (#867) Activate an ability. */
+    fun activateAbility(id: String): String {
+        synchronized(stateLock) {
+            ensureAbilities()
+            val ab = player.abilities.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "قدرة غير معروفة", "Unknown ability")
+            if (!ab.ready) {
+                return Localization.text(
+                    language,
+                    "${ab.nameAr} غير جاهزة (${ab.cooldownRemaining.toInt()} ث)",
+                    "${ab.nameEn} not ready (${ab.cooldownRemaining.toInt()}s)"
+                )
+            }
+            ab.cooldownRemaining = ab.cooldownSec
+            ab.activeRemaining = ab.durationSec
+            ab.usesTotal += 1
+            when (id) {
+                "ab_charge" -> player.shield = player.maxShield()
+                "ab_afterburn" -> boostHeld = true
+                "ab_emp" -> currentSystem().enemies.take(4).forEach { it.aiState = EnemyAiState.PATROL }
+                "ab_shield" -> player.shield = (player.shield + player.maxShield() * 0.5f).coerceAtMost(player.maxShield())
+            }
+            soundEngine?.playSupercharge()
+            return Localization.text(
+                language,
+                "⚡ ${ab.nameAr} مفعّلة (${ab.usesTotal} استخدام)",
+                "⚡ ${ab.nameEn} activated (${ab.usesTotal} uses)"
+            )
+        }
+    }
+
+    /** (#868) Character traits chosen at the start of a run. */
+    fun ensureTraits() {
+        synchronized(stateLock) {
+            if (player.traits.isNotEmpty()) return
+            player.traits.addAll(
+                listOf(
+                    CharacterTrait("tr_natural", "ملاح بالفطرة", "Natural Pilot", "+10% مناورة", "+10% manoeuvrability", true, "manoeuvre"),
+                    CharacterTrait("tr_trader", "تاجر ماكر", "Cunning Trader", "+8% أرباح", "+8% trade profit", true, "trade"),
+                    CharacterTrait("tr_reckless", "مقاتل متهور", "Reckless Fighter", "+15% ضرر، -10% درع", "+15% damage, -10% shield", true, "damage"),
+                    CharacterTrait("tr_stubborn", "عنيد", "Stubborn", "+20% هيكل", "+20% hull", true, "hull"),
+                    CharacterTrait("tr_coward", "حذر", "Cautious", "خطر أقل، ربح أقل", "Lower risk, lower reward", false, "risk"),
+                    CharacterTrait("tr_scavenger", "كنّاس", "Scavenger", "+12% غنائم", "+12% loot", true, "loot")
+                )
+            )
+        }
+    }
+
+    /** (#868) Select a starting trait. */
+    fun chooseTrait(id: String): String {
+        synchronized(stateLock) {
+            ensureTraits()
+            val t = player.traits.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "سمة غير معروفة", "Unknown trait")
+            for (o in player.traits) o.selected = o.id == id
+            return Localization.text(
+                language,
+                "سمة الشخصية: ${t.nameAr} — ${t.descAr}",
+                "Character trait: ${t.nameEn} — ${t.descEn}"
+            )
+        }
+    }
+
+    /** (#869) 100k light-year club certification. */
+    fun checkExplorerCertificate(): String {
+        synchronized(stateLock) {
+            val cert = player.certificate
+            cert.cornersVisited = minOf(4, player.historicTrail.size / 6)
+            cert.centreVisited = player.historicTrail.any { it.pos.length() < 4_000.0 }
+            if (!cert.earned && cert.cornersVisited >= 4 && cert.centreVisited) {
+                cert.earned = true
+                cert.earnedDay = player.campaignDay
+                player.credits += 150_000
+                soundEngine?.playLevelUpFanfare()
+                return Localization.text(
+                    language,
+                    "🎓 شهادة ${cert.nameAr}! +150,000 CR",
+                    "🎓 ${cert.nameEn} certification earned! +150,000 CR"
+                )
+            }
+            return Localization.text(
+                language,
+                "${cert.nameAr}: ${cert.cornersVisited}/4 أطراف · المركز ${if (cert.centreVisited) "✓" else "✗"}",
+                "${cert.nameEn}: ${cert.cornersVisited}/4 corners · centre ${if (cert.centreVisited) "✓" else "✗"}"
+            )
+        }
+    }
+
+    /** (#870) Reputation store for experimental blueprints. */
+    fun ensureReputationStore() {
+        synchronized(stateLock) {
+            if (player.reputationStore.isNotEmpty()) return
+            player.reputationStore.addAll(
+                listOf(
+                    ReputationStoreItem("rs_railgun_x", "ريلغن تجريبي X", "Experimental Railgun X", 400, AlignmentAxis.LAW_ABIDING, blueprintKey = "bp_railgun_x"),
+                    ReputationStoreItem("rs_plasma_hell", "مدفع بلازما جحيم", "Hellfire Plasma", 400, AlignmentAxis.LEGENDARY_PIRATE, blueprintKey = "bp_plasma_hell"),
+                    ReputationStoreItem("rs_drive_core", "محرك النواة العميقة", "Deep Core Drive", 600, AlignmentAxis.GALACTIC_GUARDIAN, blueprintKey = "bp_core_drive"),
+                    ReputationStoreItem("rs_cloak2", "عباءة متقدمة", "Advanced Cloak", 350, blueprintKey = "bp_cloak2"),
+                    ReputationStoreItem("rs_limpet", "روبوت تعدين سريع", "Rapid Mining Limpet", 200, blueprintKey = "bp_limpet")
+                )
+            )
+        }
+    }
+
+    /** (#870) Buy from the reputation store. */
+    fun buyReputationItem(id: String): String {
+        synchronized(stateLock) {
+            ensureReputationStore()
+            val item = player.reputationStore.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "عنصر غير موجود", "Item not found")
+            if (item.purchased) return Localization.text(language, "مُشترى مسبقاً", "Already purchased")
+            val rep = maxOf(player.karma, player.factionReputation.values.maxOrNull() ?: 0)
+            if (rep < item.repCost) {
+                return Localization.text(
+                    language,
+                    "سمعة غير كافية (تحتاج ${item.repCost}، لديك $rep)",
+                    "Not enough reputation (need ${item.repCost}, have $rep)"
+                )
+            }
+            item.requiresAlignment?.let { req ->
+                if (player.alignment != req && player.alignment != AlignmentAxis.GALACTIC_GUARDIAN) {
+                    return Localization.text(
+                        language,
+                        "يتطلب مظهر ${req.nameAr}",
+                        "Requires the ${req.nameEn} alignment"
+                    )
+                }
+            }
+            item.purchased = true
+            player.prestige.blueprintKept.add(item.blueprintKey)
+            soundEngine?.playPickup()
+            return Localization.text(
+                language,
+                "اشتريت ${item.nameAr} بنقاط السمعة — مخطط محفوظ للأبد",
+                "Purchased ${item.nameEn} with reputation — blueprint kept forever"
+            )
+        }
+    }
+
+    /** (#871) Codex completion per category. */
+    fun ensureCodex() {
+        synchronized(stateLock) {
+            if (player.codexCategories.isNotEmpty()) return
+            player.codexCategories.addAll(
+                listOf(
+                    CodexCategory("cx_stars", "أنواع النجوم", "Star Classes", 24),
+                    CodexCategory("cx_planets", "أنواع الكواكب", "Planet Classes", 11),
+                    CodexCategory("cx_phenomena", "الظواهر", "Phenomena", 40),
+                    CodexCategory("cx_biology", "الأحياء الفضائية", "Xenobiology", 32),
+                    CodexCategory("cx_stations", "المحطات", "Stations", 16),
+                    CodexCategory("cx_relics", "الآثار", "Relics", 20)
+                )
+            )
+        }
+    }
+
+    /** (#871) Register a codex discovery. */
+    fun discoverCodexEntry(categoryId: String): String {
+        synchronized(stateLock) {
+            ensureCodex()
+            val cat = player.codexCategories.firstOrNull { it.id == categoryId }
+                ?: return Localization.text(language, "فئة غير معروفة", "Unknown category")
+            if (cat.discoveredEntries < cat.totalEntries) cat.discoveredEntries++
+            player.codexEntriesDiscovered += 1
+            soundEngine?.playScanComplete()
+            val overall = player.codexCategories.map { it.pct }.average()
+            return Localization.text(
+                language,
+                "الموسوعة: ${cat.nameAr} ${cat.discoveredEntries}/${cat.totalEntries} · الإكمال الكلي ${overall.toInt()}%",
+                "Codex: ${cat.nameEn} ${cat.discoveredEntries}/${cat.totalEntries} · overall ${overall.toInt()}%"
+            )
+        }
+    }
+
+    /** (#871) Overall codex completion. */
+    fun codexCompletionPct(): Float {
+        if (player.codexCategories.isEmpty()) return 0f
+        return player.codexCategories.map { it.pct }.average().toFloat()
+    }
+
+    /** (#864) Research points from surveying. */
+    fun gainResearchPoints(amount: Int): String {
+        synchronized(stateLock) {
+            player.research.points += amount
+            player.research.totalEarned += amount
+            return Localization.text(
+                language,
+                "+$amount نقطة بحث (المجموع ${player.research.points})",
+                "+$amount research points (${player.research.points} total)"
+            )
+        }
+    }
+
+    /** (#864) Spend research points to unlock a lab tech. */
+    fun unlockResearchTech(techId: String, nameAr: String, nameEn: String, cost: Int): String {
+        synchronized(stateLock) {
+            if (player.research.unlockedTechs.contains(techId)) {
+                return Localization.text(language, "التقنية مفتوحة بالفعل", "Tech already unlocked")
+            }
+            if (player.research.points < cost) {
+                return Localization.text(
+                    language,
+                    "نقاط بحث غير كافية (تحتاج $cost)",
+                    "Not enough research points (need $cost)"
+                )
+            }
+            player.research.points -= cost
+            player.research.unlockedTechs.add(techId)
+            player.research.labLevel += 1
+            soundEngine?.playScanComplete()
+            return Localization.text(
+                language,
+                "فتحت تقنية $nameAr — مستوى المختبر ${player.research.labLevel}",
+                "Unlocked $nameEn — lab level ${player.research.labLevel}"
+            )
+        }
+    }
+
+    /** (#863) Ship mastery XP and cosmetic unlocks. */
+    fun awardShipMastery(xp: Int): String {
+        synchronized(stateLock) {
+            val hull = player.hullType
+            var m = player.shipMasteries.firstOrNull { it.hull == hull }
+            if (m == null) {
+                m = ShipMastery(hull)
+                player.shipMasteries.add(m)
+            }
+            m.masteryXp += xp
+            m.missionsInHull += 1
+            val newRank = (m.masteryXp / 1_000).coerceAtMost(5)
+            var unlockedText = ""
+            if (newRank > m.rank) {
+                m.rank = newRank
+                when (newRank) {
+                    2 -> { m.decalUnlocked = true; unlockedText = Localization.text(language, " · شعار السفينة", " · hull decal") }
+                    3 -> { m.paintUnlocked = true; unlockedText = Localization.text(language, " · طلاء حصري", " · exclusive paint") }
+                    4 -> { m.engineTintUnlocked = true; unlockedText = Localization.text(language, " · تلوين المحرك", " · engine tint") }
+                }
+            }
+            return Localization.text(
+                language,
+                "إتقان ${hull.nameAr}: رتبة ${m.rank}/5 (${m.masteryXp} خبرة)$unlockedText",
+                "${hull.nameEn} mastery: rank ${m.rank}/5 (${m.masteryXp} xp)$unlockedText"
+            )
+        }
+    }
+
+    /** (#862) Prestige / New Game+ deep core. */
+    fun startNewGamePlus(): String {
+        synchronized(stateLock) {
+            player.prestige.prestigeLevel += 1
+            player.prestige.dangerMultiplier = 1f + player.prestige.prestigeLevel * 0.35f
+            player.prestige.lastPrestigeDay = player.campaignDay
+            player.progressionMode = ProgressionMode.NEW_GAME_PLUS
+            player.campaignDay = 1
+            player.credits = 5_000 * player.prestige.prestigeLevel
+            player.campaignDay = 1
+            reportAchievement("ach_prestige", 1)
+            soundEngine?.playLevelUpFanfare()
+            return Localization.text(
+                language,
+                "بدأت Deep Core+ (برستيج ${player.prestige.prestigeLevel}) — خطر ×${String.format("%.2f", player.prestige.dangerMultiplier)} مع احتفاظ المخططات والتحف",
+                "Started Deep Core+ (prestige ${player.prestige.prestigeLevel}) — danger ×${String.format("%.2f", player.prestige.dangerMultiplier)}, blueprints and relics retained"
+            )
+        }
+    }
+
+    /** (#858, #859) Switch progression mode. */
+    fun setProgressionMode(mode: ProgressionMode): String {
+        synchronized(stateLock) {
+            player.progressionMode = mode
+            player.sandboxUnlimited = mode == ProgressionMode.SANDBOX
+            if (mode == ProgressionMode.SANDBOX) {
+                player.credits = 999_999_999
+                player.fuel = player.maxFuelCapacity()
+                player.hull = player.maxHull()
+                player.shield = player.maxShield()
+            }
+            if (mode == ProgressionMode.IRONMAN) player.ironmanLives = 1
+            reportAchievement("ach_sandbox", if (mode == ProgressionMode.SANDBOX) 1 else 0)
+            return Localization.text(
+                language,
+                "نمط التقدّم: ${mode.nameAr}${if (mode == ProgressionMode.IRONMAN) " — حياة واحدة فقط" else ""}",
+                "Progression mode: ${mode.nameEn}${if (mode == ProgressionMode.IRONMAN) " — a single life only" else ""}"
+            )
+        }
+    }
+
+    /** (#858) Handle a death under the active ruleset. */
+    fun handleProgressionDeath(): String {
+        synchronized(stateLock) {
+            return when (player.progressionMode) {
+                ProgressionMode.IRONMAN -> {
+                    player.ironmanDeaths += 1
+                    player.ironmanLives = 0
+                    soundEngine?.playAlert()
+                    Localization.text(
+                        language,
+                        "انتهت رحلة Ironman — السجل محفوظ كأسطورة (${player.ironmanDeaths} وفاة)",
+                        "Ironman run over — the record stands as legend (${player.ironmanDeaths} deaths)"
+                    )
+                }
+                else -> Localization.text(language, "أُعيد إنعاشك في المحطة الأخيرة", "Rebuilt at the last station")
+            }
+        }
+    }
+
+    /** (#878) Dynamic threat scaling from combat rank. */
+    fun updateThreatScaling(): String {
+        synchronized(stateLock) {
+            val t = player.threatScaling
+            t.scaledPirateLevel = t.basePirateLevel + player.combatRankIndex
+            t.mineDensityMult = 1f + player.combatRankIndex * 0.18f
+            t.eliteSpawnChancePct = 8f + player.combatRankIndex * 6f
+            t.lastScaledDay = player.campaignDay
+            return Localization.text(
+                language,
+                "تصعيد التهديد: مستوى القراصنة ${t.scaledPirateLevel} · كثافة الألغام ×${String.format("%.2f", t.mineDensityMult)} · فرصة النخبة ${t.eliteSpawnChancePct.toInt()}%",
+                "Threat scaling: pirate level ${t.scaledPirateLevel} · mine density ×${String.format("%.2f", t.mineDensityMult)} · elite chance ${t.eliteSpawnChancePct.toInt()}%"
+            )
+        }
+    }
+
+    /** (#879) Secret organisation permits. */
+    fun ensureSecretPermits() {
+        synchronized(stateLock) {
+            if (player.secretPermits.isNotEmpty()) return
+            player.secretPermits.addAll(
+                listOf(
+                    SecretPermit("perm_dark", "منظمة الظل", "The Shadow Syndicate", "حجاب الظلام", "Veil of Shadow", "كارما -300", "-300 karma"),
+                    SecretPermit("perm_light", "مجلس الفجر", "Dawn Council", "قلب المجرة", "Galactic Heart", "كارما +300", "+300 karma"),
+                    SecretPermit("perm_codex", "أوصياء الكوديكس", "Codex Wardens", "أرشيف الأقدمين", "Ancients Archive", "50 مدخل كوديكس", "50 codex entries"),
+                    SecretPermit("perm_iron", "حرس الحديد", "Iron Guard", "ثكنة الحدود", "Frontier Barracks", "رتبة قتالية Elite", "Elite combat rank")
+                )
+            )
+        }
+    }
+
+    /** (#879) Request a secret permit. */
+    fun requestSecretPermit(id: String): String {
+        synchronized(stateLock) {
+            ensureSecretPermits()
+            val permit = player.secretPermits.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "تصريح غير معروف", "Unknown permit")
+            if (permit.granted) return Localization.text(language, "لديك هذا التصريح", "You already hold this permit")
+            val qualifies = when (id) {
+                "perm_dark" -> player.karma <= -300
+                "perm_light" -> player.karma >= 300
+                "perm_codex" -> player.codexEntriesDiscovered >= 50
+                "perm_iron" -> player.combatRankIndex >= 8
+                else -> false
+            }
+            if (!qualifies) {
+                return Localization.text(
+                    language,
+                    "مرفوض — ${permit.requirementAr}",
+                    "Refused — ${permit.requirementEn}"
+                )
+            }
+            permit.granted = true
+            permit.grantedDay = player.campaignDay
+            reportAchievement("ach_permit", 1)
+            soundEngine?.playLevelUpFanfare()
+            return Localization.text(
+                language,
+                "${permit.orgAr} منحتك تصريح دخول ${permit.systemAr}",
+                "${permit.orgEn} granted you entry to ${permit.systemEn}"
+            )
+        }
+    }
+
+    /** (#880) Grade a completed mission. */
+    fun gradeMission(missionId: String, accuracyPct: Float, timeSec: Float, parTimeSec: Float): String {
+        synchronized(stateLock) {
+            val grade = when {
+                accuracyPct >= 90f && timeSec <= parTimeSec * 0.7f -> PerformanceGrade.S
+                accuracyPct >= 75f && timeSec <= parTimeSec -> PerformanceGrade.A
+                accuracyPct >= 55f -> PerformanceGrade.B
+                accuracyPct >= 30f -> PerformanceGrade.C
+                else -> PerformanceGrade.D
+            }
+            val bonus = (25_000 * grade.multiplier).toInt()
+            player.credits += bonus
+            player.missionGrades.add(MissionGradeRecord(missionId, grade, accuracyPct, timeSec, bonus, player.campaignDay))
+            while (player.missionGrades.size > 40) player.missionGrades.removeAt(0)
+            soundEngine?.playLevelUpFanfare()
+            return Localization.text(
+                language,
+                "تقييم المهمة: ${grade.nameEn} (دقة ${accuracyPct.toInt()}٪ · وقت ${timeSec.toInt()} ث) — مكافأة $bonus CR",
+                "Mission grade: ${grade.nameEn} (accuracy ${accuracyPct.toInt()}% · ${timeSec.toInt()}s) — bonus $bonus CR"
+            )
+        }
+    }
+
+    /** (#881) Ship name and registration plate. */
+    fun setShipRegistration(name: String, registration: String): String {
+        synchronized(stateLock) {
+            val reg = player.shipRegistration
+            reg.shipName = name.ifBlank { reg.shipName }
+            reg.registrationId = registration.ifBlank { reg.registrationId }
+            reg.renameCount += 1
+            reg.showOnHull = true
+            return Localization.text(
+                language,
+                "سفينتك: «${reg.shipName}» · تسجيل ${reg.registrationId} — محفور على الهيكل",
+                "Your ship: \"${reg.shipName}\" · registration ${reg.registrationId} — painted on the hull"
+            )
+        }
+    }
+
+    /** (#882) Donate to frontier station construction. */
+    fun donateToStation(credits: Int): String {
+        synchronized(stateLock) {
+            if (player.credits < credits) {
+                return Localization.text(language, "رصيد غير كافٍ", "Not enough credits")
+            }
+            player.credits -= credits
+            player.stationFunding.creditsDonated += credits
+            if (player.stationFunding.creditsDonated >= 250_000 && !player.stationFunding.founderTitleEarned) {
+                player.stationFunding.founderTitleEarned = true
+                player.stationFunding.stationsFunded += 1
+                soundEngine?.playLevelUpFanfare()
+                grantTitle("title_founder")
+                return Localization.text(
+                    language,
+                    "🏗 اكتمل تمويل المحطة! لقب «مؤسس المحطة» ممنوح",
+                    "🏗 Station funding complete! The \"Station Founder\" title is yours"
+                )
+            }
+            return Localization.text(
+                language,
+                "تبرعت بـ$credits CR (${player.stationFunding.creditsDonated}/250,000)",
+                "Donated $credits CR (${player.stationFunding.creditsDonated}/250,000)"
+            )
+        }
+    }
+
+    /** (#854) Title catalogue. */
+    fun ensureTitles() {
+        synchronized(stateLock) {
+            if (player.honorTitles.isNotEmpty()) return
+            player.honorTitles.addAll(
+                listOf(
+                    HonorTitle("title_founder", "مؤسس المحطة", "Station Founder", "موّل بناء محطة", "Fund a station build", "paint_gold"),
+                    HonorTitle("title_ace", "الآس", "The Ace", "25 انتصاراً قتالياً", "25 combat victories", "decal_ace"),
+                    HonorTitle("title_pioneer", "الرائد", "The Pioneer", "100 نظام مكتشَف", "100 systems visited", "paint_nebula"),
+                    HonorTitle("title_guardian", "حامي المجرة", "Galactic Guardian", "كارما +500", "+500 karma", "decal_guardian"),
+                    HonorTitle("title_pirate", "قرصان أسطوري", "Legendary Pirate", "كارما -500", "-500 karma", "paint_blood"),
+                    HonorTitle("title_elite", "أفق النخبة", "Elite Horizon", "Elite في كل المسارات", "Elite on every track", "paint_elite"),
+                    HonorTitle("title_biologist", "عالم أحياء", "Xenobiologist", "30 كائناً فضائياً", "30 alien species", "decal_bio"),
+                    HonorTitle("title_century", "نادي المائة ألف", "100k Club", "زيارة أطراف المجرة الأربعة", "Visit all four galactic corners", "paint_void")
+                )
+            )
+        }
+    }
+
+    /** (#854) Grant a title. */
+    fun grantTitle(id: String): String {
+        synchronized(stateLock) {
+            ensureTitles()
+            val t = player.honorTitles.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "لقب غير معروف", "Unknown title")
+            if (t.earned) return Localization.text(language, "اللقب ممنوح بالفعل", "Title already earned")
+            t.earned = true
+            if (t.cosmeticUnlock.isNotBlank()) player.prestige.relicsKept.add(t.cosmeticUnlock)
+            soundEngine?.playLevelUpFanfare()
+            return Localization.text(
+                language,
+                "🎖 لقب جديد: ${t.nameAr} (فتح ${t.cosmeticUnlock})",
+                "🎖 New title: ${t.nameEn} (unlocked ${t.cosmeticUnlock})"
+            )
+        }
+    }
+
+    /** (#854) Equip a title shown beside the pilot name. */
+    fun equipTitle(id: String): String {
+        synchronized(stateLock) {
+            ensureTitles()
+            val t = player.honorTitles.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "لقب غير معروف", "Unknown title")
+            if (!t.earned) return Localization.text(language, "لم تحصل على هذا اللقب بعد", "You have not earned this title")
+            for (o in player.honorTitles) o.equipped = o.id == id
+            player.equippedTitleId = id
+            return Localization.text(language, "اللقب الظاهر: ${t.nameAr}", "Displayed title: ${t.nameEn}")
+        }
+    }
+
+    /** (#875) Milestones. */
+    fun ensureMilestones() {
+        synchronized(stateLock) {
+            if (player.milestones.isNotEmpty()) return
+            player.milestones.addAll(
+                listOf(
+                    Milestone("ms_million", "أول مليون", "First Million", 1_000_000L),
+                    Milestone("ms_systems", "100 نظام مكتشَف", "100 Systems Discovered", 100L),
+                    Milestone("ms_pirates", "50 قرصاناً", "50 Pirates Downed", 50L),
+                    Milestone("ms_ly", "10,000 سنة ضوئية", "10,000 Light Years", 10_000L),
+                    Milestone("ms_elite", "رتبة Elite", "Elite Rank", 1L)
+                )
+            )
+        }
+    }
+
+    /** (#875) Update milestones against live counters. */
+    fun updateMilestones(): String {
+        synchronized(stateLock) {
+            ensureMilestones()
+            for (m in player.milestones) {
+                m.currentValue = when (m.id) {
+                    "ms_million" -> player.credits.toLong()
+                    "ms_systems" -> player.historicTrail.size.toLong()
+                    "ms_pirates" -> player.careerStats.shipsDestroyed.toLong()
+                    "ms_ly" -> player.careerStats.distanceLy.toLong()
+                    "ms_elite" -> if (player.combatRankIndex >= 8) 1L else 0L
+                    else -> m.currentValue
+                }
+                if (!m.reached && m.currentValue >= m.targetValue) {
+                    m.reached = true
+                    m.reachedDay = player.campaignDay
+                    player.credits += 25_000
+                    soundEngine?.playLevelUpFanfare()
+                }
+            }
+            val reached = player.milestones.count { it.reached }
+            return Localization.text(
+                language,
+                "المحطات البارزة: $reached/${player.milestones.size}",
+                "Milestones: $reached/${player.milestones.size}"
+            )
+        }
+    }
+
+    /** (#876, #877) Personal station and hangar showroom. */
+    fun buildPersonalStation(): String {
+        synchronized(stateLock) {
+            if (player.fleetHangar.stationBuilt) {
+                return Localization.text(language, "مقرك قائم بالفعل", "Your headquarters already stands")
+            }
+            val cost = 500_000
+            if (player.credits < cost) {
+                return Localization.text(language, "تحتاج $cost CR لبناء المقر", "You need $cost CR to build headquarters")
+            }
+            player.credits -= cost
+            player.fleetHangar.stationBuilt = true
+            player.fleetHangar.storedTreasures = player.prestige.relicsKept.size
+            grantTitle("title_founder")
+            return Localization.text(
+                language,
+                "🏗 بُني ${player.fleetHangar.stationNameAr} — مخزن كنوز ومرآب أسطول",
+                "🏗 ${player.fleetHangar.stationNameEn} built — treasure vault and fleet hangar"
+            )
+        }
+    }
+
+    /** (#877) Open the hangar showroom and orbit the fleet. */
+    fun openHangarShowroom(rotateDeg: Float = 30f): String {
+        synchronized(stateLock) {
+            val h = player.fleetHangar
+            if (!h.stationBuilt) {
+                return Localization.text(language, "ابنِ المقر أولاً", "Build headquarters first")
+            }
+            h.showroomOpen = true
+            h.showroomRotationDeg = (h.showroomRotationDeg + rotateDeg) % 360f
+            if (!h.shipsOwned.contains(player.hullType)) h.shipsOwned.add(player.hullType)
+            return Localization.text(
+                language,
+                "قاعة العرض: ${h.shipsOwned.size} سفينة تحوم جنباً إلى جنب (دوران ${h.showroomRotationDeg.toInt()}°)",
+                "Showroom: ${h.shipsOwned.size} ships floating side by side (${h.showroomRotationDeg.toInt()}° rotation)"
+            )
+        }
+    }
+
+    /** (#873) Skill challenges: time trials and gauntlet waves. */
+    fun ensureChallenges() {
+        synchronized(stateLock) {
+            if (player.skillChallenges.isNotEmpty()) return
+            player.skillChallenges.addAll(
+                listOf(
+                    SkillChallenge("ch_trial", "تحدي الزمن: دائرة المحطة", "Time Trial: Station Circuit", "TIME_TRIAL"),
+                    SkillChallenge("ch_gauntlet", "موجات الساحة القتالية", "Combat Gauntlet Waves", "GAUNTLET"),
+                    SkillChallenge("ch_austerity_v", "تحدي التقشف: Vanguard إلى القلب", "Austerity: Vanguard to the Core", "AUSTERITY", "بدون ترقيات محرك", "no engine upgrades"),
+                    SkillChallenge("ch_austerity_r", "سباق Racer إلى Sagittarius A*", "Racer Dash to Sagittarius A*", "AUSTERITY", "سفينة Racer فقط", "Racer hull only"),
+                    SkillChallenge("ch_mine", "تحدي التعدين العميق", "Deep Mining Sprint", "MINING")
+                )
+            )
+        }
+    }
+
+    /** (#873) Run a skill challenge. */
+    fun runSkillChallenge(id: String, score: Int = 0): String {
+        synchronized(stateLock) {
+            ensureChallenges()
+            val ch = player.skillChallenges.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "تحدي غير معروف", "Unknown challenge")
+            val finalScore = if (score > 0) score else (1_200 + player.level * 180)
+            ch.attempts += 1
+            ch.lastScore = finalScore
+            if (finalScore > ch.bestScore) ch.bestScore = finalScore
+            if (!ch.completed) {
+                ch.completed = true
+                player.credits += ch.rewardCredits
+                soundEngine?.playLevelUpFanfare()
+            }
+            return Localization.text(
+                language,
+                "${ch.nameAr}: نتيجة $finalScore (أفضل ${ch.bestScore})${if (ch.restrictionAr.isNotBlank()) " — قيد: ${ch.restrictionAr}" else ""}",
+                "${ch.nameEn}: score $finalScore (best ${ch.bestScore})${if (ch.restrictionEn.isNotBlank()) " — ${ch.restrictionEn}" else ""}"
+            )
+        }
+    }
+
+    /** (#874) Austerity run validation. */
+    fun validateAusterityRun(hull: ShipHullType, engineUpgrades: Int): String {
+        synchronized(stateLock) {
+            ensureChallenges()
+            val ok = (hull == ShipHullType.VANGUARD || hull == ShipHullType.RACER) && engineUpgrades == 0
+            return Localization.text(
+                language,
+                if (ok) "✔ تحدي التقشف مؤكد: ${hull.nameAr} بلا ترقيات محرك"
+                else "✘ التحدي غير مؤهل — يلزم Vanguard/Racer بلا ترقيات محرك",
+                if (ok) "✔ Austerity challenge confirmed: ${hull.nameEn} with no engine upgrades"
+                else "✘ Not eligible — Vanguard/Racer with zero engine upgrades required"
+            )
+        }
+    }
+
+    /** (#885) Legendary challenge systems gated behind codex riddles. */
+    fun ensureLegendaryChallenges() {
+        synchronized(stateLock) {
+            if (player.legendaryChallenges.isNotEmpty()) return
+            player.legendaryChallenges.addAll(
+                listOf(
+                    LegendaryChallenge(
+                        "lg_void", "قبر الأقدمين", "Tomb of the Ancients",
+                        "حيث يقبّل الظل جناح المجرة", "Where shadow kisses the galactic arm",
+                        requiredCodexEntries = 20
+                    ),
+                    LegendaryChallenge(
+                        "lg_siren", "نداء الحورية", "Siren's Call",
+                        "خلف السديم الذي لا ينام", "Behind the nebula that never sleeps",
+                        requiredCodexEntries = 40
+                    ),
+                    LegendaryChallenge(
+                        "lg_crown", "تاج النواة", "Crown of the Core",
+                        "حيث تنحني النجوم لثقب أسود", "Where stars bow to a black hole",
+                        requiredCodexEntries = 60
+                    )
+                )
+            )
+        }
+    }
+
+    /** (#885) Solve the codex riddle to unlock a legendary challenge. */
+    fun solveLegendaryRiddle(id: String): String {
+        synchronized(stateLock) {
+            ensureLegendaryChallenges()
+            val lg = player.legendaryChallenges.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "تحدٍ غير معروف", "Unknown challenge")
+            if (lg.unlocked) return Localization.text(language, "مفتوح بالفعل", "Already unlocked")
+            if (player.codexEntriesDiscovered < lg.requiredCodexEntries) {
+                return Localization.text(
+                    language,
+                    "اللغز مازال مغلقاً — تحتاج ${lg.requiredCodexEntries} مدخل كوديكس",
+                    "The riddle stays sealed — ${lg.requiredCodexEntries} codex entries required"
+                )
+            }
+            lg.unlocked = true
+            soundEngine?.playSupercharge()
+            return Localization.text(
+                language,
+                "🗝 انحلّ اللغز: ${lg.nameAr} ظهرت على الخريطة",
+                "🗝 Riddle solved: ${lg.nameEn} appeared on the map"
+            )
+        }
+    }
+
+    /** (#886) Iron-streak bonus. */
+    fun registerSurvivalStreak(): String {
+        synchronized(stateLock) {
+            player.ironStreak.currentStreak += 1
+            if (player.ironStreak.currentStreak > player.ironStreak.bestStreak) {
+                player.ironStreak.bestStreak = player.ironStreak.currentStreak
+            }
+            val bonus = 2_500 * player.ironStreak.currentStreak
+            player.ironStreak.totalBonusCredits += bonus
+            player.credits += bonus
+            return Localization.text(
+                language,
+                "سلسلة بلا خسارة: ${player.ironStreak.currentStreak} (+$bonus CR)",
+                "Iron streak: ${player.ironStreak.currentStreak} (+$bonus CR)"
+            )
+        }
+    }
+
+    /** (#887) Deep-space rescuer specialisation. */
+    fun unlockRescuerSpecialisation(): String {
+        synchronized(stateLock) {
+            if (player.rescuer.unlocked) {
+                return Localization.text(language, "التخصص مفتوح بالفعل", "Specialisation already unlocked")
+            }
+            player.rescuer.unlocked = true
+            soundEngine?.playLevelUpFanfare()
+            return Localization.text(
+                language,
+                "🚑 تخصص «منقذ الفضاء العميق» مفتوح — إشارات طوارئ حصرية بجوائز خرافية",
+                "🚑 Deep-space rescuer unlocked — exclusive emergency signals with colossal rewards"
+            )
+        }
+    }
+
+    /** (#887) Answer an exclusive rescue signal. */
+    fun answerRescueSignal(): String {
+        synchronized(stateLock) {
+            if (!player.rescuer.unlocked) {
+                return Localization.text(language, "التخصص غير مفتوح", "Specialisation not unlocked")
+            }
+            player.rescuer.rescueSignalsCompleted += 1
+            player.rescuer.exclusiveSignalsSeen += 1
+            val pay = 40_000 + player.level * 900
+            player.rescuer.hazardPayEarned += pay
+            player.credits += pay
+            adjustKarma(12, "إنقاذ أرواح", "Lives saved")
+            return Localization.text(
+                language,
+                "أُنقذ الطاقم المفقود — أجر مخاطر $pay CR (${player.rescuer.rescueSignalsCompleted} إنقاذ)",
+                "Lost crew rescued — $pay CR hazard pay (${player.rescuer.rescueSignalsCompleted} rescues)"
+            )
+        }
+    }
+
+    /** (#888) Negotiation: warehouse capacity and allied discounts. */
+    fun negotiateDeal(faction: MajorFaction): String {
+        synchronized(stateLock) {
+            val rep = player.factionReputation[faction] ?: 0
+            val discount = (rep / 40f).coerceIn(0f, 25f)
+            player.negotiation.dealsBrokered += 1
+            player.negotiation.alliedDiscountPct = maxOf(player.negotiation.alliedDiscountPct, discount)
+            player.negotiation.bestDiscountPct = maxOf(player.negotiation.bestDiscountPct, discount)
+            player.negotiation.warehouseCapacityBonusPct = (player.negotiation.warehouseCapacityBonusPct + 3f).coerceAtMost(40f)
+            return Localization.text(
+                language,
+                "وساطة مع ${faction.nameAr}: خصم ${String.format("%.1f", discount)}% · سعة مستودع +${player.negotiation.warehouseCapacityBonusPct.toInt()}%",
+                "Brokered with ${faction.nameEn}: ${String.format("%.1f", discount)}% discount · +${player.negotiation.warehouseCapacityBonusPct.toInt()}% warehouse capacity"
+            )
+        }
+    }
+
+    /** (#889) Deeper galactic analysis tools unlocked by level. */
+    fun galacticAnalysisReport(): String {
+        synchronized(stateLock) {
+            val unlocked = player.level >= 5
+            return if (!unlocked) {
+                Localization.text(language, "أدوات التحليل تفتح عند المستوى 5", "Analysis tools unlock at level 5")
+            } else {
+                val next = storySystems.firstOrNull { it.index == (currentSystem().index + 1) % storySystems.size }
+                Localization.text(
+                    language,
+                    "تحليل مجري (مستوى ${player.level}): الظاهرة القادمة — ${if (next != null && next.starKind == StarKind.MAGNETAR) "نجم نيوتروني" else "تحوّل طيفي"} في ${next?.nameAr ?: "النظام التالي"}",
+                    "Galactic analysis (lv ${player.level}): next phenomenon — ${if (next != null && next.starKind == StarKind.MAGNETAR) "a neutron star" else "a spectral shift"} in ${next?.nameEn ?: "the next system"}"
+                )
+            }
+        }
+    }
+
+    /** (#890) Self-run science harvest race. */
+    fun startScienceRace(): String {
+        synchronized(stateLock) {
+            player.scienceRace.active = true
+            player.scienceRace.samplesThisTrip = 0
+            player.scienceRace.totalRaces += 1
+            return Localization.text(
+                language,
+                "بدأ سباق البيانات العلمية — لا رسو حتى تجمع أكبر عدد من العينات",
+                "Science harvest race started — no docking until you bank the most samples"
+            )
+        }
+    }
+
+    /** (#890) Log a science sample during the race. */
+    fun logScienceSample(): String {
+        synchronized(stateLock) {
+            val race = player.scienceRace
+            race.samplesThisTrip += 1
+            race.bestSingleTripSamples = maxOf(race.bestSingleTripSamples, race.samplesThisTrip)
+            return Localization.text(
+                language,
+                "عينة ${race.samplesThisTrip} في هذه الرحلة (أفضل رحلة ${race.bestSingleTripSamples})",
+                "Sample ${race.samplesThisTrip} this trip (best trip ${race.bestSingleTripSamples})"
+            )
+        }
+    }
+
+    /** (#891) Save a loadout preset. */
+    fun saveLoadoutPreset(nameAr: String, nameEn: String, weapon: String, utility: String, cargo: String): String {
+        synchronized(stateLock) {
+            val preset = LoadoutPreset(
+                id = "load_${player.loadoutPresets.size}",
+                nameAr = nameAr.ifBlank { "تجهيز ${player.loadoutPresets.size + 1}" },
+                nameEn = nameEn.ifBlank { "Loadout ${player.loadoutPresets.size + 1}" },
+                hull = player.hullType,
+                weaponProfile = weapon,
+                utilityProfile = utility,
+                cargoProfile = cargo
+            )
+            player.loadoutPresets.add(preset)
+            return Localization.text(
+                language,
+                "حُفظ تجهيز «${preset.nameAr}» (${weapon}/${utility}/${cargo})",
+                "Saved loadout \"${preset.nameEn}\" (${weapon}/${utility}/${cargo})"
+            )
+        }
+    }
+
+    /** (#891) Apply a loadout preset. */
+    fun applyLoadoutPreset(id: String): String {
+        synchronized(stateLock) {
+            val p = player.loadoutPresets.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "تجهيز غير موجود", "Loadout not found")
+            p.appliedCount += 1
+            return Localization.text(
+                language,
+                "طُبّق تجهيز ${p.nameAr} على ${p.hull.nameAr}",
+                "Applied ${p.nameEn} to ${p.hull.nameEn}"
+            )
+        }
+    }
+
+    /** (#892) Compare your ship to class reference figures. */
+    fun compareToClassReference(): String {
+        synchronized(stateLock) {
+            val hull = player.hullType
+            val refTopSpeed = hull.baseMaxSpeed
+            val ratio = (player.vel.length() / refTopSpeed.coerceAtLeast(1.0) * 100.0).coerceIn(0.0, 200.0)
+            return Localization.text(
+                language,
+                "الكفاءة مقابل مرجع ${hull.nameAr}: ${ratio.toInt()}% من السرعة القياسية · هيكل ${(player.hull / player.maxHull() * 100).toInt()}% · درع ${(player.shield / player.maxShield() * 100).toInt()}%",
+                "Efficiency vs ${hull.nameEn} benchmarks: ${ratio.toInt()}% of reference speed · hull ${(player.hull / player.maxHull() * 100).toInt()}% · shield ${(player.shield / player.maxShield() * 100).toInt()}%"
+            )
+        }
+    }
+
+    /** (#893) Historical fault and repair log. */
+    fun logHullFault(faultAr: String, faultEn: String, repaired: Boolean, cost: Int, causeAr: String = "", causeEn: String = ""): String {
+        synchronized(stateLock) {
+            player.hullFaultLog.add(
+                HullFaultRecord(
+                    id = "fault_${player.hullFaultLog.size}",
+                    faultAr = faultAr,
+                    faultEn = faultEn,
+                    day = player.campaignDay,
+                    repaired = repaired,
+                    costCredits = cost,
+                    causeAr = causeAr,
+                    causeEn = causeEn
+                )
+            )
+            while (player.hullFaultLog.size > 50) player.hullFaultLog.removeAt(0)
+            return Localization.text(
+                language,
+                "سجل الهيكل: $faultAr (يوم ${player.campaignDay})${if (repaired) " — أُصلح" else ""}",
+                "Hull log: $faultEn (day ${player.campaignDay})${if (repaired) " — repaired" else ""}"
+            )
+        }
+    }
+
+    /** (#894) Dynamic menu theme based on last system. */
+    fun updateMenuTheme(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val themeId = "menu_${sys.starKind.name.lowercase()}"
+            val themeAr = when (sys.starKind) {
+                StarKind.BLACK_HOLE -> "أفق الحدث"
+                StarKind.MAGNETAR -> "وميض النيوترون"
+                StarKind.PULSAR -> "نبض الراديو"
+                StarKind.RED_SUPERGIANT -> "لهب العملاق الأحمر"
+                StarKind.QUASAR -> "وهج الكوازار"
+                else -> "الفضاء العميق"
+            }
+            val themeEn = when (sys.starKind) {
+                StarKind.BLACK_HOLE -> "Event Horizon"
+                StarKind.MAGNETAR -> "Neutron Glimmer"
+                StarKind.PULSAR -> "Radio Pulse"
+                StarKind.RED_SUPERGIANT -> "Red Giant Blaze"
+                StarKind.QUASAR -> "Quasar Glow"
+                else -> "Deep Space"
+            }
+            if (player.menuTheme.currentThemeId != themeId) {
+                player.menuTheme.changes += 1
+                if (!player.menuTheme.themesUnlocked.contains(themeId)) player.menuTheme.themesUnlocked.add(themeId)
+                player.menuTheme.currentThemeId = themeId
+                player.menuTheme.currentThemeAr = themeAr
+                player.menuTheme.currentThemeEn = themeEn
+                player.menuTheme.lastSystemSeed = sys.seed
+            }
+            return Localization.text(
+                language,
+                "خلفية القائمة: $themeAr (${player.menuTheme.themesUnlocked.size} نمطاً مفتوحاً)",
+                "Menu backdrop: $themeEn (${player.menuTheme.themesUnlocked.size} themes unlocked)"
+            )
+        }
+    }
+
+    /** (#895) Rare discovery honorifics. */
+    fun ensureRareDiscoveries() {
+        synchronized(stateLock) {
+            if (player.rareDiscoveries.isNotEmpty()) return
+            player.rareDiscoveries.addAll(
+                listOf(
+                    RareDiscovery(
+                        "rd_ringed_moon", "قمر حيوي حول عملاق غازي", "Living Moon of a Gas Giant",
+                        "قمر يدور حول عملاق غازي قرب ثقب أسود", "A moon orbiting a gas giant near a black hole",
+                        titleAr = "صائد الأقمار", titleEn = "Moon Hunter"
+                    ),
+                    RareDiscovery(
+                        "rd_diamond", "كوكب ألماسي", "Diamond World",
+                        "كوكب كربوني متبلور", "A crystalline carbon world",
+                        titleAr = "صائغ النجوم", titleEn = "Star Jeweller"
+                    ),
+                    RareDiscovery(
+                        "rd_rogue", "عالم مارق", "Rogue World",
+                        "كوكب بلا نجم", "A planet with no star",
+                        titleAr = "تائه بين النجوم", titleEn = "Stellar Wanderer"
+                    )
+                )
+            )
+        }
+    }
+
+    /** (#895) Register a rare discovery. */
+    fun registerRareDiscovery(id: String): String {
+        synchronized(stateLock) {
+            ensureRareDiscoveries()
+            val rd = player.rareDiscoveries.firstOrNull { it.id == id }
+                ?: return Localization.text(language, "اكتشاف غير معروف", "Unknown discovery")
+            if (rd.found) return Localization.text(language, "مسجّل مسبقاً", "Already logged")
+            rd.found = true
+            player.rareUniquesFound.add(id)
+            player.credits += 80_000
+            soundEngine?.playLevelUpFanfare()
+            return Localization.text(
+                language,
+                "✨ اكتشاف نادر: ${rd.nameAr}! لقب «${rd.titleAr}» (+80,000 CR)",
+                "✨ Rare discovery: ${rd.nameEn}! Title \"${rd.titleEn}\" (+80,000 CR)"
+            )
+        }
+    }
+
+    /** (#872) Hidden unique relic in a far-arm system. */
+    fun recoverHiddenRelic(): String {
+        synchronized(stateLock) {
+            val sys = currentSystem()
+            val farArm = sys.galPosLy.length() > 12_000.0
+            if (!farArm) {
+                return Localization.text(
+                    language,
+                    "لا تذكارات فريدة هنا — ابحث في أطراف أذرع المجرة البعيدة",
+                    "No unique relics here — search the far edges of the galactic arms"
+                )
+            }
+            val relic = "relic_${sys.index}_${player.prestige.relicsKept.size}"
+            player.prestige.relicsKept.add(relic)
+            player.credits += 120_000
+            return Localization.text(
+                language,
+                "🪙 تذكار فريد من ${sys.nameAr}: $relic (+120,000 CR)",
+                "🪙 Unique relic recovered from ${sys.nameEn}: $relic (+120,000 CR)"
+            )
+        }
+    }
+
+    /** (#896) Weapon diversity rewards. */
+    fun recordWeaponUse(weaponId: String, manoeuvre: Boolean = false): String {
+        synchronized(stateLock) {
+            val w = player.weaponDiversity
+            w.weaponUseCounts[weaponId] = (w.weaponUseCounts[weaponId] ?: 0) + 1
+            if (manoeuvre) w.manoeuvresUsed += 1
+            val distinct = w.weaponUseCounts.count { it.value >= 5 }
+            w.diversityBonusPct = (distinct * 4f).coerceAtMost(20f)
+            if (distinct >= 3 && (player.weaponDiversity.lastBonusDay != player.campaignDay)) {
+                player.weaponDiversity.lastBonusDay = player.campaignDay
+                player.credits += 15_000
+                return Localization.text(
+                    language,
+                    "تنوّع الأسلحة: $distinct أنواع — مكافأة 15,000 CR (+${w.diversityBonusPct.toInt()}% ضرر)",
+                    "Weapon diversity: $distinct types — 15,000 CR bonus (+${w.diversityBonusPct.toInt()}% damage)"
+                )
+            }
+            return Localization.text(
+                language,
+                "استخدام $weaponId: ${w.weaponUseCounts[weaponId]} (أنواع متنوعة ${w.weaponUseCounts.size})",
+                "$weaponId used: ${w.weaponUseCounts[weaponId]} (${w.weaponUseCounts.size} weapon types)"
+            )
+        }
+    }
+
+    /** (#897) Achievement/exploration stats bundle for the pause menu. */
+    fun progressionSummary(): String {
+        synchronized(stateLock) {
+            ensureAchievements()
+            val done = player.achievements.count { it.unlocked }
+            return Localization.text(
+                language,
+                "التقدّم: مستوى ${player.level} · نقاط مهارة ${player.skillPoints} · إنجازات $done/${player.achievements.size} · كوديكس ${codexCompletionPct().toInt()}% · كارما ${player.karma} (${player.alignment.nameAr})",
+                "Progression: level ${player.level} · ${player.skillPoints} skill points · $done/${player.achievements.size} achievements · codex ${codexCompletionPct().toInt()}% · karma ${player.karma} (${player.alignment.nameEn})"
+            )
+        }
+    }
+
+    /** (#898) Apply a starter pack to a fresh save. */
+    fun applyStarterPack(pack: StarterPack): String {
+        synchronized(stateLock) {
+            player.starterPack = pack
+            when (pack) {
+                StarterPack.TRADER -> {
+                    player.credits += 40_000
+                    player.cargo[ResourceType.RARE_METALS] = (player.cargo[ResourceType.RARE_METALS] ?: 0) + 30
+                    player.negotiation.alliedDiscountPct = 4f
+                }
+                StarterPack.PIRATE -> {
+                    player.credits += 8_000
+                    player.karma -= 120
+                    player.missiles = player.maxMissiles()
+                    player.weaponHeats.firstOrNull()?.let { it.heatPct = 0f }
+                }
+                StarterPack.SOLDIER -> {
+                    player.credits += 15_000
+                    player.upgrades[UpgradeType.HULL] = 2
+                }
+                StarterPack.EXPLORER -> {
+                    player.credits += 12_000
+                    player.research.points += 15
+                    player.fuel = player.maxFuelCapacity()
+                }
+            }
+            reportAchievement("ach_sandbox", 0)
+            return Localization.text(
+                language,
+                "حزمة البداية: ${pack.nameAr} — جاهز للانطلاق",
+                "Starter pack: ${pack.nameEn} — ready to launch"
+            )
+        }
+    }
+
+    /** (#899) Generate a shareable pilot identity card. */
+    fun generatePilotIdCard(): String {
+        synchronized(stateLock) {
+            val card = player.pilotIdCard
+            val best = player.shipMasteries.maxByOrNull { it.masteryXp }?.hull ?: player.hullType
+            val shareAr = "🚀 ${player.dossier.callsign} · المستوى ${player.level} · رتبة قتالية ${combatRanks[player.combatRankIndex]}\n" +
+                "أفضل سفينة: ${best.nameAr} · إنجازات: ${player.achievements.count { it.unlocked }} · سنوات ضوئية: ${player.careerStats.distanceLy.toInt()}"
+            val shareEn = "🚀 ${player.dossier.callsign} · Level ${player.level} · Combat rank ${combatRanks[player.combatRankIndex]}\n" +
+                "Favourite ship: ${best.nameEn} · Achievements: ${player.achievements.count { it.unlocked }} · Light years: ${player.careerStats.distanceLy.toInt()}"
+            card.generated = true
+            card.shareTextAr = shareAr
+            card.shareTextEn = shareEn
+            card.shares += 1
+            card.lastGeneratedDay = player.campaignDay
+            return shareAr
+        }
+    }
+
+    /** (#860) Update the pilot dossier. */
+    fun updateDossier(callsign: String, bioAr: String = "", bioEn: String = ""): String {
+        synchronized(stateLock) {
+            player.dossier.callsign = callsign.ifBlank { player.dossier.callsign }
+            if (bioAr.isNotBlank()) player.dossier.bioAr = bioAr
+            if (bioEn.isNotBlank()) player.dossier.bioEn = bioEn
+            player.dossier.favouriteShipId = player.hullType.name
+            player.dossier.favouriteShipName = player.hullType.nameEn
+            player.dossier.lastUpdatedDay = player.campaignDay
+            return Localization.text(
+                language,
+                "ملف الطيار: ${player.dossier.callsign} · ${player.hullType.nameAr}",
+                "Pilot dossier: ${player.dossier.callsign} · ${player.hullType.nameEn}"
+            )
+        }
+    }
+
+    /** (#883) Physiology upgrades scale with level. */
+    fun applyPhysiologyUpgrades(): String {
+        synchronized(stateLock) {
+            val p = player.physiology
+            p.highGravityToleranceG = 4.5f + player.level * 0.25f
+            p.coolingResponsePct = 100f + player.level * 1.5f
+            p.staminaPct = 100f + player.level * 2f
+            p.neuralReflexPct = 100f + player.level * 1.2f
+            return Localization.text(
+                language,
+                "فسيولوجيا الطيار: تحمل ${String.format("%.1f", p.highGravityToleranceG)}g · تبريد ${p.coolingResponsePct.toInt()}% · تحمّل ${p.staminaPct.toInt()}%",
+                "Pilot physiology: ${String.format("%.1f", p.highGravityToleranceG)}g tolerance · cooling ${p.coolingResponsePct.toInt()}% · stamina ${p.staminaPct.toInt()}%"
+            )
+        }
+    }
+
+    /** (#884) Callsign recognition at station security. */
+    fun transmitCallsign(): String {
+        synchronized(stateLock) {
+            val cs = player.callsignState
+            val sys = currentSystem()
+            if (!cs.knownSystems.contains(sys.seed)) cs.knownSystems.add(sys.seed)
+            cs.scansRecognised += 1
+            cs.lastTransmitDay = player.campaignDay
+            cs.callsign = player.dossier.callsign
+            val trust = cs.scansRecognised >= 5
+            return Localization.text(
+                language,
+                "بُث النداء ${cs.callsign} — ${if (trust) "الحواسيب الأمنية تعرفك فوراً" else "تعرّف جزئي"} (${cs.knownSystems.size} نظاماً)",
+                "Callsign ${cs.callsign} transmitted — ${if (trust) "station security recognises you instantly" else "partial recognition"} (${cs.knownSystems.size} systems)"
+            )
+        }
+    }
+
+    /** (#900) Elite Horizon fireworks at the station. */
+    fun celebrateEliteHorizon(): String {
+        synchronized(stateLock) {
+            if (!player.eliteHorizonCelebrated) {
+                checkEliteHorizon()
+            }
+            if (!player.eliteHorizonCelebrated) {
+                return Localization.text(language, "لم تصل لأعلى رتبة بعد", "You have not reached the top rank yet")
+            }
+            player.fireworksShown += 1
+            soundEngine?.playLevelUpFanfare()
+            return Localization.text(
+                language,
+                "🎆 ألعاب نارية فضائية فوق المحطة احتفالاً بـ Elite Horizon (${player.fireworksShown})",
+                "🎆 Space fireworks over the station celebrating Elite Horizon (${player.fireworksShown})"
+            )
+        }
+    }
+
+    /** Section 18 per-frame progression director. */
+    private fun updateSection18Progression(dt: Float) {
+        ensureAchievements()
+        ensureTitles()
+        ensureMilestones()
+        ensureAbilities()
+        ensureOrnaments()
+        for (ab in player.abilities) {
+            if (ab.cooldownRemaining > 0f) ab.cooldownRemaining = (ab.cooldownRemaining - dt).coerceAtLeast(0f)
+            if (ab.activeRemaining > 0f) ab.activeRemaining = (ab.activeRemaining - dt).coerceAtLeast(0f)
+        }
+        // Rank XP from live activity
+        s18MilestoneTick += dt
+        if (s18MilestoneTick >= 2f) {
+            s18MilestoneTick = 0f
+            updateMilestones()
+        }
+        // Daily directive rotation
+        examineDirective(dt)
+        // Auto physiology upgrade on level changes (#883)
+        applyPhysiologyAuto()
+        // Elite Horizon sweep (#900)
+        if (!player.eliteHorizonCelebrated) checkEliteHorizon()
+        // Ironman life bookkeeping (#858)
+        if (player.progressionMode == ProgressionMode.IRONMAN && player.hull <= 0f) {
+            player.ironmanLives = 0
+        }
+        // Crew upkeep: wages and loyalty (#855, #856)
+        updateCrewUpkeepTick(dt)
+        // Codex total follows categories when nobody has logged anything yet (#871)
+        if (player.codexEntriesDiscovered == 0 && player.codexCategories.isNotEmpty()) {
+            player.codexEntriesDiscovered = player.codexCategories.sumOf { it.discoveredEntries }
+        }
+        // Ship registration follows the hull (#881)
+        if (player.shipRegistration.showOnHull && player.shipRegistration.registrationId.startsWith("SO-")) {
+            player.shipRegistration.registrationId = "SO-${(player.hullType.name.hashCode() and 0xFFFF).toString(16).uppercase()}"
+        }
+    }
+
+    private fun examineDirective(dt: Float) {
+        if (dt < 0f) return
+        if (player.directives.isNotEmpty()) return
+        if (player.directiveWeek != player.campaignDay / 7) ensureDirective()
+    }
+
+    /** Section 18 crew upkeep: daily salary bite and loyalty erosion when unpaid. */
+    private fun updateCrewUpkeepTick(dt: Float) {
+        if (player.crew.isEmpty()) return
+        s18CrewTick += dt
+        if (s18CrewTick < 60f) return
+        s18CrewTick = 0f
+        val salary = crewSalaryTotal()
+        if (salary <= 0) return
+        if (player.credits >= salary) {
+            player.credits -= salary
+            for (m in player.crew) {
+                if (!m.lost) m.loyaltyPct = (m.loyaltyPct + 1.5f).coerceAtMost(100f)
+            }
+        } else {
+            for (m in player.crew) {
+                if (!m.lost) m.loyaltyPct -= 6f
+            }
+            val mutineer = player.crew.firstOrNull { !it.lost && it.loyaltyPct <= 0f }
+            if (mutineer != null) {
+                mutineer.lost = true
+                mutineer.aboard = false
+                player.crewLost += 1
+                player.karma -= 15
+                pushToast(
+                    "${mutineer.nameAr} هجر السفينة — لم يُدفع الراتب",
+                    "${mutineer.nameEn} abandoned ship — the payroll went unpaid",
+                    "WARN", "👥"
+                )
+            }
+        }
+    }
+
+    private fun applyPhysiologyAuto() {
+        val p = player.physiology
+        val target = 4.5f + player.level * 0.25f
+        if (kotlin.math.abs(p.highGravityToleranceG - target) > 0.01f) {
+            p.highGravityToleranceG = target
+        }
+    }
+
+
+    /** (#852) Percentage progress inside the current rank rung. */
+    private fun rankPct(xp: Int, index: Int): Float {
+        if (index >= rankXpThreshold.size - 1) return 100f
+        val floor = rankXpThreshold[index]
+        val ceil = rankXpThreshold[index + 1]
+        val span = (ceil - floor).coerceAtLeast(1)
+        return ((xp - floor).toFloat() / span * 100f).coerceIn(0f, 100f)
+    }
+
     fun createHudSnapshot(): HudSnapshot = synchronized(stateLock) {
         val nearTraffic = nearestTrafficVessel()
         val hostilesIncoming = currentSystem().trafficIncidents.any { !it.resolved && it.kindEn.contains("skirmish") }
@@ -16247,6 +18109,51 @@ class GameEngine(
                 powerPreset = player.powerPreset,
                 lootTimersVisible = player.lootTimerVisible,
                 helpVisible = player.helpOverlayOpen
+            ),
+            progressionHud = ProgressionHudSnapshot(
+                pilotLevel = player.level,
+                skillPoints = player.skillPoints,
+                skillPointsSpent = player.skillPointsSpent,
+                combatRank = combatRanks.getOrElse(player.combatRankIndex) { combatRanks.last() },
+                tradeRank = tradeRanks.getOrElse(player.tradeRankIndex) { tradeRanks.last() },
+                explorerRank = explorerRanks.getOrElse(player.explorerRankIndex) { explorerRanks.last() },
+                combatRankPct = rankPct(player.combatRankXp, player.combatRankIndex),
+                tradeRankPct = rankPct(player.tradeRankXp, player.tradeRankIndex),
+                explorerRankPct = rankPct(player.explorerRankXp, player.explorerRankIndex),
+                eliteReached = player.combatRankIndex >= 8 || player.tradeRankIndex >= 8 || player.explorerRankIndex >= 8,
+                alignment = player.alignment,
+                karma = player.karma,
+                achievementsUnlocked = player.achievements.count { it.unlocked },
+                achievementsTotal = player.achievements.size,
+                latestAchievement = player.achievements.lastOrNull { it.unlocked }?.nameEn,
+                equippedTitle = player.honorTitles.firstOrNull { it.equipped }?.nameEn,
+                titlesEarned = player.honorTitles.count { it.earned },
+                progressionMode = player.progressionMode,
+                ironmanLives = player.ironmanLives,
+                crewAboard = player.crew.count { it.aboard && !it.lost },
+                crewAvgSkill = player.crew.filter { !it.lost }.map { it.overallSkill }.average().let { if (it.isNaN()) 0 else it.toInt() },
+                crewSalaryPerDay = crewSalaryTotal(),
+                researchPoints = player.research.points,
+                codexCompletionPct = codexCompletionPct(),
+                directiveName = player.directives.firstOrNull()?.let { if (language == Language.AR) it.titleAr else it.titleEn },
+                directivePct = player.directives.firstOrNull()?.pct ?: 0f,
+                activeAbility = player.abilities.firstOrNull { it.ready }?.nameEn,
+                abilityReady = player.abilities.any { it.ready },
+                abilityCooldownPct = player.abilities.maxOfOrNull { it.cooldownPct } ?: 100f,
+                shipMasteryPct = player.shipMasteries.firstOrNull { it.hull == player.hullType }?.pctToNext ?: 0f,
+                shipMasteryRank = player.shipMasteries.firstOrNull { it.hull == player.hullType }?.rank ?: 0,
+                shipName = player.shipRegistration.shipName,
+                shipRegistration = player.shipRegistration.registrationId,
+                trophyCount = player.cockpitTrophies.size,
+                ornamentEquipped = player.ornaments.firstOrNull { it.equipped }?.nameEn,
+                prestigeLevel = player.prestige.prestigeLevel,
+                ironStreak = player.ironStreak.currentStreak,
+                rescuersUnlocked = player.rescuer.unlocked,
+                trustedCallsign = player.callsignState.scansRecognised >= 5,
+                threatLevel = player.threatScaling.scaledPirateLevel,
+                milestonesReached = player.milestones.count { it.reached },
+                challengeUnlocked = player.legendaryChallenges.count { it.unlocked },
+                identityShareReady = player.pilotIdCard.generated
             )
         )
     }

@@ -16,6 +16,7 @@ import com.lotm.spaceodyssey.game.GameEngine
 import com.lotm.spaceodyssey.game.HudSnapshot
 import com.lotm.spaceodyssey.game.Localization
 import com.lotm.spaceodyssey.game.PowerFocus
+import com.lotm.spaceodyssey.game.ProgressionMode
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -35,6 +36,7 @@ interface HudCallbacks {
     fun onGraphicsClicked()
     fun onAudioClicked()
     fun onUiStudioClicked()
+    fun onProgressClicked()
     fun onMenuClicked()
 }
 
@@ -59,6 +61,10 @@ class GameHudView(
         color = Color.WHITE
         textSize = 12.2f * density
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+    private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2.4f * density
     }
     private val subTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(148, 163, 184)
@@ -160,6 +166,7 @@ class GameHudView(
     private val btnGraphics = RectF()
     private val btnAudio = RectF()
     private val btnUiStudio = RectF()
+    private val btnProgress = RectF()
     private val btnMenu = RectF()
 
     // Context action button
@@ -288,6 +295,7 @@ class GameHudView(
         btnAudio.set(btnGraphics.left, btnGraphics.top - 5f * d - 23f * d, btnGraphics.right, btnGraphics.top - 5f * d)
         // Section 17: UI & Controls studio button.
         btnUiStudio.set(btnAudio.left, btnAudio.top - 5f * d - 23f * d, btnAudio.right, btnAudio.top - 5f * d)
+        btnProgress.set(btnUiStudio.left, btnUiStudio.top - 5f * d - 23f * d, btnUiStudio.right, btnUiStudio.top - 5f * d)
         btnMap.set(btnQuests.left - 6f * d - topBtnW, topY, btnQuests.left - 6f * d, topY + topBtnH)
         btnNav.set(btnMap.left - 6f * d - topBtnW, topY, btnMap.left - 6f * d, topY + topBtnH)
         btnCam.set(btnNav.left - 6f * d - topBtnW, topY, btnNav.left - 6f * d, topY + topBtnH)
@@ -317,6 +325,7 @@ class GameHudView(
         drawCrosshairAndCockpit(canvas, snap)
         drawTargetHologram(canvas, snap)
         drawUiTelemetry(canvas, snap)
+        drawProgressionStrip(canvas, snap)
         drawToastFeed(canvas, snap)
         drawTopLeftInfo(canvas, snap)
         drawTacticalPills(canvas, snap)
@@ -897,6 +906,7 @@ class GameHudView(
         drawMiniBtn(btnGraphics, Localization.btnGraphicsDialog(snap.language), snap.graphicsHud.hyperspaceActive)
         drawMiniBtn(btnAudio, Localization.btnAudioDialog(snap.language), snap.audioHud.proximityAlert)
         drawMiniBtn(btnUiStudio, Localization.btnUiDialog(snap.language), snap.uiHud.helpVisible)
+        drawMiniBtn(btnProgress, Localization.btnProgressDialog(snap.language), snap.progressionHud.eliteReached)
         drawMiniBtn(btnMenu, Localization.btnPause(snap.language))
         // Section 17 quick-action row
         drawMiniBtn(btnSys, Localization.text(snap.language, "أنظمة", "SYS"), snap.uiHud.powerPreset == com.lotm.spaceodyssey.game.PowerPreset.SYS)
@@ -1257,6 +1267,84 @@ class GameHudView(
         subTextPaint.textAlign = Paint.Align.LEFT
     }
 
+    /** Section 18 (#851-#900): rank, karma, achievement and crew telemetry strip. */
+    private fun drawProgressionStrip(canvas: Canvas, snap: HudSnapshot) {
+        val prg = snap.progressionHud
+        val d = density
+        val left = 12f * d
+        val top = 74f * d
+        subTextPaint.textAlign = Paint.Align.LEFT
+        subTextPaint.color = Color.argb(220, 250, 204, 21)
+        val rankLine = Localization.text(
+            snap.language,
+            "رتبة ${prg.combatRank ?: "-"} · نقاط ${prg.skillPoints} · إنجازات ${prg.achievementsUnlocked}/${prg.achievementsTotal}",
+            "${prg.combatRank ?: "-"} rank · ${prg.skillPoints} pts · ${prg.achievementsUnlocked}/${prg.achievementsTotal} trophies"
+        )
+        canvas.drawText(rankLine, left, top, subTextPaint)
+
+        var y = top + 13f * d
+        subTextPaint.color = Color.argb(200, 148, 163, 184)
+        val modeLabel = when (prg.progressionMode) {
+            ProgressionMode.STANDARD -> Localization.text(snap.language, "قياسي", "Standard")
+            ProgressionMode.IRONMAN -> Localization.text(snap.language, "حياة واحدة", "Ironman")
+            ProgressionMode.SANDBOX -> Localization.text(snap.language, "حرية", "Sandbox")
+            ProgressionMode.NEW_GAME_PLUS -> Localization.text(snap.language, "عميق +", "Deep Core+")
+        }
+        val karmaLine = Localization.text(
+            snap.language,
+            "كارما ${prg.karma} · $modeLabel · تهديد ${prg.threatLevel} · كوديكس ${prg.codexCompletionPct.toInt()}%",
+            "Karma ${prg.karma} · $modeLabel · threat ${prg.threatLevel} · codex ${prg.codexCompletionPct.toInt()}%"
+        )
+        canvas.drawText(karmaLine, left, y, subTextPaint)
+
+        y += 13f * d
+        if (prg.crewAboard > 0) {
+            subTextPaint.color = Color.argb(190, 56, 189, 248)
+            canvas.drawText(
+                Localization.text(
+                    snap.language,
+                    "طاقم ${prg.crewAboard} · مهارة ${prg.crewAvgSkill} · ${prg.crewSalaryPerDay} CR/يوم",
+                    "Crew ${prg.crewAboard} · skill ${prg.crewAvgSkill} · ${prg.crewSalaryPerDay} CR/day"
+                ),
+                left, y, subTextPaint
+            )
+            y += 13f * d
+        }
+
+        // Ability cooldown arc bottom-left above the context button.
+        val ab = prg.activeAbility
+        val cx = w * 0.5f - 150f * d
+        val cy = h - 96f * d
+        if (ab != null) {
+            arcPaint.style = Paint.Style.STROKE
+            arcPaint.strokeWidth = 2.4f * d
+            arcPaint.color = Color.argb(90, 148, 163, 184)
+            canvas.drawCircle(cx, cy, 13f * d, arcPaint)
+            arcPaint.color = if (prg.abilityReady) Color.argb(235, 52, 211, 153) else Color.argb(210, 251, 191, 36)
+            canvas.drawArc(
+                cx - 13f * d, cy - 13f * d, cx + 13f * d, cy + 13f * d,
+                -90f, (prg.abilityCooldownPct / 100f * 360f).coerceIn(0f, 360f), false, arcPaint
+            )
+            subTextPaint.color = Color.argb(225, 226, 232, 240)
+            subTextPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText("⚡", cx, cy + 4f * d, subTextPaint)
+            subTextPaint.textAlign = Paint.Align.LEFT
+        }
+
+        // Title / prestige badge line.
+        if (prg.equippedTitle != null || prg.prestigeLevel > 0) {
+            subTextPaint.color = Color.argb(200, 232, 121, 249)
+            canvas.drawText(
+                Localization.text(
+                    snap.language,
+                    "«${prg.equippedTitle ?: "-"}» · برستيج ${prg.prestigeLevel} · سلسلة ${prg.ironStreak}",
+                    "\"${prg.equippedTitle ?: "-"}\" · prestige ${prg.prestigeLevel} · streak ${prg.ironStreak}"
+                ),
+                w - 12f * d, 26f * d, subTextPaint
+            )
+        }
+    }
+
     private fun drawWarpEffectOverlay(canvas: Canvas, snap: HudSnapshot) {
         if (snap.warpTimer <= 0f) return
         val intensity = ((1.4f - snap.warpTimer) / 1.4f).coerceIn(0f, 1f)
@@ -1309,6 +1397,7 @@ class GameHudView(
             btnGraphics.contains(x, y) -> { callbacks.onGraphicsClicked(); return }
             btnAudio.contains(x, y) -> { callbacks.onAudioClicked(); return }
             btnUiStudio.contains(x, y) -> { callbacks.onUiStudioClicked(); return }
+            btnProgress.contains(x, y) -> { callbacks.onProgressClicked(); return }
             btnMenu.contains(x, y) -> { callbacks.onMenuClicked(); return }
             btnSys.contains(x, y) -> { engine.setPowerPreset(com.lotm.spaceodyssey.game.PowerPreset.SYS); return }
             btnEng.contains(x, y) -> { engine.setPowerPreset(com.lotm.spaceodyssey.game.PowerPreset.ENG); return }

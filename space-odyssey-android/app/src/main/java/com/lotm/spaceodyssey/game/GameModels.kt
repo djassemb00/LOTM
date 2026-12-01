@@ -1926,6 +1926,77 @@ class PlayerState {
     var encounterCount: Int = 0
     var ambushesSurvived: Int = 0
     var companionLoyaltyPoints: Int = 0
+    // Section 18: Progression, Skills, Reputation & Achievements (851-900)
+    var skillPoints: Int = 0
+    var skillPointsSpent: Int = 0
+    var skillNodes: MutableList<SkillNode> = mutableListOf()
+    var combatRankIndex: Int = 0
+    var tradeRankIndex: Int = 0
+    var explorerRankIndex: Int = 0
+    var combatRankXp: Int = 0
+    var tradeRankXp: Int = 0
+    var explorerRankXp: Int = 0
+    var exobiologistRankIndex: Int = 0
+    var federationRankIndex: Int = 0
+    var cqcRankIndex: Int = 0
+    var achievements: MutableList<Achievement> = mutableListOf()
+    var dailyChallengeDay: Int = 0
+    var dailyChallengeDone: Boolean = false
+    var honorTitles: MutableList<HonorTitle> = mutableListOf()
+    var equippedTitleId: String = ""
+    var crew: MutableList<CrewMember> = mutableListOf()
+    var crewLost: Int = 0
+    var crewHired: Int = 0
+    var karma: Int = 0
+    var alignment: AlignmentAxis = AlignmentAxis.NEUTRAL
+    var progressionMode: ProgressionMode = ProgressionMode.STANDARD
+    var ironmanLives: Int = 1
+    var ironmanDeaths: Int = 0
+    var sandboxUnlimited: Boolean = false
+    var dossier: PilotDossier = PilotDossier()
+    var directives: MutableList<CommunityDirective> = mutableListOf()
+    var directiveWeek: Int = 0
+    var prestige: PrestigeState = PrestigeState()
+    var shipMasteries: MutableList<ShipMastery> = mutableListOf()
+    var research: ResearchState = ResearchState()
+    var cockpitTrophies: MutableList<CockpitTrophy> = mutableListOf()
+    var ornaments: MutableList<DashboardOrnament> = mutableListOf()
+    var equippedOrnamentId: String = ""
+    var abilities: MutableList<ActiveAbility> = mutableListOf()
+    var traits: MutableList<CharacterTrait> = mutableListOf()
+    var certificate: ExplorerCertificate = ExplorerCertificate("cert_100k", "نادي المائة ألف سنة ضوئية", "100,000 ly Club")
+    var reputationStore: MutableList<ReputationStoreItem> = mutableListOf()
+    var codexCategories: MutableList<CodexCategory> = mutableListOf()
+    var rareUniquesFound: MutableList<String> = mutableListOf()
+    var skillChallenges: MutableList<SkillChallenge> = mutableListOf()
+    var milestones: MutableList<Milestone> = mutableListOf()
+    var fleetHangar: FleetHangarState = FleetHangarState()
+    var threatScaling: ThreatScalingState = ThreatScalingState()
+    var secretPermits: MutableList<SecretPermit> = mutableListOf()
+    var missionGrades: MutableList<MissionGradeRecord> = mutableListOf()
+    var shipRegistration: ShipRegistration = ShipRegistration()
+    var stationFunding: StationFundingState = StationFundingState()
+    var physiology: PhysiologyState = PhysiologyState()
+    var callsignState: CallsignState = CallsignState()
+    var legendaryChallenges: MutableList<LegendaryChallenge> = mutableListOf()
+    var ironStreak: IronStreakState = IronStreakState()
+    var rescuer: RescuerSpecialisation = RescuerSpecialisation()
+    var negotiation: NegotiationState = NegotiationState()
+    var scienceRace: ScienceRaceState = ScienceRaceState()
+    var loadoutPresets: MutableList<LoadoutPreset> = mutableListOf()
+    var hullFaultLog: MutableList<HullFaultRecord> = mutableListOf()
+    var menuTheme: MenuThemeState = MenuThemeState()
+    var rareDiscoveries: MutableList<RareDiscovery> = mutableListOf()
+    var weaponDiversity: WeaponDiversityState = WeaponDiversityState()
+    var starterPack: StarterPack = StarterPack.EXPLORER
+    var pilotIdCard: PilotIdCard = PilotIdCard()
+    var eliteHorizonCelebrated: Boolean = false
+    var fireworksShown: Int = 0
+    var achievementsChecked: Int = 0
+    var rankUpsTotal: Int = 0
+    var codexEntriesDiscovered: Int = 0
+    var skillsUnlockedTotal: Int = 0
+
     // Section 17: UI, Gameplay Flow & Controls (801-850)
     var controlScheme: ControlScheme = ControlScheme.DUAL_STICKS
     var controlProfiles: MutableList<ControlProfile> = mutableListOf(
@@ -2538,7 +2609,9 @@ data class HudSnapshot(
     // Section 16 HUD Snapshot Fields — Audio, Music & Sound Mixing (grouped)
     val audioHud: AudioHudSnapshot = AudioHudSnapshot(),
     // Section 17 HUD Snapshot Fields — UI, Gameplay Flow & Controls (grouped)
-    val uiHud: UiHudSnapshot = UiHudSnapshot()
+    val uiHud: UiHudSnapshot = UiHudSnapshot(),
+    // Section 18 HUD Snapshot Fields — Progression, Skills & Achievements (grouped)
+    val progressionHud: ProgressionHudSnapshot = ProgressionHudSnapshot()
 )
 /** Section 12 HUD group: station docking, megastructures & living-station state. */
 data class StationHudSnapshot(
@@ -5204,4 +5277,555 @@ data class UiHudSnapshot(
     val powerPreset: PowerPreset = PowerPreset.BALANCED,
     val lootTimersVisible: Boolean = true,
     val helpVisible: Boolean = false
+)
+
+// =============================================================================
+// Section 18: Progression, Skills, Reputation & Achievements (851-900)
+// =============================================================================
+
+/** (#851) Four-branch pilot skill tree. */
+enum class SkillBranch(val nameAr: String, val nameEn: String, val icon: String) {
+    COMBAT("قتال", "Combat", "⚔"),
+    EXPLORATION("استكشاف", "Exploration", "🧭"),
+    TRADE("تجارة", "Trade", "💰"),
+    ENGINEERING("هندسة", "Engineering", "🔧")
+}
+
+/** (#851) One node in the skill tree. */
+class SkillNode(
+    val id: String,
+    val branch: SkillBranch,
+    val tier: Int,
+    val nameAr: String,
+    val nameEn: String,
+    val descAr: String,
+    val descEn: String,
+    val costPoints: Int,
+    val requiredLevel: Int = 1,
+    val parentId: String? = null,
+    var unlocked: Boolean = false,
+    var spentPoints: Int = 0,
+    val effectKey: String = ""
+) {
+    val maxed: Boolean get() = spentPoints >= maxRank
+    val maxRank: Int get() = if (tier >= 3) 1 else 3
+}
+
+/** (#852) Progressive galactic rank per specialisation. */
+enum class RankTrack(val nameAr: String, val nameEn: String) {
+    COMBAT("قتالي", "Combat"),
+    TRADE("تجاري", "Trade"),
+    EXPLORER("استكشافي", "Explorer"),
+    EXOBIOLOGIST("أحياء فضائية", "Exobiologist"),
+    FEDERATION("اتحادي", "Federation"),
+    CQC("قتال قريب", "CQC")
+}
+
+/** (#852) A named rung on a rank track with its XP threshold. */
+class RankRung(
+    val track: RankTrack,
+    val index: Int,
+    val nameAr: String,
+    val nameEn: String,
+    val xpRequired: Int
+)
+
+/** (#853) Achievement / trophy definition. */
+class Achievement(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val descAr: String,
+    val descEn: String,
+    val category: String,
+    val trophyTier: String,
+    val targetValue: Int,
+    var progress: Int = 0,
+    var unlocked: Boolean = false,
+    var unlockedDay: Int = 0,
+    val rewardCredits: Int = 0,
+    val isDaily: Boolean = false,
+    val isRare: Boolean = false
+) {
+    val pct: Float get() = if (targetValue <= 0) 100f else (progress.toFloat() / targetValue * 100f).coerceIn(0f, 100f)
+}
+
+/** (#854) Honorific title with cosmetic unlocks. */
+class HonorTitle(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val requirementAr: String,
+    val requirementEn: String,
+    val cosmeticUnlock: String = "",
+    var earned: Boolean = false,
+    var equipped: Boolean = false
+)
+
+/** (#855, #856) Crew member with role, skills, salary and XP. */
+enum class CrewRole(val nameAr: String, val nameEn: String) {
+    NAVIGATOR("ملاح", "Navigator"),
+    ENGINEER("مهندس", "Engineer"),
+    GUNNER("مدفعي", "Gunner"),
+    SCIENTIST("عالم", "Scientist"),
+    MEDIC("طبيب", "Medic")
+}
+
+class CrewMember(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val role: CrewRole,
+    var skillPiloting: Int,
+    var skillEngineering: Int,
+    var skillGunnery: Int,
+    var skillScience: Int,
+    var level: Int = 1,
+    var xp: Int = 0,
+    var salaryPerDay: Int = 120,
+    var loyaltyPct: Float = 60f,
+    var aboard: Boolean = true,
+    var lost: Boolean = false,
+    var missionsSurvived: Int = 0
+) {
+    val overallSkill: Int get() = (skillPiloting + skillEngineering + skillGunnery + skillScience) / 4
+}
+
+/** (#857) Karma / alignment axis. */
+enum class AlignmentAxis(val nameAr: String, val nameEn: String) {
+    GALACTIC_GUARDIAN("حامي المجرة", "Galactic Guardian"),
+    LAW_ABIDING("ملتزم بالقانون", "Law Abiding"),
+    NEUTRAL("محايد", "Neutral"),
+    OUTLAW("خارج على القانون", "Outlaw"),
+    LEGENDARY_PIRATE("قرصان أسطوري", "Legendary Pirate")
+}
+
+/** (#858, #859) Game-mode modifiers chosen for a save. */
+enum class ProgressionMode(val nameAr: String, val nameEn: String) {
+    STANDARD("قياسي", "Standard"),
+    IRONMAN("حياة واحدة (Ironman)", "Permadeath Ironman"),
+    SANDBOX("حرية مطلقة (Sandbox)", "Sandbox Creative"),
+    NEW_GAME_PLUS("الفضاء العميق +", "New Game+ Deep Core")
+}
+
+/** (#860) Pilot dossier / profile card. */
+class PilotDossier(
+    var callsign: String = "CMDR",
+    var bioAr: String = "",
+    var bioEn: String = "",
+    var favouriteShipId: String = "VANGUARD",
+    var favouriteShipName: String = "",
+    var portraitSeed: Int = 7,
+    var shareCode: String = "",
+    var lastUpdatedDay: Int = 0
+)
+
+/** (#861) Weekly community directive. */
+class CommunityDirective(
+    val id: String,
+    val titleAr: String,
+    val titleEn: String,
+    val goalAr: String,
+    val goalEn: String,
+    val targetUnits: Int,
+    var deliveredUnits: Int = 0,
+    var completed: Boolean = false,
+    val rewardCredits: Int = 250_000,
+    val expiresDay: Int = 0
+) {
+    val pct: Float get() = (deliveredUnits.toFloat() / targetUnits.coerceAtLeast(1) * 100f).coerceIn(0f, 100f)
+}
+
+/** (#862) Prestige / New Game+ deep-core state. */
+class PrestigeState(
+    var prestigeLevel: Int = 0,
+    var blueprintKept: MutableList<String> = mutableListOf(),
+    var relicsKept: MutableList<String> = mutableListOf(),
+    var dangerMultiplier: Float = 1f,
+    var lastPrestigeDay: Int = 0
+)
+
+/** (#863) Ship mastery ladder per hull. */
+class ShipMastery(
+    val hull: ShipHullType,
+    var masteryXp: Int = 0,
+    var rank: Int = 0,
+    var paintUnlocked: Boolean = false,
+    var decalUnlocked: Boolean = false,
+    var engineTintUnlocked: Boolean = false,
+    var missionsInHull: Int = 0
+) {
+    val pctToNext: Float get() = ((masteryXp % 1000).toFloat() / 10f).coerceIn(0f, 100f)
+}
+
+/** (#864) Research points and lab tech unlocks. */
+class ResearchState(
+    var points: Int = 0,
+    var totalEarned: Int = 0,
+    var unlockedTechs: MutableList<String> = mutableListOf(),
+    var labLevel: Int = 1,
+    var planetsSurveyed: Int = 0
+)
+
+/** (#865, #866) Cockpit trophy shelf and dashboard ornaments. */
+class CockpitTrophy(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val kind: String,
+    val bossName: String = "",
+    var displayed: Boolean = true,
+    val xPct: Float = 0.5f,
+    val yPct: Float = 0.12f
+)
+
+class DashboardOrnament(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val icon: String,
+    var equipped: Boolean = false,
+    val unlockedBy: String = ""
+)
+
+/** (#867) Active pilot abilities with cooldowns. */
+class ActiveAbility(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val descAr: String,
+    val descEn: String,
+    val cooldownSec: Float,
+    val durationSec: Float = 0f,
+    var cooldownRemaining: Float = 0f,
+    var activeRemaining: Float = 0f,
+    var unlocked: Boolean = true,
+    var usesTotal: Int = 0
+) {
+    val ready: Boolean get() = cooldownRemaining <= 0f
+    val cooldownPct: Float get() = if (cooldownSec <= 0f) 100f else (1f - cooldownRemaining / cooldownSec).coerceIn(0f, 1f) * 100f
+}
+
+/** (#868) Character traits picked at the start of a run. */
+class CharacterTrait(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val descAr: String,
+    val descEn: String,
+    val positive: Boolean,
+    val effectKey: String,
+    var selected: Boolean = false
+)
+
+/** (#869) "Hundred thousand light years club" certification. */
+class ExplorerCertificate(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    var earned: Boolean = false,
+    var earnedDay: Int = 0,
+    var cornersVisited: Int = 0,
+    var centreVisited: Boolean = false
+)
+
+/** (#870) Reputation store offering experimental blueprints. */
+class ReputationStoreItem(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val repCost: Int,
+    val requiresAlignment: AlignmentAxis? = null,
+    var purchased: Boolean = false,
+    val blueprintKey: String = ""
+)
+
+/** (#871) Codex completion tracker per category. */
+class CodexCategory(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val totalEntries: Int,
+    var discoveredEntries: Int = 0
+) {
+    val pct: Float get() = (discoveredEntries.toFloat() / totalEntries.coerceAtLeast(1) * 100f).coerceIn(0f, 100f)
+}
+
+/** (#873, #874) Time trial and austerity challenge definitions. */
+class SkillChallenge(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val kind: String,
+    val restrictionAr: String = "",
+    val restrictionEn: String = "",
+    var bestScore: Int = 0,
+    var lastScore: Int = 0,
+    var attempts: Int = 0,
+    var completed: Boolean = false,
+    val rewardCredits: Int = 50_000
+)
+
+/** (#875) Milestone tracker. */
+class Milestone(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val targetValue: Long,
+    var currentValue: Long = 0L,
+    var reached: Boolean = false,
+    var reachedDay: Int = 0
+) {
+    val pct: Float get() = (currentValue.toFloat() / targetValue.coerceAtLeast(1L) * 100f).coerceIn(0f, 100f)
+}
+
+/** (#876, #877) Personal development station and hangar showroom. */
+class FleetHangarState(
+    var stationBuilt: Boolean = false,
+    var stationNameAr: String = "مقر الأسطول",
+    var stationNameEn: String = "Fleet Headquarters",
+    var storedTreasures: Int = 0,
+    var showroomOpen: Boolean = false,
+    var showroomRotationDeg: Float = 0f,
+    var showroomZoom: Float = 1f,
+    var shipSlots: Int = 6,
+    var shipsOwned: MutableList<ShipHullType> = mutableListOf()
+)
+
+/** (#878) Dynamic threat scaling based on combat rank. */
+class ThreatScalingState(
+    var basePirateLevel: Int = 1,
+    var scaledPirateLevel: Int = 1,
+    var mineDensityMult: Float = 1f,
+    var eliteSpawnChancePct: Float = 8f,
+    var lastScaledDay: Int = 0
+)
+
+/** (#879) Secret organisation permits. */
+class SecretPermit(
+    val id: String,
+    val orgAr: String,
+    val orgEn: String,
+    val systemAr: String,
+    val systemEn: String,
+    val requirementAr: String,
+    val requirementEn: String,
+    var granted: Boolean = false,
+    var grantedDay: Int = 0
+)
+
+/** (#880) Mission performance grading. */
+enum class PerformanceGrade(val nameAr: String, val nameEn: String, val multiplier: Float) {
+    S("ممتاز", "S", 2.0f),
+    A("متفوق", "A", 1.6f),
+    B("جيد", "B", 1.25f),
+    C("مقبول", "C", 1.0f),
+    D("ضعيف", "D", 0.6f)
+}
+
+class MissionGradeRecord(
+    val missionId: String,
+    val grade: PerformanceGrade,
+    val accuracyPct: Float,
+    val timeTakenSec: Float,
+    val bonusCredits: Int,
+    val day: Int
+)
+
+/** (#881) Ship registration plate. */
+class ShipRegistration(
+    var shipName: String = "Odyssey",
+    var registrationId: String = "SO-0001",
+    var showOnHull: Boolean = true,
+    var hullPaintId: String = "stock",
+    var renameCount: Int = 0
+)
+
+/** (#882) Station funding donations. */
+class StationFundingState(
+    var creditsDonated: Int = 0,
+    var stationsFunded: Int = 0,
+    var founderTitleEarned: Boolean = false,
+    var projectsCompleted: Int = 0
+)
+
+/** (#883) Pilot physiology upgrades from levelling. */
+class PhysiologyState(
+    var highGravityToleranceG: Float = 4.5f,
+    var coolingResponsePct: Float = 100f,
+    var staminaPct: Float = 100f,
+    var neuralReflexPct: Float = 100f
+)
+
+/** (#884) Callsign reputation known to station security. */
+class CallsignState(
+    var callsign: String = "CMDR-ODYSSEY",
+    var knownSystems: MutableList<Long> = mutableListOf(),
+    var scansRecognised: Int = 0,
+    var wantedLevel: Int = 0,
+    var lastTransmitDay: Int = 0
+)
+
+/** (#885) Legendary challenge systems unlocked by codex riddles. */
+class LegendaryChallenge(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val riddleAr: String,
+    val riddleEn: String,
+    val requiredCodexEntries: Int,
+    var unlocked: Boolean = false,
+    var completed: Boolean = false
+)
+
+/** (#886) Iron-streak bonus tracking. */
+class IronStreakState(
+    var currentStreak: Int = 0,
+    var bestStreak: Int = 0,
+    var lastBonusDay: Int = 0,
+    var totalBonusCredits: Int = 0
+)
+
+/** (#887) Deep-space rescuer specialisation. */
+class RescuerSpecialisation(
+    var unlocked: Boolean = false,
+    var rescueSignalsCompleted: Int = 0,
+    var hazardPayEarned: Int = 0,
+    var exclusiveSignalsSeen: Int = 0
+)
+
+/** (#888) Negotiation skill: warehouse capacity and allied discounts. */
+class NegotiationState(
+    var warehouseCapacityBonusPct: Float = 0f,
+    var alliedDiscountPct: Float = 0f,
+    var dealsBrokered: Int = 0,
+    var bestDiscountPct: Float = 0f
+)
+
+/** (#890) Science harvest race per long trip. */
+class ScienceRaceState(
+    var active: Boolean = false,
+    var samplesThisTrip: Int = 0,
+    var longestNoDockTripSec: Float = 0f,
+    var bestSingleTripSamples: Int = 0,
+    var totalRaces: Int = 0
+)
+
+/** (#891) Saved loadout presets. */
+class LoadoutPreset(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val hull: ShipHullType,
+    var weaponProfile: String = "BALANCED",
+    var utilityProfile: String = "BALANCED",
+    var cargoProfile: String = "BALANCED",
+    var appliedCount: Int = 0
+)
+
+/** (#893) Historical fault & repair log entry. */
+class HullFaultRecord(
+    val id: String,
+    val faultAr: String,
+    val faultEn: String,
+    val day: Int,
+    val repaired: Boolean,
+    val costCredits: Int,
+    val causeAr: String = "",
+    val causeEn: String = ""
+)
+
+/** (#894) Dynamic main-menu backdrop theming. */
+class MenuThemeState(
+    var currentThemeId: String = "menu_deep_space",
+    var currentThemeAr: String = "الفضاء العميق",
+    var currentThemeEn: String = "Deep Space",
+    var lastSystemSeed: Long = -1L,
+    var themesUnlocked: MutableList<String> = mutableListOf("menu_deep_space"),
+    var changes: Int = 0
+)
+
+/** (#895) Rare-discovery honorifics. */
+class RareDiscovery(
+    val id: String,
+    val nameAr: String,
+    val nameEn: String,
+    val conditionAr: String,
+    val conditionEn: String,
+    var found: Boolean = false,
+    val titleAr: String = "",
+    val titleEn: String = ""
+)
+
+/** (#896) Weapon-diversity reward tracker. */
+class WeaponDiversityState(
+    var weaponUseCounts: MutableMap<String, Int> = mutableMapOf(),
+    var manoeuvresUsed: Int = 0,
+    var diversityBonusPct: Float = 0f,
+    var lastBonusDay: Int = 0
+)
+
+/** (#898) Starter packs offered on new-save creation. */
+enum class StarterPack(val nameAr: String, val nameEn: String) {
+    TRADER("تاجر", "Trader"),
+    PIRATE("قرصان", "Pirate"),
+    SOLDIER("جندي", "Soldier"),
+    EXPLORER("مستكشف", "Explorer")
+}
+
+/** (#899) Shareable pilot ID card data. */
+class PilotIdCard(
+    var generated: Boolean = false,
+    var shareTextAr: String = "",
+    var shareTextEn: String = "",
+    var shares: Int = 0,
+    var includePortrait: Boolean = true,
+    var lastGeneratedDay: Int = 0
+)
+
+/** Section 18 HUD group: skills, ranks, reputation, trophies and progression telemetry. */
+data class ProgressionHudSnapshot(
+    val pilotLevel: Int = 1,
+    val skillPoints: Int = 0,
+    val skillPointsSpent: Int = 0,
+    val combatRank: String? = null,
+    val tradeRank: String? = null,
+    val explorerRank: String? = null,
+    val combatRankPct: Float = 0f,
+    val tradeRankPct: Float = 0f,
+    val explorerRankPct: Float = 0f,
+    val eliteReached: Boolean = false,
+    val alignment: AlignmentAxis = AlignmentAxis.NEUTRAL,
+    val karma: Int = 0,
+    val achievementsUnlocked: Int = 0,
+    val achievementsTotal: Int = 0,
+    val latestAchievement: String? = null,
+    val equippedTitle: String? = null,
+    val titlesEarned: Int = 0,
+    val progressionMode: ProgressionMode = ProgressionMode.STANDARD,
+    val ironmanLives: Int = 1,
+    val crewAboard: Int = 0,
+    val crewAvgSkill: Int = 0,
+    val crewSalaryPerDay: Int = 0,
+    val researchPoints: Int = 0,
+    val codexCompletionPct: Float = 0f,
+    val directiveName: String? = null,
+    val directivePct: Float = 0f,
+    val activeAbility: String? = null,
+    val abilityReady: Boolean = true,
+    val abilityCooldownPct: Float = 100f,
+    val shipMasteryPct: Float = 0f,
+    val shipMasteryRank: Int = 0,
+    val shipName: String? = null,
+    val shipRegistration: String? = null,
+    val trophyCount: Int = 0,
+    val ornamentEquipped: String? = null,
+    val prestigeLevel: Int = 0,
+    val ironStreak: Int = 0,
+    val rescuersUnlocked: Boolean = false,
+    val trustedCallsign: Boolean = false,
+    val threatLevel: Int = 1,
+    val milestonesReached: Int = 0,
+    val challengeUnlocked: Int = 0,
+    val identityShareReady: Boolean = false
 )
