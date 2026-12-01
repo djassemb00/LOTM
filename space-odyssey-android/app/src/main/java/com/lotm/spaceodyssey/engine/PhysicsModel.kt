@@ -1,5 +1,7 @@
 package com.lotm.spaceodyssey.engine
 
+import com.lotm.spaceodyssey.game.StarKind
+
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt

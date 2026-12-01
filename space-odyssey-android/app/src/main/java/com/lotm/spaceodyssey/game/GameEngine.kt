@@ -3863,7 +3863,7 @@ class GameEngine(
             showBanner(detail, 2.8f)
             return false
         }
-        player.fuel = (player.fuel - plan.fuelCost).coerceAtLeast(0f)
+        player.fuel = (player.fuel - plan.fuelCost.toFloat()).coerceAtLeast(0f)
         player.fsdCooldownSec = NavigationSystem.fsdCooldownForTransit(NavigationSystem.TransitKind.HYPERJUMP)
         if (isSupercharged) player.fsdSupercharge = 1.0f
         player.supercruiseActive = false

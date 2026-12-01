@@ -390,8 +390,8 @@ object SurfaceSimulation {
         }
 
         // Ground collision / PULL UP! / Touchdown (#108, #134)
-        val groundY = PlanetaryTerrain.sampleHeight(surface.planetSeed, surface.planetType, player.surfaceShipPos.x, player.surfaceShipPos.z)
-        val floorY = if (surface.hasOceanOrLava) max(groundY, 2f) else groundY
+        val terrainY = PlanetaryTerrain.sampleHeight(surface.planetSeed, surface.planetType, player.surfaceShipPos.x, player.surfaceShipPos.z)
+        val floorY = if (surface.hasOceanOrLava) max(terrainY, 2f) else terrainY
         val clearance = player.surfaceShipPos.y - floorY
 
         player.pullUpWarning = clearance < 390f && player.surfaceShipVel.y < -38f && !player.landingGearDown
