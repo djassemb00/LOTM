@@ -14303,7 +14303,7 @@ class GameEngine(
                     )
                 )
             }
-            radarBlipsCount = blips.size
+            player.radarBlipsCount = blips.size
             return Localization.text(
                 language,
                 "رادار كروي ثلاثي الأبعاد: ${blips.size} هدفاً بفصل رأسي حقيقي (فوقك/تحتك)",
@@ -14317,7 +14317,7 @@ class GameEngine(
         synchronized(stateLock) {
             val sys = currentSystem()
             val rich = sys.asteroids.count { it.oreType == ResourceType.PLASMA_CRYSTAL || it.oreType == ResourceType.DARK_MATTER }
-            radarBlipsCount = rich
+            player.radarBlipsCount = rich
             return Localization.text(
                 language,
                 "على الرادار: $rich كويكباً مشبعاً ببلورات نادرة (إطار ذهبي مزدوج) مقابل الكويكبات العادية (إطار رمادي)",
