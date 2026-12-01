@@ -6894,7 +6894,19 @@ class PerfTelemetry(
     var drawCalls: Int = 120,
     var triangles: Int = 240_000,
     var overlayVisible: Boolean = false,
-    var samples: Int = 0
+    var samples: Int = 0,
+    // ---- Section 3 (#216-#223, #300): measured, never modelled ----
+    /** CPU time spent building and submitting the last frame. */
+    var cpuFrameMs: Float = 0f,
+    /** True when the frame overran its budget with the CPU otherwise idle. */
+    var gpuBound: Boolean = false,
+    var bottleneck: Bottleneck = Bottleneck.BALANCED,
+    /** 99th-percentile frame time over the sliding window (#221). */
+    var p99Ms: Float = 0f,
+    /** Longest single frame in the window — what a player actually feels. */
+    var lastHitchMs: Float = 0f,
+    /** (#273) Accumulated glGetError failures. */
+    var glErrors: Int = 0
 ) {
     val memoryPct: Float get() = if (memoryTotalMb <= 0f) 0f else memoryUsedMb / memoryTotalMb * 100f
 }

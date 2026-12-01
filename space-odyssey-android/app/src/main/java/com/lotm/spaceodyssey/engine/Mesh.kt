@@ -88,6 +88,9 @@ class GpuMesh(data: MeshData) {
         GLES30.glBindVertexArray(vaoId)
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, indexCount, GLES30.GL_UNSIGNED_INT, 0)
         GLES30.glBindVertexArray(0)
+        // (#216, #218) Count what the GPU was actually asked to draw, here at the
+        // submission site, instead of inferring it from an LOD table afterwards.
+        RenderStats.recordDraw(indexCount / 3)
     }
 
     fun dispose() {

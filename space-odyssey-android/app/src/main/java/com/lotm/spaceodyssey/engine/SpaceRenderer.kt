@@ -135,6 +135,11 @@ class SpaceRenderer(
     private var particleBudget: Int = 6_000
     private var postProcessingEnabled: Boolean = true
 
+    /** (#297-#299) True while the scene is intentionally not being drawn. */
+    private var suspensionAnnounced = false
+    var suspendedFrames: Long = 0L
+        private set
+
     /** (#55) Rolling frame governor: skip a frame when the target rate is below device rate. */
     private var lastPresentedNs = 0L
     private var skippedFrames: Long = 0L
@@ -431,13 +436,40 @@ class SpaceRenderer(
         refreshGraphicsPolicy()
         applyParticleBudget()
 
+        // (#297, #298, #299) Do not burn battery drawing a scene nobody can see: while the
+        // app is backgrounded, paused, or a large dialog is over the viewport, the world is
+        // frozen but the frame is still presented so the UI underneath stays responsive.
+        val suspended = engine.paused || engine.uiModalOpen
+        if (suspended) {
+            if (!suspensionAnnounced) {
+                suspensionAnnounced = true
+                suspendedFrames = 0L
+            }
+            suspendedFrames += 1
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+            return
+        }
+        suspensionAnnounced = false
+
+        val cpuStartNs = System.nanoTime()
         engine.update(dt)
 
+        RenderStats.beginFrame()
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
         synchronized(engine.stateLock) {
             renderSceneLocked(dt)
         }
+
+        // (#219, #221, #300) Publish measured numbers, not modelled ones.
+        val cpuMs = (System.nanoTime() - cpuStartNs) / 1_000_000f
+        engine.publishRenderFrame(
+            drawCalls = RenderStats.drawCallsThisFrame,
+            triangles = RenderStats.trianglesThisFrame,
+            cpuMs = cpuMs,
+            frameMs = dt * 1_000f
+        )
+        RenderStats.endFrame()
     }
 
     private fun isOccludedByPlanet(objPos: Vec3d, camPos: Vec3d, planets: List<Planet>): Boolean {

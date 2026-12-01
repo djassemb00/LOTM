@@ -65,6 +65,43 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
     }
 
     /** (#177) Thermal status from the platform, fed into the same governor the HUD reads. */
+    /**
+     * (#205) Probes EGL for a config with [samples] MSAA samples before asking for one,
+     * so an unsupported request degrades to no MSAA rather than a black screen.
+     */
+    private fun supportsMsaa(samples: Int): Boolean {
+        val display = android.opengl.EGL14.eglGetDisplay(android.opengl.EGL14.EGL_DEFAULT_DISPLAY)
+        if (display == android.opengl.EGL14.EGL_NO_DISPLAY) return false
+        val version = IntArray(2)
+        if (!android.opengl.EGL14.eglInitialize(display, version, 0, version, 1)) return false
+        val attribs = intArrayOf(
+            android.opengl.EGL14.EGL_RENDERABLE_TYPE, android.opengl.EGL14.EGL_OPENGL_ES3_BIT,
+            android.opengl.EGL14.EGL_SAMPLE_BUFFERS, 1,
+            android.opengl.EGL14.EGL_SAMPLES, samples,
+            android.opengl.EGL14.EGL_RED_SIZE, 8,
+            android.opengl.EGL14.EGL_GREEN_SIZE, 8,
+            android.opengl.EGL14.EGL_BLUE_SIZE, 8,
+            android.opengl.EGL14.EGL_NONE
+        )
+        val configs = arrayOfNulls<android.opengl.EGLConfig>(1)
+        val count = IntArray(1)
+        val ok = android.opengl.EGL14.eglChooseConfig(
+            display, attribs, 0, configs, 0, 1, count, 0
+        )
+        android.opengl.EGL14.eglTerminate(display)
+        return ok && count[0] > 0
+    }
+
+    /** (#202) Recreates the GL surface so a backend/quality change is actually applied. */
+    private fun restartRenderer() {
+        runCatching {
+            renderer?.onContextLost()
+            glSurfaceView.queueEvent {
+                renderer?.let { glSurfaceView.setRenderer(it) }
+            }
+        }
+    }
+
     private fun currentThermalC(): Float {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return 0f
         return when (powerManager?.currentThermalStatus) {
@@ -142,6 +179,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         renderer = SpaceRenderer(engine, assets)
         glSurfaceView = GLSurfaceView(this).apply {
             setEGLContextClientVersion(3)
+            // (#205) MSAA is finally requested from the platform. The tier's sample count
+            // was a number in an enum that nothing ever read; a device that cannot supply
+            // the requested config falls back to 0 samples instead of failing to start.
+            val requestedSamples = engine.player.graphicsSettings.quality.msaaSamples
+            if (requestedSamples > 0 && supportsMsaa(requestedSamples)) {
+                setEGLConfigChooser(requestedSamples, 8, 8, 8, 8, 16)
+                engine.player.graphicsSettings.antiAliasingMsaa = requestedSamples
+            } else {
+                engine.player.graphicsSettings.antiAliasingMsaa = 0
+            }
             // (#180) Keep the context alive across a short pause, but if the platform
             // takes it away the renderer now rebuilds cleanly instead of drawing through
             // dead handles. `onContextLost` is wired from onPause below.

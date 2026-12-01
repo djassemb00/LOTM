@@ -144,6 +144,8 @@ class ModelGpuMesh(parsed: GlbParser.ParsedGlbModel) {
             GLES30.glBindVertexArray(sm.vaoId)
             GLES30.glDrawElements(GLES30.GL_TRIANGLES, sm.indexCount, GLES30.GL_UNSIGNED_INT, 0)
             GLES30.glBindVertexArray(0)
+            // (#216, #218) Real submission accounting; see RenderStats.
+            RenderStats.recordDraw(sm.indexCount / 3)
         }
 
         if (!cullEnabled) {

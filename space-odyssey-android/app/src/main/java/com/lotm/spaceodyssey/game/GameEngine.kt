@@ -6,7 +6,10 @@ import com.lotm.spaceodyssey.audio.RadioSignalKind
 import com.lotm.spaceodyssey.audio.MusicMood
 import com.lotm.spaceodyssey.audio.SoundEngine
 import com.lotm.spaceodyssey.engine.AstronomicalUnits
+import com.lotm.spaceodyssey.engine.Bottleneck
 import com.lotm.spaceodyssey.engine.FramePolicy
+import com.lotm.spaceodyssey.engine.FrameTimeline
+import com.lotm.spaceodyssey.engine.RenderStats
 import com.lotm.spaceodyssey.engine.Mat4
 import com.lotm.spaceodyssey.engine.OrbitalMechanics
 import com.lotm.spaceodyssey.engine.ParticleSystem
@@ -40,6 +43,50 @@ class GameEngine(
      */
     var autoPauseRequested: Boolean = false
         private set
+
+    /**
+     * (#297-#299) Set while a large UI dialog covers the viewport. The renderer stops
+     * submitting the scene so the dialog is not competing with a full 3D frame for the
+     * GPU, while the simulation state stays exactly where it was.
+     */
+    @Volatile var uiModalOpen: Boolean = false
+        private set
+
+    /** (#299) Dialogs opened/closed, so a leak shows up as a stuck flag. */
+    private var modalDepth: Int = 0
+
+    fun openUiModal() {
+        modalDepth += 1
+        uiModalOpen = true
+    }
+
+    fun closeUiModal() {
+        modalDepth = (modalDepth - 1).coerceAtLeast(0)
+        uiModalOpen = modalDepth > 0
+    }
+
+    /** (#221, #300) Per-frame frame-time history, measured rather than smoothed. */
+    val frameTimeline = FrameTimeline()
+
+    /**
+     * (#216-#220) Called by the renderer after it has submitted a frame, with the
+     * counters it actually incremented and the wall time the CPU spent building it.
+     */
+    fun publishRenderFrame(drawCalls: Int, triangles: Int, cpuMs: Float, frameMs: Float) {
+        val t = player.perfTelemetry
+        t.drawCalls = drawCalls
+        t.triangles = triangles
+        t.cpuFrameMs = cpuMs
+        t.gpuBound = frameTimeline.classify(cpuMs, player.frameRate.effectiveFps) == Bottleneck.GPU
+        t.bottleneck = frameTimeline.classify(cpuMs, player.frameRate.effectiveFps)
+        t.glErrors = RenderStats.glErrors
+        frameTimeline.record(frameMs, player.frameRate.effectiveFps)
+        // (#221) A real maximum over the window, not an exponential average.
+        t.frameTimeMaxMs = frameTimeline.windowPeakMs()
+        t.p99Ms = frameTimeline.p99Ms()
+        t.jankFrames = frameTimeline.missedFrames
+        t.lastHitchMs = frameTimeline.lastHitchMs
+    }
 
     val storySystems: List<StarSystem> = GalaxyGenerator.generateGalaxy()
     private var activeSystem: StarSystem = storySystems[0]
@@ -19838,20 +19885,36 @@ class GameEngine(
 
     private var s20PerfTick: Float = 0f
 
-    /** (#951) Selects the preferred graphics backend. */
+    /**
+     * (#201, #202) Backend selection, told honestly.
+     *
+     * The game has exactly one rendering path: OpenGL ES 3.0 via `GLSurfaceView`.
+     * There is no Vulkan renderer and no ES 3.1 path, so the previous text — "Vulkan
+     * backend active, fewer draw calls" — was simply false, and switching it changed
+     * nothing because the renderer never re-read the setting. The selection is now
+     * recorded as a *request* that the Activity can act on, and the message says which
+     * path is actually drawing.
+     */
     fun setGraphicsBackend(backend: GraphicsBackend): String {
         synchronized(stateLock) {
             player.graphicsBackend = backend
+            player.backendSwitchRequested = true
+            val actualAr = "المسار الفعلي: OpenGL ES 3.0"
+            val actualEn = "Actual path: OpenGL ES 3.0"
             return Localization.text(
                 language,
                 when (backend) {
-                    GraphicsBackend.VULKAN -> "🔥 محرك فولكان مفعّل — استدعاءات رسم أقل وحرارة أخفض (${player.perfTelemetry.drawCalls} استدعاء)"
-                    GraphicsBackend.OPENGL_ES_31 -> "OpenGL ES 3.1 مفعّل — ثبات أعلى على الأجهزة القديمة"
+                    GraphicsBackend.VULKAN ->
+                        "فولكان غير منفَّذ في هذه النسخة — سيُستخدم OpenGL ES 3.0. $actualAr"
+                    GraphicsBackend.OPENGL_ES_31 ->
+                        "OpenGL ES 3.1 غير مستخدم — $actualAr"
                     else -> "OpenGL ES 3.0 مفعّل (الافتراضي المتوافق مع كل الأجهزة)"
                 },
                 when (backend) {
-                    GraphicsBackend.VULKAN -> "🔥 Vulkan backend active — fewer draw calls, cooler device (${player.perfTelemetry.drawCalls} calls)"
-                    GraphicsBackend.OPENGL_ES_31 -> "OpenGL ES 3.1 active — better stability on older hardware"
+                    GraphicsBackend.VULKAN ->
+                        "Vulkan is not implemented in this build — OpenGL ES 3.0 will be used. $actualEn"
+                    GraphicsBackend.OPENGL_ES_31 ->
+                        "OpenGL ES 3.1 is not used — $actualEn"
                     else -> "OpenGL ES 3.0 active (universal default)"
                 }
             )
@@ -19900,12 +19963,17 @@ class GameEngine(
                 triangles += lod.drawnTriangles
                 full += lod.fullTriangles
             }
-            player.perfTelemetry.triangles = triangles
+            // (#216, #217) This paragraph used to write the modelled estimate straight
+            // into `perfTelemetry.triangles`, so the HUD reported an LOD table as if it
+            // were a measurement. The estimate now lives in its own field and the
+            // telemetry is written only by the renderer's real submission counters.
+            player.lodEstimatedTriangles = triangles
+            val measured = player.perfTelemetry.triangles
             val saving = if (full <= 0) 0f else (1f - triangles.toFloat() / full) * 100f
             return Localization.text(
                 language,
-                "LOD: ${player.lodTiers.size} عائلات · $triangles/${full} مثلث (توفير ${saving.toInt()}%)",
-                "LOD: ${player.lodTiers.size} mesh families · $triangles/$full triangles (${saving.toInt()}% saved)"
+                "LOD: ${player.lodTiers.size} عائلات · تقدير $triangles/$full مثلث (توفير ${saving.toInt()}%) · مُرسَل فعلياً $measured",
+                "LOD: ${player.lodTiers.size} mesh families · est. $triangles/$full triangles (${saving.toInt()}% saved) · actually submitted $measured"
             )
         }
     }
@@ -20239,9 +20307,7 @@ class GameEngine(
             t.fps = if (t.frameTimeMs <= 0.01f) 60f else 1_000f / t.frameTimeMs
             t.samples += 1
             player.perfFramesSampled += 1
-            if (frameMs > 33f) t.jankFrames += 1
             t.memoryUsedMb = (170f + player.netPilots.size * 4f + player.ghostBeacons.size * 0.5f).coerceAtMost(t.memoryTotalMb)
-            t.drawCalls = (96 + player.instanceBatches.size * 6).coerceAtLeast(24)
             player.frameRate.measuredFps = t.fps
             return Localization.text(
                 language,
@@ -22718,6 +22784,35 @@ class GameEngine(
             "💾 حفظ: ${SaveManager.saveSuccesses}/${SaveManager.saveAttempts} نجاح · فشل ${SaveManager.saveFailures} · آخر حجم ${SaveManager.lastSaveBytes} حرفاً · مخطط v${player.saveSchema.schemaVersion}",
             "💾 Saves: ${SaveManager.saveSuccesses}/${SaveManager.saveAttempts} succeeded · ${SaveManager.saveFailures} failed · last ${SaveManager.lastSaveBytes} chars · schema v${player.saveSchema.schemaVersion}"
         )
+    }
+
+    /**
+     * (#220, #221, #222, #223, #300) Honest performance report.
+     *
+     * Everything here comes from the measured frame timeline: the peak is a real
+     * maximum over the window, a "missed" frame is one that exceeded the budget of the
+     * *current* target (not a hard-coded 33 ms), and the bottleneck classification
+     * compares CPU submit time against the same budget.
+     */
+    fun performanceReport(): String = synchronized(stateLock) {
+        val t = player.perfTelemetry
+        val target = player.frameRate.effectiveFps
+        val budget = if (target > 0) 1_000f / target else 16.6f
+        val bottleneck = frameTimeline.classify(t.cpuFrameMs, target)
+        val peak = frameTimeline.windowPeakMs()
+        Localization.text(
+            language,
+            "⚙ $target إطار/ث (ميزانية ${diagNum(budget)}ms) · CPU ${diagNum(t.cpuFrameMs)}ms · ذروة ${diagNum(peak)}ms · p99 ${diagNum(frameTimeline.p99Ms())}ms · فوات ${frameTimeline.missedFrames}/${frameTimeline.totalFrames} · عنق الزجاجة: ${bottleneck.nameAr} · ${t.drawCalls} استدعاء · ${t.triangles} مثلث",
+            "⚙ $target fps (budget ${diagNum(budget)}ms) · CPU ${diagNum(t.cpuFrameMs)}ms · peak ${diagNum(peak)}ms · p99 ${diagNum(frameTimeline.p99Ms())}ms · missed ${frameTimeline.missedFrames}/${frameTimeline.totalFrames} · bottleneck: ${bottleneck.nameEn} · ${t.drawCalls} draw calls · ${t.triangles} triangles"
+        )
+    }
+
+    /** (#300) Records a system-transition hitch so it can be reported, not guessed. */
+    fun recordTransitionHitch(frameMs: Float) {
+        synchronized(stateLock) {
+            if (frameMs > player.transitionWorstHitchMs) player.transitionWorstHitchMs = frameMs
+            player.transitionsMeasured += 1
+        }
     }
 
     /**
