@@ -856,6 +856,19 @@ class SpaceStation(
     var specialization: StationSpecialization = StationSpecialization.INDUSTRIAL,
     var techTier: Int = 2,
     val wealthIndex: Float = 1.0f, // 0.7 poor .. 1.4 wealthy
+    /**
+     * (§4, #304) Economic tier 1..5 used by the regional pricing curve. Derived from
+     * the station's specialisation and tech level rather than being another free
+     * parameter nobody sets.
+     */
+    val economyTier: Int
+        get() = when (specialization) {
+            StationSpecialization.HIGH_TECH, StationSpecialization.TOURISM -> 5
+            StationSpecialization.INDUSTRIAL, StationSpecialization.MILITARY -> 4
+            StationSpecialization.EXTRACTION, StationSpecialization.MINING_OUTPOST -> 3
+            StationSpecialization.AGRICULTURAL -> 2
+            else -> (techTier + 1).coerceIn(1, 4)
+        }
     val stock: MutableMap<ResourceType, Int> = HashMap(), // (#401) supply available
     val demand: MutableMap<ResourceType, Int> = HashMap(), // (#401) units still wanted
     val priceHistory: MutableMap<ResourceType, MutableList<PriceHistoryPoint>> = HashMap(),
@@ -1244,9 +1257,20 @@ data class Mission(
     val rewardCredits: Int,
     val rewardXp: Int,
     var accepted: Boolean = false,
-    var claimed: Boolean = false
+    var claimed: Boolean = false,
+    /** (§4, #387, #398) Contract difficulty 1-5; drives payout and failure consequences. */
+    var difficulty: Int = 3,
+    /** (§4, #317, #354) Delivery window in hours; a fast run earns a premium. */
+    var deadlineHours: Float = 48f,
+    /** (§4, #325, #328) Chain this contract unlocks when completed, if any. */
+    var unlocksMissionId: String? = null,
+    /** (§4, #329) Delivery contracts require the goods in the hold before acceptance. */
+    var requiredResource: ResourceType? = null,
+    var requiredTons: Int = 0
 ) {
     val isCompleted: Boolean get() = progress >= targetCount
+    /** (§4, #326) Long-horizon contracts are weekly, not instant. */
+    val isLongHorizon: Boolean get() = deadlineHours >= 168f
 }
 
 data class StarSummary(
@@ -1502,6 +1526,28 @@ class PlayerState {
     var autopilotTargetDistance: Double = 0.0
     /** (#108) Speed-aware hold distance the autopilot will stop at, metres. */
     var autopilotApproachHoldMeters: Double = 0.0
+    /** (§4, #363) Auditable trade ledger — the last transactions, not just totals. */
+    val tradeLedger: MutableList<TradeLedgerEntry> = mutableListOf()
+    /** (§4, #306) Real money sinks, tracked so the balance sheet is honest. */
+    var upkeepPaidTotal: Long = 0L
+    var donatedCreditsToday: Long = 0L
+    /** (§4, #307) Station fees deducted per docking. */
+    var dockingFeesPaidTotal: Long = 0L
+    /** (§4, #319, #320) Smuggling capability the scan model consults. */
+    var smugglingCompartmentOwned: Boolean = false
+    /** (§4, #330) Crew carried; feeds upkeep and passenger capacity. */
+    var crewCount: Int = 1
+    /** (§4, #387) Total paid out across graded contracts. */
+    var totalCommissionEarned: Long = 0L
+    /** (§4, #392, #393) Failure history, so a lost contract leaves a trace. */
+    val failedMissions: MutableList<FailedMissionRecord> = mutableListOf()
+    /** (§4) Commission actually paid to stations, a real money sink. */
+    var commissionPaidTotal: Long = 0L
+    /** (§4, #366) Daily market allowance tracking. */
+    var dailyTradedTons: Int = 0
+    var dailyBoughtTons: Int = 0
+    var dailySoldTons: Int = 0
+    var tradedVolumeByResource: MutableMap<String, Int> = HashMap()
     /** (#236, #237) Hand-drawn HUD text scale. */
     var hudTextScale: Float = 1f
     /** (#202) Set when a backend change was requested so the Activity can react. */
@@ -7481,3 +7527,22 @@ enum class UiTheme(
         0xFF67E8F9.toInt(), 0xFFE2E8F0.toInt(), 0xFFFDE047.toInt(), 0xF2000000.toInt()
     )
 }
+
+/** (§4, #392, #393) One failed contract, with its reputation cost. */
+data class FailedMissionRecord(
+    val missionId: String,
+    val reasonAr: String,
+    val reasonEn: String,
+    val day: Int,
+    val reputationDelta: Int
+)
+
+/** (§4, #363) One audited transaction: amount in credits, signed, with its note. */
+data class TradeLedgerEntry(
+    val day: Int,
+    val dayTick: Int,
+    val amount: Long,
+    val resourceId: String,
+    val noteAr: String,
+    val noteEn: String
+)

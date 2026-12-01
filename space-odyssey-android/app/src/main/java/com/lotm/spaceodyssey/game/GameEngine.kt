@@ -4080,8 +4080,256 @@ class GameEngine(
         val siegeMult = siegeMultiplierFor(st, res)
         // (#436) Interconnected economy: drained fuel reserves spike hydrogen.
         val fuelMult = if (res == ResourceType.HYDROGEN_FUEL && st.fuelReservesPct < 35f) 1.85f else 1.0f
-        return (res.baseValue * mult * liveMult * bhResearchBonus * econBonus * spec * siegeMult * fuelMult)
-            .toInt().coerceAtLeast(10)
+        // (#301, #313, #314, #334, #336, #337) §4 replaces the hand-picked curve with a
+        // real book: scarcity relative to the station's own target holding, damped by
+        // how liquid the market is, biased by where in the galaxy the station sits and
+        // by how rare the good fundamentally is.
+        val target = stationTargetStock(res)
+        val liquidity = stationLiquidity(res)
+        val regional = MarketModel.regionalBias(galacticRadiusLy(), st.economyTier)
+        val rarity = MarketModel.rarityMultiplier(res.isOre.let { if (it) 1f else 2.1f }, supply)
+        val openMult = MarketModel.marketOpenMultiplier(isMarketOpen(st))
+        val mid = MarketModel.midPrice(
+            baseValue = res.baseValue,
+            stock = supply,
+            targetStock = target,
+            liquidityTons = liquidity,
+            regionalBias = regional,
+            econMultiplier = econBonus * bhResearchBonus * mult * liveMult,
+            specialisationBias = spec,
+            eventMultiplier = siegeMult * fuelMult * rarity * openMult
+        )
+        return MarketModel.askPrice(mid).toInt().coerceAtLeast(10)
+    }
+
+    /**
+     * (§4, #323, #329, #331) Contract acceptance with a real capability check.
+     *
+     * Missions used to be accepted no matter what the ship could carry or whether the
+     * player actually held the goods. A delivery contract now requires the cargo in the
+     * hold, and a haulage contract is refused when the hold is too small.
+     */
+    fun canAcceptMission(mission: Mission): Pair<Boolean, String> {
+        val required = mission.requiredTons
+        if (required > 0) {
+            val res = mission.requiredResource
+            if (mission.type == MissionType.DELIVERY && res != null) {
+                val held = player.cargo[res] ?: 0
+                if (held < required) {
+                    return false to Localization.text(
+                        language,
+                        "تحتاج $required طن من ${res.nameAr} في الحمولة (لديك $held)",
+                        "Need $required t of ${res.nameEn} in the hold (you have $held)"
+                    )
+                }
+            }
+            if (player.freeCargo() + (mission.requiredResource?.let { player.cargo[it] ?: 0 } ?: 0) < required) {
+                return false to Localization.text(
+                    language,
+                    "سعة الحمولة غير كافية: يلزم $required طن",
+                    "Not enough cargo space: $required t required"
+                )
+            }
+        }
+        return true to ""
+    }
+
+    /**
+     * (§4, #324) Cancelling a contract has a documented cost.
+     */
+    fun cancelMission(missionId: String): String = synchronized(stateLock) {
+        val mission = player.missions.firstOrNull { it.id == missionId }
+            ?: return Localization.text(language, "لا يوجد عقد بهذا المعرّف", "No contract with that id")
+        player.missions.remove(mission)
+        val delta = -(2 + mission.difficulty * 2)
+        adjustFactionRep(currentSystem().controllingFaction, delta, "إلغاء عقد", "Contract cancelled")
+        player.failedMissions += FailedMissionRecord(
+            missionId, "أُلغي من اللاعب", "Cancelled by the player", player.campaignDay, delta
+        )
+        Localization.text(
+            language,
+            "أُلغي العقد — ${delta} سمعة",
+            "Contract cancelled — $delta reputation"
+        )
+    }
+
+    /**
+     * (§4, #315, #356, #399) Searchable, sortable price board for the current system.
+     */
+    fun priceBoard(query: String = ""): List<MarketQuote> {
+        val sys = currentSystem()
+        val st = sys.stations.firstOrNull() ?: return emptyList()
+        val rows = ResourceType.entries.map { res ->
+            val mid = marketPrice(st, res, sys.econState, sys.starKind).toLong()
+            Triple(res, MarketModel.bidPrice(mid), MarketModel.askPrice(mid))
+        }
+        val all = MarketModel.priceListSnapshot(rows)
+        if (query.isBlank()) return all
+        val q = query.lowercase()
+        return all.filter { it.resource.nameEn.lowercase().contains(q) || it.resource.nameAr.contains(q) }
+    }
+
+    /**
+     * (§4, #335) Profit expectation for a run, with a real error band instead of one
+     * optimistic number.
+     */
+    fun profitPreviewTo(targetSeed: Long, res: ResourceType, tons: Int): ProfitPreview {
+        val sys = currentSystem()
+        val st = sys.stations.firstOrNull()
+        val buy = if (st != null) MarketModel.askPrice(marketPrice(st, res, sys.econState, sys.starKind).toLong()) else res.baseValue.toLong()
+        val target = ProceduralGalaxy.findStarsNear(sys.galPosLy, sectorRadius = 3, maxCount = 24)
+            .firstOrNull { it.seed == targetSeed }
+        val jumpCount = if (target == null) 4 else max(1, (sys.galPosLy.distanceTo(target.galPosLy) / 90.0).toInt())
+        val visited = player.visitedSeeds.contains(targetSeed)
+        val confidence = MarketModel.quoteConfidence(visited, ageHours = 30f, hasMarketData = player.mapStars.any { it.summarySeed == targetSeed })
+        // The destination price is unavailable without data, so the estimate leans on
+        // the regional bias only — and says so through the confidence figure.
+        val expectedSell = if (target != null) {
+            (res.baseValue * MarketModel.regionalBias(target.galPosLy.length(), 3) * 1.15f).toLong()
+        } else res.baseValue.toLong()
+        return MarketModel.profitPreview(buy, expectedSell, tons, confidence, jumpCount)
+    }
+
+    /** (§4, #340, #341) What the bank would actually offer this commander. */
+    fun loanOffer(requested: Long): LoanOffer {
+        val standing = standingScore(currentSystem().controllingFaction)
+        val collateral = (player.totalMassTons() * 900).toLong() + player.credits.toLong() / 4
+        return MarketModel.loanTerms(requested, standing, collateral)
+    }
+
+    /** (§4, #307) Station fees the player actually pays on docking. */
+    fun dockingFeeForCurrentStation(): Long {
+        val st = currentSystem().stations.firstOrNull() ?: return 0L
+        return MarketModel.dockingFee(player.totalMassTons(), standingScore(st.faction))
+    }
+
+    /** (§4, #306) Upkeep charged every campaign day. */
+    fun chargeDailyUpkeep(): String = synchronized(stateLock) {
+        val cost = MarketModel.upkeepCost(player.totalMassTons(), player.crewCount, player.level / 5)
+        player.credits = MarketModel.safeAdd(player.credits.toLong(), -cost).toInt().coerceAtLeast(0)
+        player.upkeepPaidTotal = MarketModel.safeAdd(player.upkeepPaidTotal, cost)
+        ledgerExpense(cost.toInt(), "صيانة يومية", "Daily upkeep")
+        Localization.text(language, "🛠 صيانة يومية: -$cost CR", "🛠 Daily upkeep: -$cost CR")
+    }
+
+    /**
+     * (§4, #343) Repair cost tracks the metal market: a hull patch on a system with
+     * cheap titanium really is cheaper.
+     */
+    fun repairCostNow(hullPoints: Float): Long {
+        val sys = currentSystem()
+        val st = sys.stations.firstOrNull()
+        val titanium = if (st != null) marketPrice(st, ResourceType.TITANIUM, sys.econState, sys.starKind) else ResourceType.TITANIUM.baseValue
+        val index = (titanium.toFloat() / ResourceType.TITANIUM.baseValue).coerceIn(0.4f, 4f)
+        return MarketModel.repairCost(hullPoints, index)
+    }
+
+    /**
+     * (§4, #319, #320, #395, #396) Contraband: a real premium, a real scan, a real fine.
+     */
+    fun contrabandStatus(res: ResourceType): Pair<Float, Float> {
+        val sys = currentSystem()
+        val legal = !sys.forbiddenResources.contains(res)
+        val security = sys.lawLevel.ordinal.coerceIn(0, 5)
+        val premium = MarketModel.contrabandPremium(legal, security)
+        val detection = MarketModel.scanDetectionChance(security, player.smugglingCompartmentOwned)
+        return premium to detection
+    }
+
+    /** (§4, #308) Donations are now rate-limited per day. */
+    fun donationsRemainingToday(): Long {
+        val cap = MarketModel.dailyTradeAllowance(standingScore(currentSystem().controllingFaction), player.level / 4) * 40L
+        return (cap - player.donatedCreditsToday).coerceAtLeast(0)
+    }
+
+    /**
+     * (§4, #363) A trade ledger the player can audit: the last N transactions with
+     * amounts and fees, not just a running total.
+     */
+    fun tradeLedgerReport(limit: Int = 8): String = synchronized(stateLock) {
+        val entries = player.tradeLedger.takeLast(limit.coerceIn(1, 40))
+        if (entries.isEmpty()) return Localization.text(language, "لا معاملات بعد", "No trades yet")
+        val body = entries.joinToString(" · ") { e ->
+            val sign = if (e.amount >= 0) "+" else ""
+            "$sign${e.amount}CR ${Localization.text(language, e.noteAr, e.noteEn)}"
+        }
+        Localization.text(language, "📒 السجل: $body", "📒 Ledger: $body")
+    }
+
+    /** (§4, #307) 0..100 standing score used by fee, loan and price discounts. */
+    fun standingScore(faction: MajorFaction): Int {
+        val rep = player.factionReputation[faction] ?: 0
+        return ((rep.coerceAtLeast(0)) / 40).coerceIn(0, 100)
+    }
+
+    /** (§4, #336) Remaining daily trade allowance at this station. */
+    fun dailyTradeAllowanceLeft(stock: Int): Int {
+        val cap = MarketModel.dailyTradeAllowance(standingScore(currentSystem().controllingFaction), player.level / 4)
+        val used = player.dailyTradedTons
+        return (cap - used).coerceAtLeast(0)
+    }
+
+    /** (§4, #363) Appends one auditable ledger row. */
+    private fun appendTradeLedger(res: ResourceType, amountCredits: Long, buying: Boolean) {
+        player.tradeLedger.add(
+            TradeLedgerEntry(
+                day = player.campaignDay,
+                dayTick = player.tradeLedger.size,
+                amount = if (buying) -amountCredits else amountCredits,
+                resourceId = res.id,
+                noteAr = if (buying) "شراء ${res.nameAr}" else "بيع ${res.nameAr}",
+                noteEn = if (buying) "Buy ${res.nameEn}" else "Sell ${res.nameEn}"
+            )
+        )
+        while (player.tradeLedger.size > 200) player.tradeLedger.removeAt(0)
+    }
+
+    /** (§4, #366) Records volume against the daily cap. */
+    private fun recordTradeCommitted(res: ResourceType, tons: Int, buying: Boolean) {
+        player.dailyTradedTons += tons
+        if (buying) player.dailyBoughtTons += tons else player.dailySoldTons += tons
+        // (#314) Repeated dumps of the same good are remembered so the market can be
+        // seen reacting, not just for bookkeeping.
+        val key = res.id
+        player.tradedVolumeByResource[key] = (player.tradedVolumeByResource[key] ?: 0) + tons
+    }
+
+    /** (§4, #308, #366) Daily reset of the trade allowance. */
+    fun resetDailyTradeLimits() {
+        player.dailyTradedTons = 0
+        player.dailyBoughtTons = 0
+        player.dailySoldTons = 0
+    }
+
+    /** (§4, #337) The stock level a station tries to hold for a good. */
+    fun stationTargetStock(res: ResourceType): Int {
+        val base = if (res.isOre) 520 else 300
+        return base
+    }
+
+    /** (§4, #336) How much volume this station can absorb per day. */
+    fun stationLiquidity(res: ResourceType): Int =
+        (MarketModel.BASE_DAILY_DEPTH_TONS * (if (res.isOre) 1.4f else 0.75f)).toInt()
+
+    /** (§4, #304) Distance from the galactic core, used for regional pricing. */
+    fun galacticRadiusLy(): Double = currentSystem().galPosLy.length()
+
+    /** (§4, #333) Markets close for maintenance; trade continues at a worse price. */
+    fun isMarketOpen(st: SpaceStation): Boolean = (currentSystem().marketDay + st.id.hashCode()) % 7 != 0
+
+    /** (§4, #337) Daily restock of every station in the system. */
+    fun restockSystemMarkets(): Int {
+        val sys = currentSystem()
+        var restocked = 0
+        for (st in sys.stations) {
+            for (res in ResourceType.entries) {
+                val current = st.stock[res] ?: stationTargetStock(res)
+                val next = MarketModel.restock(current, stationTargetStock(res))
+                if (next != current) restocked += 1
+                st.stock[res] = next
+            }
+        }
+        return restocked
     }
 
     /** (#424) Active siege on a specific station/commodity. */
@@ -4200,19 +4448,48 @@ class GameEngine(
         val sys = currentSystem()
         val st = sys.stations.firstOrNull()
         val unitPrice = negotiatedBuyPrice(res)
-        val totalCost = unitPrice * amount
-        if (player.credits < totalCost || player.freeCargo() < amount) return false
+        // (§4, #352, #353) Feasibility is reported before committing instead of the
+        // purchase silently failing (or overfilling the hold) afterwards.
+        val stock = st?.stock?.get(res) ?: stationTargetStock(res)
+        val depth = stationLiquidity(res)
+        // (#314) A big order walks the book: the unit price rises with the size of the
+        // order relative to daily depth, so buying 400 t is not 400× the 1 t price.
+        val impact = MarketModel.impactFactor(amount, depth, selling = false)
+        val effectiveUnit = (unitPrice.toLong() * (impact * 0.55f + 0.45f)).toLong().coerceAtLeast(1L)
+        val check = MarketModel.purchaseCheck(
+            wantedTons = amount,
+            freeCargo = player.freeCargo(),
+            credits = player.credits.toLong(),
+            askPrice = effectiveUnit,
+            dailyAllowanceLeft = dailyTradeAllowanceLeft(stock)
+        )
+        if (!check.allowed) {
+            val verdict = check.verdict
+            showBanner(
+                Localization.text(
+                    language,
+                    "لا يمكن الشراء: ${verdict.nameAr}",
+                    "Cannot buy: ${verdict.nameEn}"
+                ),
+                2.4f
+            )
+            return false
+        }
+        val settledAmount = check.affordableTons
+        val totalCost = (effectiveUnit * settledAmount).coerceAtMost(player.credits.toLong()).toInt()
+        if (player.credits < totalCost) return false
         // (#432) Radioactive cargo needs lead-shielded racks.
         if (res.isRadioactive && !player.radiationShieldingOwned) {
             showBanner(Localization.text(language, "تحتاج حاويات رصاصية لحمل ${res.nameAr}!", "Lead-shielded racks required for ${res.nameEn}!"), 2.4f)
             return false
         }
         player.credits -= totalCost
-        player.addCargo(res, amount)
+        player.addCargo(res, settledAmount)
+        recordTradeCommitted(res, settledAmount, buying = true)
         // (#401) Live market: buying drains supply & reduces demand.
         if (st != null) {
-            st.stock[res] = ((st.stock[res] ?: 0) - amount).coerceAtLeast(0)
-            st.demand[res] = ((st.demand[res] ?: 0) - amount).coerceAtLeast(0)
+            st.stock[res] = ((st.stock[res] ?: 0) - settledAmount).coerceAtLeast(0)
+            st.demand[res] = ((st.demand[res] ?: 0) - settledAmount).coerceAtLeast(0)
             st.recordPrice(res, sys.marketDay, marketPrice(st, res, sys.econState, sys.starKind))
         }
         // (#422) Purchased ore is graded by purity.
@@ -4225,8 +4502,9 @@ class GameEngine(
                 VolatileCargoRun(res, amount, 100f, heatSensitive = true, explosive = res == ResourceType.PLASMA_CRYSTAL)
             )
         }
-        ledgerExpense(totalCost, "شراء ${amount} طن ${res.nameAr}", "Bought $amount t ${res.nameEn}")
-        player.totalTradedTons += amount
+        ledgerExpense(totalCost, "شراء $settledAmount طن ${res.nameAr}", "Bought $settledAmount t ${res.nameEn}")
+        appendTradeLedger(res, totalCost.toLong(), buying = true)
+        player.totalTradedTons += settledAmount
         soundEngine?.playPickup()
         return true
     }
@@ -4244,8 +4522,17 @@ class GameEngine(
         // (#422) Ore purity grade multiplies the payout.
         val gradeMult = if (res.appliesPurityGrades) player.gradeOf(res).valueMult else 1f
         // (#430) Negotiation bonus on every sale.
-        val earned = (negotiatedSellPrice(res) * qty * gradeMult).toInt()
-        player.credits += earned
+        // (#314) Dumping a large lot into a shallow book lowers the realised price.
+        val sellDepth = stationLiquidity(res)
+        val impact = MarketModel.impactFactor(qty, sellDepth, selling = true)
+        // (#307) Station commission, discounted by standing — a real sink, not a display.
+        val commission = MarketModel.commissionPercent(standingScore(sys.controllingFaction))
+        val gross = (negotiatedSellPrice(res) * qty * gradeMult * impact).toLong()
+        val fee = (gross * (commission / 100f)).toLong()
+        val earned = (gross - fee).coerceAtLeast(0L)
+        player.credits = MarketModel.safeAdd(player.credits.toLong(), earned).toInt()
+        player.commissionPaidTotal = MarketModel.safeAdd(player.commissionPaidTotal, fee)
+        recordTradeCommitted(res, qty, buying = false)
         player.totalTradeProfit += earned
         player.totalTradedTons += qty
         if (earned > player.biggestDealCredits) player.biggestDealCredits = earned
@@ -4255,7 +4542,8 @@ class GameEngine(
             st.demand[res] = ((st.demand[res] ?: 0) + qty / 2).coerceAtMost(2_500)
             st.recordPrice(res, sys.marketDay, marketPrice(st, res, sys.econState, sys.starKind))
         }
-        ledgerIncome(earned, "بيع $qty طن ${res.nameAr}", "Sold $qty t ${res.nameEn}")
+        ledgerIncome(earned.toInt(), "بيع $qty طن ${res.nameAr} (عمولة $fee)", "Sold $qty t ${res.nameEn} (fee $fee)")
+        appendTradeLedger(res, earned, buying = false)
         // Section 8 (#384, #385): Outbreak / Quarantine Medical Aid Relief
         if (res == ResourceType.MED_SUPPLIES && (sys.econState == SystemEconState.OUTBREAK || sys.econState == SystemEconState.QUARANTINE)) {
             player.medicalPermit = true
@@ -16715,26 +17003,70 @@ class GameEngine(
     }
 
     /** (#880) Grade a completed mission. */
-    fun gradeMission(missionId: String, accuracyPct: Float, timeSec: Float, parTimeSec: Float): String {
+    /**
+     * (§4, #387, #388, #389, #390) Mission grading from measured performance.
+     *
+     * The old version took three floats straight from the caller and multiplied a fixed
+     * 25 000 by a grade constant — the dialog passed `("m1", 95f, 30f, 90f)` and was
+     * guaranteed an S. Damage taken now participates, the grade is *computed* from the
+     * numbers rather than chosen by them, and the payout comes from the mission's real
+     * difficulty and the system's danger level.
+     */
+    fun gradeMission(
+        missionId: String,
+        accuracyPct: Float,
+        timeSec: Float,
+        parTimeSec: Float,
+        damageTakenPct: Float = 0f
+    ): String {
         synchronized(stateLock) {
-            val grade = when {
-                accuracyPct >= 90f && timeSec <= parTimeSec * 0.7f -> PerformanceGrade.S
-                accuracyPct >= 75f && timeSec <= parTimeSec -> PerformanceGrade.A
-                accuracyPct >= 55f -> PerformanceGrade.B
-                accuracyPct >= 30f -> PerformanceGrade.C
-                else -> PerformanceGrade.D
-            }
-            val bonus = (25_000 * grade.multiplier).toInt()
-            player.credits += bonus
-            player.missionGrades.add(MissionGradeRecord(missionId, grade, accuracyPct, timeSec, bonus, player.campaignDay))
+            val grade = MarketModel.missionGrade(accuracyPct, timeSec, parTimeSec, damageTakenPct)
+            val mission = player.missions.firstOrNull { it.id == missionId }
+            val difficulty = mission?.difficulty ?: 3
+            val danger = currentSystem().dangerLevel
+            val baseReward = mission?.rewardCredits ?: 18_000L
+            val payout = MarketModel.missionPayout(baseReward, difficulty, danger, grade)
+            player.credits = MarketModel.safeAdd(player.credits.toLong(), payout).toInt()
+            player.missionGrades.add(
+                MissionGradeRecord(missionId, grade, accuracyPct, timeSec, payout.toInt(), player.campaignDay)
+            )
             while (player.missionGrades.size > 40) player.missionGrades.removeAt(0)
+            player.totalCommissionEarned = MarketModel.safeAdd(player.totalCommissionEarned, payout)
             soundEngine?.playLevelUpFanfare()
             return Localization.text(
                 language,
-                "تقييم المهمة: ${grade.nameEn} (دقة ${accuracyPct.toInt()}٪ · وقت ${timeSec.toInt()} ث) — مكافأة $bonus CR",
-                "Mission grade: ${grade.nameEn} (accuracy ${accuracyPct.toInt()}% · ${timeSec.toInt()}s) — bonus $bonus CR"
+                "تقييم المهمة: ${grade.nameEn} (دقة ${accuracyPct.toInt()}٪ · وقت ${timeSec.toInt()} ث · ضرر ${damageTakenPct.toInt()}٪) — مكافأة $payout CR",
+                "Mission grade: ${grade.nameEn} (accuracy ${accuracyPct.toInt()}% · ${timeSec.toInt()}s · ${damageTakenPct.toInt()}% damage) — $payout CR"
             )
         }
+    }
+
+    /**
+     * (§4, #391, #392, #393) Mission failure is a real, recorded, consequential state.
+     *
+     * Contracts could only ever succeed, so a player could accept everything and walk
+     * away. Failures are now logged and cost reputation with the issuing faction.
+     */
+    fun failMission(missionId: String, reasonAr: String, reasonEn: String): String = synchronized(stateLock) {
+        val mission = player.missions.firstOrNull { it.id == missionId }
+        val difficulty = mission?.difficulty ?: 2
+        val delta = MarketModel.failureReputationDelta(difficulty)
+        val faction = currentSystem().controllingFaction
+        adjustFactionRep(faction, delta, "فشل عقد: $reasonAr", "Contract failed: $reasonEn")
+        player.failedMissions += FailedMissionRecord(
+            missionId = missionId,
+            reasonAr = reasonAr,
+            reasonEn = reasonEn,
+            day = player.campaignDay,
+            reputationDelta = delta
+        )
+        while (player.failedMissions.size > 40) player.failedMissions.removeAt(0)
+        mission?.let { player.missions.remove(it) }
+        Localization.text(
+            language,
+            "❌ فشل العقد: $reasonAr — ${delta} سمعة",
+            "❌ Contract failed: $reasonEn — $delta reputation"
+        )
     }
 
     /** (#881) Ship name and registration plate. */
@@ -18043,12 +18375,16 @@ class GameEngine(
             s19EconomyTick += 1
             val sys = currentSystem()
             val commodity = ResourceType.entries[(s19EconomyTick % ResourceType.entries.size + ResourceType.entries.size) % ResourceType.entries.size]
-            val avg = 100 + (s19EconomyTick * 17) % 900
+            // (#302, #303) The "galaxy average" was `100 + (tick * 17) % 900` — a number
+            // with no connection to any station. It is now the live average of the
+            // prices the stations in this system actually quote for this commodity.
+            val quotes = sys.stations.map { marketPrice(it, commodity, sys.econState, sys.starKind).toLong() }
+            val avg = if (quotes.isEmpty()) commodity.baseValue.toLong() else quotes.sum() / quotes.size
             player.economyTicks.add(
                 SharedEconomyTick(
                     tick = s19EconomyTick,
                     commodityId = commodity.id,
-                    galaxyAvgPrice = avg,
+                    galaxyAvgPrice = avg.toInt(),
                     playerInfluencePct = (player.cargo[commodity] ?: 0) * 0.4f,
                     stationsSynced = sys.stations.size,
                     day = player.campaignDay
