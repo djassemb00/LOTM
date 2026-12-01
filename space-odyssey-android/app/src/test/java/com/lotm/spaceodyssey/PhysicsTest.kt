@@ -72,7 +72,9 @@ class PhysicsTest {
     fun ramImpulseConservesMomentumAndRespectsMass() {
         val shipVel = Vec3d(1_000.0, 0.0, 0.0)
         val rockVel = Vec3d.ZERO
-        val normal = Vec3d(1.0, 0.0, 0.0)
+        // Engine convention: the normal points from the rock back towards the ship, so
+        // a ship flying at +x towards a rock at the origin has normal -x.
+        val normal = Vec3d(-1.0, 0.0, 0.0)
         // 90 t fighter vs 2 400 t rock.
         // `normal` points from the rock towards the ship, so the ship approaches the
         // rock along -normal and is pushed back along +normal.

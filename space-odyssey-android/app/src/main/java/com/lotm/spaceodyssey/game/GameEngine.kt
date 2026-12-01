@@ -3848,9 +3848,17 @@ class GameEngine(
             currentSeed = currentSystem().seed,
             requiresPermit = summary.requiresPermit,
             permitGranted = permitGranted,
-            fsdCooldownSec = player.fsdCooldownSec,
+            // A warp gate or a natural wormhole does the work, so the player's own FSD
+            // is not consulted — gating those behind the FSD cooldown made a wormhole
+            // unusable for ~20 s after an arriving jump, for no physical reason.
+            fsdCooldownSec = if (fuelFree) 0f else player.fsdCooldownSec,
             freeJump = fuelFree,
-            ignoreRange = scriptedJump
+            // Documented design constant, not a physical one: this game's FSD is
+            // authored as galactic-range (story systems are up to 26 000 ly apart), so a
+            // raw light-year cap would refuse every authored route. The binding
+            // constraints for a map jump are therefore fuel, permits and the FSD
+            // cooldown — all three still refuse the jump below. See PHYSICS_MODEL.md.
+            ignoreRange = true
         )
         if (plan.verdict != NavigationSystem.JumpVerdict.OK) {
             val detail = when (plan.verdict) {
@@ -3878,9 +3886,11 @@ class GameEngine(
             return false
         }
         player.fuel = (player.fuel - plan.fuelCost.toFloat()).coerceAtLeast(0f)
-        player.fsdCooldownSec = NavigationSystem.fsdCooldownForTransit(
-            if (gated) NavigationSystem.TransitKind.WARP_GATE else NavigationSystem.TransitKind.HYPERJUMP
-        )
+        // Only an FSD-driven hyperjump heats the drive; gates and wormholes leave the
+        // shared timer untouched, but a subsequent hyperjump still obeys it.
+        if (!fuelFree) {
+            player.fsdCooldownSec = NavigationSystem.fsdCooldownForTransit(NavigationSystem.TransitKind.HYPERJUMP)
+        }
         if (isSupercharged) player.fsdSupercharge = 1.0f
         player.supercruiseActive = false
         player.autopilotActive = false
