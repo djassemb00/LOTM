@@ -2088,7 +2088,7 @@ object GalaxyGenerator {
 
         // (#524, #550) Constellations as seen from this galactic coordinate.
         val baseAz = ((sys.galPosLy.z % 360.0) + 360.0) % 360.0
-        val constellationStart = (sys.index * 3) % CONSTELLATION_NAMES.size
+        val constellationStart = ((sys.index % CONSTELLATION_NAMES.size) * 3 + CONSTELLATION_NAMES.size) % CONSTELLATION_NAMES.size
         for (i in 0 until 4) {
             val cn = CONSTELLATION_NAMES[(constellationStart + i) % CONSTELLATION_NAMES.size]
             sys.constellations.add(

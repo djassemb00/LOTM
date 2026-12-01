@@ -1307,7 +1307,12 @@ class GalaxyAndGameTest {
         val charge1 = engine.fireSeismicCharge()
         assertTrue(charge1.isNotEmpty())
         var fractured = false
-        repeat(4) {
+        repeat(8) {
+            if (fractured) return@repeat
+            // Re-aim at the nearest surviving rock each attempt (charges can obliterate the target).
+            sys.asteroids.filter { it.alive && it.radiusMeters >= 60.0 }.minByOrNull { it.id }
+                ?.let { engine.player.pos = it.pos + Vec3d(0.0, 0.0, 300.0) }
+            engine.player.specialOrdnanceAmmo = 12
             val msg = engine.fireSeismicCharge()
             if (msg.contains("تفتّت") || msg.contains("fractured") || msg.contains("انفجر")) fractured = true
         }
