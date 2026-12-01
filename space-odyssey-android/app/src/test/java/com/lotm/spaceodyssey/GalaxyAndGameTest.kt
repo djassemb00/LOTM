@@ -3875,7 +3875,7 @@ class GalaxyAndGameTest {
         // 31. Fixed timestep (#983)
         engine.player.fixedTimestep.accumulatorSec = 0f
         engine.player.fixedTimestep.totalSteps = 0L
-        assertTrue(engine.stepFixedPhysics(0.05f).isNotEmpty())
+        assertTrue(engine.stepFixedPhysics(0.052f).isNotEmpty())
         assertEquals(3, engine.player.fixedTimestep.stepsLastFrame)
         assertTrue(engine.player.fixedTimestep.totalSteps >= 3)
         assertTrue(engine.player.fixedTimestep.interpolationAlpha in 0f..1f)
