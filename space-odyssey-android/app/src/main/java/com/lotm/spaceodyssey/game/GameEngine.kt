@@ -22067,23 +22067,11 @@ class GameEngine(
     /** (#971) Audits bilingual strings for missing or mixed translations. */
     fun runLocalisationAudit(): String {
         synchronized(stateLock) {
-            if (player.localisationAudit.isEmpty()) {
-                player.localisationAudit.add(LocalisationAudit("btn_warp"))
-                player.localisationAudit.add(LocalisationAudit("hud_shield"))
-                player.localisationAudit.add(LocalisationAudit("mission_title"))
-                player.localisationAudit.add(LocalisationAudit("codex_entry"))
-            }
-            var verified = 0
-            var issues = 0
-            for (entry in player.localisationAudit) {
-                entry.verified = entry.hasArabic && entry.hasEnglish && !entry.mixedScript
-                if (entry.verified) verified++ else issues++
-            }
-            return Localization.text(
-                language,
-                "🌍 تدقيق الترجمة: $verified/${player.localisationAudit.size} مفتاحاً مكتملاً بلغتين · $issues خلط محتمل",
-                "🌍 Localisation audit: $verified/${player.localisationAudit.size} keys complete in both languages · $issues possible mixes"
-            )
+            // Flags on model entries are not evidence that source strings were inspected.
+            player.localisationAudit.forEach { it.verified = false }
+            return Localization.text(language,
+                "تدقيق الترجمة الشامل غير متاح أثناء التشغيل؛ لا مفاتيح معتمدة من أعلام النموذج",
+                "Full localisation audit unavailable at runtime; model flags do not verify source keys")
         }
     }
 
@@ -22091,15 +22079,12 @@ class GameEngine(
     fun runAccessibilityAudit(): String {
         synchronized(stateLock) {
             val a = player.accessibility
-            a.auditedComponents = 48
-            a.hintsWritten = 48
-            a.contrastFailures = if (a.contrastModeEnabled) 0 else 2
-            val ratio = if (a.contrastModeEnabled) 7.2f else 4.6f
-            return Localization.text(
-                language,
-                "♿ تباين ${String.format("%.1f", ratio)}:1 (الحد ${a.minContrastRatio}) · ${a.hintsWritten} تلميح TalkBack · ${a.contrastFailures} إخفاق · هدف لمس ${a.minTouchTargetDp}dp",
-                "♿ Contrast ${String.format("%.1f", ratio)}:1 (min ${a.minContrastRatio}) · ${a.hintsWritten} TalkBack hints · ${a.contrastFailures} failures · ${a.minTouchTargetDp}dp touch targets"
-            )
+            a.auditedComponents = 0
+            a.hintsWritten = 0
+            a.contrastFailures = -1 // Unknown, not zero failures.
+            return Localization.text(language,
+                "الوصولية غير مقاسة: لا فحص TalkBack أو تباين فعلي؛ حد اللمس ${a.minTouchTargetDp}dp هدف لا نتيجة اختبار",
+                "Accessibility unmeasured: no TalkBack or rendered contrast inspection; ${a.minTouchTargetDp}dp is a target, not a test result")
         }
     }
 
@@ -22109,9 +22094,9 @@ class GameEngine(
             player.accessibility.contrastModeEnabled = enabled
             return Localization.text(
                 language,
-                if (enabled) "♿ وضع التباين العالي مفعّل — نصوص وأزرار أوضح"
+                if (enabled) "تفضيل التباين العالي محفوظ؛ التباين المرئي غير مقاس"
                 else "وضع التباين العادي",
-                if (enabled) "♿ High-contrast mode on — clearer text and buttons"
+                if (enabled) "High-contrast preference stored; rendered contrast unmeasured"
                 else "Standard contrast mode"
             )
         }
@@ -22727,17 +22712,15 @@ class GameEngine(
     fun auditRtlLayout(): String {
         synchronized(stateLock) {
             val rtl = player.rtlAudit
-            rtl.layoutsChecked = 18
-            rtl.landscapeRotationChecks += 2
-            rtl.rtlMirrored = 18
-            rtl.misaligned = 0
+            rtl.layoutsChecked = 0
+            rtl.landscapeRotationChecks = 0
+            rtl.rtlMirrored = 0
+            rtl.misaligned = -1 // Unknown until actual layouts are inspected.
             rtl.textDirection = if (language == Language.AR) "RTL" else "LTR"
             rtl.fixesApplied = 0
-            return Localization.text(
-                language,
-                "↔ تدقيق RTL: ${rtl.rtlMirrored}/${rtl.layoutsChecked} تخطيطاً منعكساً صحيحاً · ${rtl.landscapeRotationChecks} تدوير أفقياً · ${rtl.misaligned} خلل",
-                "↔ RTL audit: ${rtl.rtlMirrored}/${rtl.layoutsChecked} layouts mirrored correctly · ${rtl.landscapeRotationChecks} landscape rotations · ${rtl.misaligned} issues"
-            )
+            return Localization.text(language,
+                "تدقيق RTL غير مقاس؛ ${rtl.textDirection} اتجاه مطلوب لا إثبات انعكاس أو تدوير صحيح",
+                "RTL audit unmeasured; ${rtl.textDirection} is requested direction, not verified mirroring or rotation")
         }
     }
 

@@ -94,7 +94,12 @@ object OverlayDialogs {
         onClick: () -> Unit
     ): Button {
         return Button(ctx).apply {
-            this.text = text
+            this.text = text // Native Button exposes its visible text as its accessible name.
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            isFocusable = true
+            val minTargetPx = kotlin.math.ceil(48.0 * resources.displayMetrics.density).toInt()
+            minWidth = minTargetPx
+            minHeight = minTargetPx
             setTextColor(if (enabled) textColor else 0xFF64748B.toInt())
             textSize = 11.5f
             isAllCaps = false

@@ -3823,14 +3823,14 @@ class GalaxyAndGameTest {
 
         // 21. Localisation audit (#971)
         assertTrue(engine.runLocalisationAudit().isNotEmpty())
-        assertTrue(engine.player.localisationAudit.all { it.verified })
+        assertTrue(engine.player.localisationAudit.none { it.verified })
 
         // 22. Accessibility (#972)
         assertTrue(engine.runAccessibilityAudit().isNotEmpty())
-        assertEquals(48, engine.player.accessibility.hintsWritten)
+        assertEquals(0, engine.player.accessibility.hintsWritten)
         assertTrue(engine.setContrastMode(true).isNotEmpty())
         engine.runAccessibilityAudit()
-        assertEquals(0, engine.player.accessibility.contrastFailures)
+        assertEquals(-1, engine.player.accessibility.contrastFailures)
 
         // 23. Schema migration (#973)
         val migrationsBefore = engine.player.saveSchema.migrationsRun
@@ -3977,8 +3977,8 @@ class GalaxyAndGameTest {
 
         // 44. RTL audit (#997)
         assertTrue(engine.auditRtlLayout().isNotEmpty())
-        assertEquals(18, engine.player.rtlAudit.layoutsChecked)
-        assertEquals(0, engine.player.rtlAudit.misaligned)
+        assertEquals(0, engine.player.rtlAudit.layoutsChecked)
+        assertEquals(-1, engine.player.rtlAudit.misaligned)
 
         // 45. Thermal monitor (#998)
         assertTrue(engine.sampleThermalStatus(56f).isNotEmpty())

@@ -423,3 +423,29 @@ voice/probe/solo-sharing contracts. Local scenario data remains for compatibilit
 as authority. Outstanding product debt includes real transport/backend/authentication,
 sharing/deep links, authoritative economy/time/moderation, actual motion recording and
 end-to-end tests on Android hardware. Revisit the ledger when those services exist.
+
+## §11 first pass: accessibility evidence and bounded source checks
+
+Accessibility/RTL runtime audit actions cannot inspect a rendered Android view tree from
+the pure engine. They now report unmeasured/unavailable, reset fabricated counts, and
+use -1 for unknown contrast failures/misalignment rather than zero. Requested direction
+and high-contrast preferences are not verification. Localisation model flags never
+certify source coverage; the runtime action no longer seeds four fictional verified keys.
+
+The shared native dialog Button builder exposes its existing visible text through the
+platform accessibility implementation, explicitly opts into accessibility/focus and sets
+minimum width/height to ceil(48*density). This is limited to that builder, not canvas HUD
+nodes, layout-constrained actual bounds or screen-reader acceptance. TalkBack/device
+verification remains required. No claim is made that a contentDescription alone makes
+custom canvas controls accessible.
+
+scripts/audit_localization.py checks 456 direct literal text(lang, ar, en) pairs in
+Localization.kt for empty values and Arabic letters in English, with a narrow exception
+for the native language name in toggleLang. It is regex-based, not a Kotlin parser;
+dynamic expressions, other files, glossary, punctuation, bidi, clipping and human language
+quality are outside scope. Five Python tests exercise its checks; CI runs both alongside
+project integrity checks and Gradle tests. Three AccessibilityHonestyTest cases ensure
+runtime actions cannot fabricate TalkBack hints, contrast or RTL coverage.
+
+This starts §11 only: actual HUD semantics, keyboard focus, large-font layouts, measured
+contrast, resources migration and human Arabic review are still product debt.
