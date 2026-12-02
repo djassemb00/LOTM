@@ -3679,7 +3679,7 @@ object GalaxyGenerator {
             val a = rng.nextDouble() * (2.0 * PI)
             val d = 8_000.0 + rng.nextDouble() * 32_000.0
             val anchor = center + Vec3d(cos(a) * d, (rng.nextDouble() - 0.5) * 6_000.0, sin(a) * d)
-            val isSniper = i == spawnCount - 1 && spawnCount >= 3
+            val isSniper = false
             // (§5, #422, #423) The elite roll actually happens, at the documented chance.
             val rolledElite = CombatModel.rollElite(eliteChance, rng.nextFloat())
             val rank = when {
@@ -3722,6 +3722,35 @@ object GalaxyGenerator {
                     combatLevel = level,
                     missileSalvo = if (doctrine == CombatDoctrine.MISSILE_BOAT) 2 else 0,
                     fireCooldown = doctrine.fireIntervalSec * (0.75f + rng.nextFloat() * 0.5f)
+                )
+            )
+        }
+        // (§5, #412) The railgun sniper is its own archetype: capping the raider count must
+        // not make a whole enemy behaviour disappear from a dangerous system.
+        if (count >= 3) {
+            val a = rng.nextDouble() * (2.0 * PI)
+            val posS = center + Vec3d(cos(a) * 26_000.0, 1_800.0, sin(a) * 26_000.0)
+            enemies.add(
+                EnemyShip(
+                    id = "${prefix}_sniper",
+                    nameAr = "قناص ريلغن",
+                    nameEn = "Railgun Sniper",
+                    pos = posS,
+                    hp = CombatModel.enemyStats(EnemyRank.SNIPER, level).maxHp,
+                    maxHp = CombatModel.enemyStats(EnemyRank.SNIPER, level).maxHp,
+                    shield = CombatModel.enemyStats(EnemyRank.SNIPER, level).maxShield,
+                    maxShield = CombatModel.enemyStats(EnemyRank.SNIPER, level).maxShield,
+                    scaleMeters = 16f,
+                    isBoss = false,
+                    bountyCredits = CombatModel.combatReward(300, level, EnemyRank.SNIPER),
+                    homeAnchor = posS,
+                    patrolAngle = rng.nextFloat() * 6.28f,
+                    faction = EnemyFaction.PIRATE,
+                    rank = EnemyRank.SNIPER,
+                    isSniper = true,
+                    doctrine = CombatDoctrine.SNIPER,
+                    combatLevel = level,
+                    fireCooldown = 2.1f
                 )
             )
         }

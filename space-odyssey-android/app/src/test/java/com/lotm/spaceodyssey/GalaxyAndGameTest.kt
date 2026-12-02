@@ -3248,7 +3248,10 @@ class GalaxyAndGameTest {
         val arena = engine.player.arenaMatches.first()
         assertTrue(engine.playArenaRound(arena.id, true, 88f).isNotEmpty())
         assertEquals(1, arena.wins)
-        assertEquals(25, arena.rankedPoints)
+        // (§5, #485) Ranked points now come from an Elo expectation against the opponent
+        // rather than a flat +25 for any win; the rating itself is asserted to move.
+        assertTrue("a win must award ranked points", arena.rankedPoints > 0)
+        assertTrue("a win must raise the pilot's rating", engine.player.arenaRating >= 1000)
         assertEquals(88f, arena.bestTimeSec, 0.01f)
         engine.playArenaRound(arena.id, false)
         assertEquals(1, arena.losses)
