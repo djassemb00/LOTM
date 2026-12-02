@@ -2272,6 +2272,21 @@ class PlayerState {
     var certificate: ExplorerCertificate = ExplorerCertificate("cert_100k", "نادي المائة ألف سنة ضوئية", "100,000 ly Club")
     var reputationStore: MutableList<ReputationStoreItem> = mutableListOf()
     var codexCategories: MutableList<CodexCategory> = mutableListOf()
+    // ---- §7 narrative state ----
+    /** (§7, #625, #626) Codex entries actually unlocked, so the body text can be read. */
+    val discoveredCodexIds: MutableSet<String> = LinkedHashSet()
+    /** (§7, #621, #622) Glyphs the player has learned; mastery unlocks a translation. */
+    val learnedGlyphs: MutableSet<String> = LinkedHashSet()
+    /** (§7, #687) The pilot's log, dated. */
+    val journal: MutableList<JournalEntry> = mutableListOf()
+    /** (§7, #683) Encounters with the personal rival, which drive the vendetta stages. */
+    var rivalEncounters: Int = 0
+    /** (§7, #686) Deaths this run, for the IRONMAN recounting. */
+    var deathCount: Int = 0
+    /** (§7, #668) Riddles already solved. */
+    val solvedRiddles: MutableSet<String> = LinkedHashSet()
+    /** (§7, #636) Last GalNet item read, so the feed is not re-shown as new. */
+    var lastNewsId: String = ""
     var rareUniquesFound: MutableList<String> = mutableListOf()
     var skillChallenges: MutableList<SkillChallenge> = mutableListOf()
     var milestones: MutableList<Milestone> = mutableListOf()
@@ -4588,7 +4603,10 @@ class StoryChapter(
     var objectiveTarget: Int = 1,
     val rewardCredits: Int = 1_200,
     val rewardXp: Int = 250,
-    var cinematicPlayed: Boolean = false
+    var cinematicPlayed: Boolean = false,
+    /** (§7, #601, #602) The written act this chapter belongs to. */
+    var actIndex: Int = 1,
+    var actTitleEn: String = ""
 )
 
 /** (#652, #696) In-engine cutscene script: camera keyframes + voice lines. */

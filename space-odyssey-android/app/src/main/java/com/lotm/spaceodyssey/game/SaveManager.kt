@@ -1579,6 +1579,33 @@ object SaveManager {
         }
         root.put("prgCodex", prgCodexArr)
 
+        // (§7, #625, #626) Which codex pages were unlocked, so the text is still readable
+        // after a reload instead of reverting to a bare counter.
+        val codexIdsArr = JSONArray()
+        for (id in player.discoveredCodexIds) codexIdsArr.put(id)
+        root.put("s7CodexIds", codexIdsArr)
+
+        // (§7, #621, #687, #668) Glyphs, the journal and solved riddles are progress too.
+        val glyphsArr = JSONArray()
+        for (id in player.learnedGlyphs) glyphsArr.put(id)
+        root.put("s7Glyphs", glyphsArr)
+        val solvedArr = JSONArray()
+        for (id in player.solvedRiddles) solvedArr.put(id)
+        root.put("s7Riddles", solvedArr)
+        val journalArr = JSONArray()
+        for (e in player.journal) {
+            journalArr.put(JSONObject().apply {
+                put("day", e.day)
+                put("kind", e.kind.name)
+                put("ar", e.textAr)
+                put("en", e.textEn)
+            })
+        }
+        root.put("s7Journal", journalArr)
+        root.put("s7Rival", player.rivalEncounters)
+        root.put("s7Deaths", player.deathCount)
+        root.put("s7News", player.lastNewsId)
+
         val prgMilestoneArr = JSONArray()
         for (m in player.milestones) {
             prgMilestoneArr.put(JSONObject().apply {
@@ -3910,6 +3937,37 @@ object SaveManager {
                 c.discoveredEntries = o.optInt("found", 0).coerceIn(0, c.totalEntries)
             }
         }
+        root.optJSONArray("s7CodexIds")?.let { arr ->
+            player.discoveredCodexIds.clear()
+            for (i in 0 until arr.length()) arr.optString(i)?.takeIf { it.isNotBlank() }?.let { player.discoveredCodexIds.add(it) }
+        }
+        root.optJSONArray("s7Glyphs")?.let { arr ->
+            player.learnedGlyphs.clear()
+            for (i in 0 until arr.length()) arr.optString(i)?.takeIf { it.isNotBlank() }?.let { player.learnedGlyphs.add(it) }
+        }
+        root.optJSONArray("s7Riddles")?.let { arr ->
+            player.solvedRiddles.clear()
+            for (i in 0 until arr.length()) arr.optString(i)?.takeIf { it.isNotBlank() }?.let { player.solvedRiddles.add(it) }
+        }
+        root.optJSONArray("s7Journal")?.let { arr ->
+            player.journal.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val kind = runCatching { JournalKind.valueOf(o.optString("kind")) }.getOrDefault(JournalKind.STORY)
+                player.journal.add(
+                    JournalEntry(
+                        id = "j_${o.optInt("day", 0)}_${kind.name}_$i",
+                        day = o.optInt("day", 0),
+                        kind = kind,
+                        textAr = o.optString("ar"),
+                        textEn = o.optString("en")
+                    )
+                )
+            }
+        }
+        player.rivalEncounters = root.optInt("s7Rival", 0)
+        player.deathCount = root.optInt("s7Deaths", 0)
+        player.lastNewsId = root.optString("s7News", "")
         root.optJSONArray("prgMilestones")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue

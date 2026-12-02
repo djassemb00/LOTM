@@ -4952,6 +4952,245 @@ class GameEngine(
         )
     }
 
+    // =========================================================================
+    // §7 (601–700) Story, content and discovery
+    // =========================================================================
+
+    /** (§7, #601, #602) What act the current chapter belongs to. */
+    fun currentActReport(): String {
+        val chapter = player.storyChapters.firstOrNull { it.unlocked && !it.completed }
+            ?: player.storyChapters.lastOrNull()
+            ?: return Localization.text(language, "لا فصول", "No chapters")
+        val act = NarrativeModel.actForChapter(chapter.index)
+        return Localization.text(
+            language,
+            "${act.titleAr}\n${act.premiseAr}\nالذروة: ${act.climaxAr}",
+            "${act.titleEn}\n${act.premiseEn}\nClimax: ${act.climaxEn}"
+        )
+    }
+
+    /** (§7, #610, #650, #651) What is left after the last chapter. */
+    fun postEndingReport(): String = NarrativeModel.postEndingActivities
+        .joinToString("\n") { "· $it" }
+
+    /** (§7, #617, #618) A path changes what is offered and what is closed. */
+    fun storyPathReport(): String {
+        val focus = NarrativeModel.pathContentFocus(player.storyPath)
+        val locked = NarrativeModel.pathLockedContent(player.storyPath)
+        return Localization.text(
+            language,
+            "المسار: ${player.storyPath.name}\nيفتح: $focus\nيُغلق: ${locked.joinToString(", ").ifEmpty { "لا شيء" }}",
+            "Path: ${player.storyPath.name}\nOpens: $focus\nCloses: ${locked.joinToString(", ").ifEmpty { "nothing" }}"
+        )
+    }
+
+    // ---- Codex with text (#624–#628) ----
+
+    /** (§7, #626) Read an entry the player has actually found. */
+    fun readCodexEntry(entryId: String): String {
+        val entry = NarrativeModel.codex.firstOrNull { it.id == entryId }
+            ?: return Localization.text(language, "مدخل غير موجود", "No such entry")
+        if (!player.discoveredCodexIds.contains(entryId)) {
+            return Localization.text(language, "لم تكتشف هذا المدخل بعد", "You have not discovered this entry yet")
+        }
+        val illustration = NarrativeModel.illustrationFor(entryId) ?: "-"
+        return Localization.text(
+            language,
+            "${entry.titleAr}\n${entry.bodyAr}\n🖼 $illustration",
+            "${entry.titleEn}\n${entry.bodyEn}\n🖼 $illustration"
+        )
+    }
+
+    /** (§7, #628) List the entries unlocked so far, so discovery and codex connect. */
+    fun discoveredCodexReport(): String {
+        val found = player.discoveredCodexIds.toList()
+        if (found.isEmpty()) return Localization.text(language, "لم تُكتشف مداخل بعد", "No entries discovered yet")
+        return found.joinToString("\n") { id ->
+            NarrativeModel.codex.firstOrNull { it.id == id }?.let { Localization.text(language, it.titleAr, it.titleEn) } ?: id
+        }
+    }
+
+    // ---- Discoveries (#629–#632, #671–#675) ----
+
+    /** (§7, #629) What can be found where, from the planet's own seed. */
+    fun planetDiscoveries(planetSeed: Long, radiusKm: Double): List<Discovery> =
+        NarrativeModel.discoveriesOnPlanet(planetSeed, radiusKm)
+
+    /** (§7, #631) Contacting alien life is a decision with a risk and a payoff. */
+    fun contactBiology(aggression: Float, takeSamples: Boolean): String {
+        val (risk, value) = NarrativeModel.biologyContactRisk(aggression, containment = !takeSamples)
+        if (takeSamples) {
+            // (#632) Sampling a pristine world is recorded as an impact on it, not a free win.
+            val contamination = NarrativeModel.biologyImpact(1, planetPristine = risk > 0.25f)
+            player.credits = MarketModel.safeAdd(player.credits.toLong(), value).toInt()
+            addJournalEntry(JournalKind.DISCOVERY, "أخذت عينات حيوية بقيمة $value CR", "Took biology samples worth $value CR")
+            return Localization.text(
+                language,
+                "🧫 عينات بقيمة $value CR — خطر تلوث ${(risk * 100).toInt()}٪ · $contamination",
+                "🧫 Samples worth $value CR — contamination risk ${(risk * 100).toInt()}% · $contamination"
+            )
+        }
+        return Localization.text(
+            language,
+            "🔬 مسح غير تدخلي — أثر ${NarrativeModel.biologyImpact(0, true)}",
+            "🔬 Non-invasive survey — ${NarrativeModel.biologyImpact(0, true)}"
+        )
+    }
+
+    /** (§7, #673, #675) A derelict answers when hailed. */
+    fun hailDerelict(nameEn: String, yearsDrifting: Int, crewLost: Int): String {
+        val log = NarrativeModel.derelictLog(nameEn, yearsDrifting, crewLost)
+        addJournalEntry(JournalKind.DISCOVERY, log.lastTransmissionAr, log.lastTransmissionEn)
+        return Localization.text(
+            language,
+            "📡 ${log.nameEn} (${log.yearsDrifting} سنة)\n«${log.lastTransmissionAr}»",
+            "📡 ${log.nameEn} (${log.yearsDrifting} years)\n\"${log.lastTransmissionEn}\""
+        )
+    }
+
+    /** (§7, #672) A monument only opens for a correct sequence. */
+    fun scanMonument(scanStrength: Float, correctSequence: Boolean): String =
+        NarrativeModel.monumentResponse(scanStrength, correctSequence)
+
+    // ---- Stations, news and the cult (#633–#638, #663, #693) ----
+
+    /** (§7, #633, #693) The story of the station you are docked at. */
+    fun stationStoryReport(): String {
+        val st = currentSystem().stations.firstOrNull()
+            ?: return Localization.text(language, "لا محطة هنا", "No station here")
+        val story = NarrativeModel.stationStoryFor(st.specialization)
+        return Localization.text(
+            language,
+            "📜 ${story.titleAr}\n${story.bodyAr}\n— ${story.npcNameAr}",
+            "📜 ${story.titleEn}\n${story.bodyEn}\n— ${story.npcNameEn}"
+        )
+    }
+
+    /** (§7, #636, #637, #694) GalNet publishes something, and it differs by system. */
+    fun galnetReport(): String {
+        val sys = currentSystem()
+        val news = NarrativeModel.newsHeadline(
+            sys.nameAr, sys.nameEn, sys.econState, sys.dangerLevel, sys.controllingFaction
+        )
+        player.lastNewsId = news.id
+        return Localization.text(
+            language,
+            "${news.headlineAr}\n${news.bodyAr}",
+            "${news.headlineEn}\n${news.bodyEn}"
+        )
+    }
+
+    /** (§7, #638) A player column, written from real market data. */
+    fun publishPlayerColumn(): String {
+        val sys = currentSystem()
+        // (#638) A column about a price has to cite the price the station is actually paying.
+        val st = sys.stations.firstOrNull()
+        val price = if (st == null) 38L
+        else marketPrice(st, ResourceType.HYDRO_FOOD, sys.econState, sys.starKind).toLong()
+        val column = NarrativeModel.playerColumn(player.dossier.callsign.ifBlank { "CMDR" }, sys.nameEn, price)
+        return Localization.text(language, column.bodyAr, column.bodyEn)
+    }
+
+    // ---- Language, riddles, rivals (#621, #622, #668–#670, #682, #683) ----
+
+    /** (§7, #621, #622) Learning glyphs unlocks a translation that is otherwise noise. */
+    fun learnGlyph(glyphId: String): String {
+        val glyph = NarrativeModel.glyphs.firstOrNull { it.id == glyphId }
+            ?: return Localization.text(language, "رمز غير معروف", "Unknown glyph")
+        player.learnedGlyphs.add(glyphId)
+        val count = NarrativeModel.knownGlyphCount(player.learnedGlyphs)
+        val unlocked = NarrativeModel.translationUnlocked(player.learnedGlyphs)
+        return Localization.text(
+            language,
+            "${glyph.symbol} ${glyph.meaningAr} (${glyph.phonetic}) — تعلمت $count/${NarrativeModel.glyphs.size}${if (unlocked) " · الترجمة متاحة" else ""}",
+            "${glyph.symbol} ${glyph.meaningEn} (${glyph.phonetic}) — learned $count/${NarrativeModel.glyphs.size}${if (unlocked) " · translation available" else ""}"
+        )
+    }
+
+    /** (§7, #669, #670) Riddles are solved by the answer and the clues, not a counter. */
+    fun attemptRiddle(riddleId: String, answer: String): String {
+        val riddle = NarrativeModel.riddles.firstOrNull { it.id == riddleId }
+            ?: return Localization.text(language, "لغز غير معروف", "Unknown riddle")
+        if (player.solvedRiddles.contains(riddleId)) {
+            return Localization.text(language, "حُلّ هذا اللغز سابقاً", "This riddle is already solved")
+        }
+        val result = NarrativeModel.solveRiddle(riddle, answer, player.discoveredCodexIds)
+        if (result.solved) {
+            player.solvedRiddles.add(riddleId)
+            player.credits = MarketModel.safeAdd(player.credits.toLong(), result.rewardCredits.toLong()).toInt()
+            addJournalEntry(JournalKind.STORY, "حلّيت لغز ${riddle.id}", "Solved the ${riddle.id} riddle")
+            soundEngine?.playScanComplete()
+        }
+        return Localization.text(
+            language,
+            "${result.message}${if (result.solved) " +${result.rewardCredits} CR" else ""}",
+            "${result.message}${if (result.solved) " +${result.rewardCredits} CR" else ""}"
+        )
+    }
+
+    /** (§7, #682, #683) The rival thread advances, and speaks differently at each stage. */
+    fun meetRival(rivalNameEn: String): String {
+        player.rivalEncounters += 1
+        val stage = NarrativeModel.rivalStage(player.rivalEncounters)
+        addJournalEntry(JournalKind.COMBAT, "لقاء مع $rivalNameEn (${stage.name})", "Encounter with $rivalNameEn (${stage.name})")
+        return NarrativeModel.rivalDialogue(stage, rivalNameEn)
+    }
+
+    // ---- Faction reaction, death, journal (#679, #680, #684–#689) ----
+
+    /** (§7, #679, #680) A standing change is narrated by the faction that made it. */
+    fun factionReactionFor(delta: Int): String {
+        val reaction = NarrativeModel.factionReaction(currentSystem().controllingFaction, delta)
+        return Localization.text(language, reaction.textAr, reaction.textEn)
+    }
+
+    /** (§7, #684, #685) A death screen that says what happened and what survives. */
+    fun deathSceneReport(causeEn: String): String {
+        val scene = NarrativeModel.deathEpitaph(causeEn, player.visitedSeeds.size, player.credits.toLong())
+        player.deathCount += 1
+        addJournalEntry(
+            JournalKind.DEATH,
+            "${scene.summaryAr} · $causeEn",
+            "${scene.summaryEn} · $causeEn"
+        )
+        // (#685) Cause, the line the beacon sends, and what is lost — all three, not a title.
+        return Localization.text(
+            language,
+            "${scene.summaryAr}
+${scene.lineEn}
+$causeEn",
+            "${scene.summaryEn}
+${scene.lineEn}
+$causeEn"
+        )
+    }
+
+    /** (§7, #686) An IRONMAN run ends with a recounting. */
+    fun ironmanEpilogueReport(): String = NarrativeModel.ironmanEpilogue(
+        systemsVisited = player.visitedSeeds.size,
+        deaths = player.deathCount,
+        discoveries = player.discoveredCodexIds.size
+    )
+
+    /** (§7, #687) The pilot's log. */
+    fun addJournalEntry(kind: JournalKind, textAr: String, textEn: String) {
+        player.journal.add(NarrativeModel.journalEntry(player.campaignDay, kind, textAr, textEn))
+        while (player.journal.size > 100) player.journal.removeAt(0)
+    }
+
+    fun journalReport(limit: Int = 8): String {
+        if (player.journal.isEmpty()) return Localization.text(language, "السجل فارغ", "The journal is empty")
+        return player.journal.takeLast(limit).joinToString("\n") { entry ->
+            "· [${entry.day}] ${Localization.text(language, entry.textAr, entry.textEn)}"
+        }
+    }
+
+    /** (§7, #698, #699, #700) Honest status and the written roadmap. */
+    fun narrativeRoadmapReport(): String = NarrativeModel.roadmap
+        .joinToString("\n") { "${it.version} ${Localization.text(language, it.titleAr, it.titleEn)} — ${it.noteAr}" }
+
+    fun translationStatusReport(): String = NarrativeModel.translationStatus()
+
     /** (§6, #600) The section states plainly what has not been validated. */
     fun usabilityStatus(): String = UiModel.usabilityValidationStatus()
 
@@ -12479,7 +12718,11 @@ class GameEngine(
                     rewardXp = 180 + i * 25,
                     objectiveTarget = 1 + (i % 3),
                     objectiveAr = "أكمل ${1 + (i % 3)} مهام من مسار القصة",
-                    objectiveEn = "Complete ${1 + (i % 3)} story contracts"
+                    objectiveEn = "Complete ${1 + (i % 3)} story contracts",
+                    // (§7, #601, #602) Each chapter now belongs to a written act, so
+                    // `chaptersTotal` refers to a spine the player can read.
+                    actIndex = NarrativeModel.actForChapter(i).index,
+                    actTitleEn = NarrativeModel.actForChapter(i).titleEn
                 )
             )
         }
@@ -17514,7 +17757,18 @@ class GameEngine(
             if (cat.discoveredEntries < cat.totalEntries) cat.discoveredEntries++
             player.codexEntriesDiscovered += 1
             soundEngine?.playScanComplete()
+            // (§7, #625, #626) A discovery now unlocks a page with text behind it. The
+            // counter used to move with nothing to read.
+            val entry = NarrativeModel.nextCodexEntry(categoryId, cat.discoveredEntries - 1)
+            if (entry != null) player.discoveredCodexIds.add(entry.id)
             val overall = player.codexCategories.map { it.pct }.average()
+            if (entry != null) {
+                return Localization.text(
+                    language,
+                    "📖 ${entry.titleAr}\n${entry.bodyAr}\n(الموسوعة: ${cat.nameAr} ${cat.discoveredEntries}/${cat.totalEntries} · ${overall.toInt()}%)",
+                    "📖 ${entry.titleEn}\n${entry.bodyEn}\n(Codex: ${cat.nameEn} ${cat.discoveredEntries}/${cat.totalEntries} · ${overall.toInt()}%)"
+                )
+            }
             return Localization.text(
                 language,
                 "الموسوعة: ${cat.nameAr} ${cat.discoveredEntries}/${cat.totalEntries} · الإكمال الكلي ${overall.toInt()}%",
