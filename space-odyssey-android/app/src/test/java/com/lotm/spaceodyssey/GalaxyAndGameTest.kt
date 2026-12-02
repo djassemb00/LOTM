@@ -3783,7 +3783,7 @@ class GalaxyAndGameTest {
         assertEquals(1, engine.player.jsonBackup.exportedCount)
         assertTrue(engine.importJsonBackup("not-json").contains("Invalid"))
         assertFalse(engine.player.jsonBackup.lastImportValid)
-        assertTrue(engine.importJsonBackup("{\"credits\":1,\"level\":1,\"sysSeed\":1001}").isNotEmpty())
+        assertTrue(engine.importJsonBackup("{\"credits\":1,\"level\":1,\"sysSeed\":1001,\"lang\":\"EN\"}").isNotEmpty())
         assertTrue(engine.player.jsonBackup.lastImportValid)
 
         // 16. EGL context resilience (#966)
