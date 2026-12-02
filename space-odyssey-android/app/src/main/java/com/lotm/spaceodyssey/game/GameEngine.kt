@@ -18885,7 +18885,7 @@ class GameEngine(
         synchronized(stateLock) {
             val seats = pilotCount.coerceIn(1, 4)
             player.netTransport = transport
-            player.networkOnline = transport != NetTransport.OFFLINE
+            player.networkOnline = false // Requested transport is a simulation preference only.
             player.soloMode = false
             player.sessionCode = "WING-" + (currentSystem().seed % 9_000 + 1_000)
             player.netPilots.clear()
@@ -18920,8 +18920,8 @@ class GameEngine(
             soundEngine?.playUiVoice(UiVoiceKind.CONFIRM)
             return Localization.text(
                 language,
-                "بدأ سرب الطيران (${player.netPilots.size}/4) عبر ${transport.nameAr} — رمز الجلسة ${player.sessionCode}",
-                "Wing session started (${player.netPilots.size}/4) over ${transport.nameEn} — code ${player.sessionCode}"
+                "محاكاة محلية — لا اتصال شبكي. بدأ سرب الطيران (${player.netPilots.size}/4) عبر ${transport.nameAr} — رمز الجلسة ${player.sessionCode}",
+                "Local simulation — no network connection. Wing session started (${player.netPilots.size}/4) over ${transport.nameEn} — code ${player.sessionCode}"
             )
         }
     }
@@ -18929,6 +18929,11 @@ class GameEngine(
     /** (#901, #905) Adds a pilot to the live session. */
     fun joinPilot(callsign: String, latencyMs: Int = 55): String {
         synchronized(stateLock) {
+            val normalized = callsign.trim()
+            if (normalized.length !in 2..24 || normalized.any { !it.isLetterOrDigit() && it !in "-_ " } ||
+                player.netPilots.any { it.callsign.equals(normalized, ignoreCase = true) }) {
+                return Localization.text(language, "اسم طيار غير صالح أو مكرر", "Invalid or duplicate callsign")
+            }
             if (player.netPilots.size >= 4) {
                 return Localization.text(language, "السرب مكتمل (4 طيارين)", "Wing is full (4 pilots)")
             }
@@ -18936,14 +18941,14 @@ class GameEngine(
             player.netPilots.add(
                 NetPilot(
                     id = id,
-                    callsign = callsign.ifBlank { "CMDR-${player.netPilots.size + 1}" },
+                    callsign = normalized,
                     systemSeed = currentSystem().seed,
-                    latencyMs = latencyMs,
+                    latencyMs = latencyMs.coerceIn(0, 10_000),
                     roleAr = "جناح ${player.netPilots.size}",
                     roleEn = "Wing ${player.netPilots.size}"
                 )
             )
-            player.networkOnline = true
+            player.networkOnline = false // Local simulation has no transport connection.
             if (player.netTransport == NetTransport.OFFLINE) player.netTransport = NetTransport.ONLINE
             return Localization.text(
                 language,
@@ -18979,8 +18984,8 @@ class GameEngine(
             }
             return Localization.text(
                 language,
-                "السرب ${player.netPilots.size}/4 · ${player.netTransport.nameAr}: $pilots",
-                "Wing ${player.netPilots.size}/4 · ${player.netTransport.nameEn}: $pilots"
+                "محاكاة محلية · السرب ${player.netPilots.size}/4 · ${player.netTransport.nameAr}: $pilots",
+                "Local simulation · Wing ${player.netPilots.size}/4 · ${player.netTransport.nameEn}: $pilots"
             )
         }
     }
@@ -19205,7 +19210,7 @@ class GameEngine(
         synchronized(stateLock) {
             player.sessionPrivacy = SessionPrivacy.OPEN
             player.soloMode = false
-            player.networkOnline = true
+            player.networkOnline = false // Local simulation has no transport connection.
             if (player.netTransport == NetTransport.OFFLINE) player.netTransport = NetTransport.ONLINE
             player.openPlayEncountered += 1
             player.netGhostShips += 1
@@ -19812,7 +19817,7 @@ class GameEngine(
                 systemEn = sys.nameEn
             )
             player.rescueCalls.add(call)
-            player.networkOnline = true
+            player.networkOnline = false // Local simulation has no transport connection.
             player.notifications.queue.add(
                 NotificationEntry(
                     id = "ntf_rescue_${player.rescueCalls.size}",
@@ -21055,18 +21060,9 @@ class GameEngine(
         synchronized(stateLock) {
             val report = player.behaviourReports.firstOrNull { it.id == reportId }
                 ?: return Localization.text(language, "التقرير غير موجود", "Report not found")
-            if (report.reviewed) return Localization.text(language, "التقرير مُراجع بالفعل", "Report already reviewed")
-            report.reviewed = true
-            report.upheld = true
-            report.penaltyPoints = 25
-            player.conduct.reportsAgainst += 1
-            player.conduct.scorePct = (player.conduct.scorePct - 3f).coerceAtLeast(40f)
-            if (player.conduct.scorePct <= 40f) player.conduct.dockingPrivilegesRevoked = true
-            return Localization.text(
-                language,
-                "⚖ تأييد التقرير ضد ${report.accusedCallsign} — ${report.penaltyPoints} نقطة جزاء · نقاط السلوك ${player.conduct.scorePct.toInt()}%",
-                "⚖ Report upheld against ${report.accusedCallsign} — ${report.penaltyPoints} penalty points · conduct ${player.conduct.scorePct.toInt()}%"
-            )
+            return Localization.text(language,
+                "تقرير محلي فقط؛ لا جهة مراجعة أو عقوبات متصلة",
+                "Local report only; no moderation service or online penalties")
         }
     }
 
@@ -21090,7 +21086,7 @@ class GameEngine(
             player.crossPlayEnabled = enabled
             if (enabled && player.netTransport == NetTransport.OFFLINE) {
                 player.netTransport = NetTransport.CROSS_PLATFORM
-                player.networkOnline = true
+                player.networkOnline = false // Local simulation has no transport connection.
             }
             return Localization.text(
                 language,
@@ -21182,22 +21178,15 @@ class GameEngine(
     fun publishWebPortal(enabled: Boolean = true): String {
         synchronized(stateLock) {
             val portal = player.webPortal
-            portal.enabled = enabled
-            if (!enabled) {
-                return Localization.text(language, "بوابة الويب مغلقة — بياناتك خاصة", "Web portal off — your data stays private")
-            }
-            portal.publishedMap = true
-            portal.publishedDiscoveries = true
-            portal.publishedStats = true
-            portal.lastPublishDay = player.campaignDay
-            portal.mapCodes = player.coordinateLinks.size
-            portal.shareQrReady = true
-            portal.views += 1
-            return Localization.text(
-                language,
-                "🌐 البوابة العامة جاهزة: ${portal.url} — الخريطة والاكتشافات والإحصاءات (رمز QR جاهز)",
-                "🌐 Public portal ready: ${portal.url} — map, discoveries and stats (QR ready)"
-            )
+            portal.enabled = false
+            portal.url = ""
+            portal.publishedMap = false
+            portal.publishedDiscoveries = false
+            portal.publishedStats = false
+            portal.shareQrReady = false
+            return Localization.text(language,
+                "النشر غير متاح: لا خدمة بوابة ويب مهيأة",
+                "Publishing unavailable: no web portal service configured")
         }
     }
 
@@ -23939,7 +23928,7 @@ class GameEngine(
                 identityShareReady = player.pilotIdCard.generated
             ),
             networkHud = NetworkHudSnapshot(
-                online = player.networkOnline || player.netTransport != NetTransport.OFFLINE,
+                online = player.networkOnline,
                 transport = player.netTransport,
                 privacy = player.sessionPrivacy,
                 sessionCode = player.sessionCode,

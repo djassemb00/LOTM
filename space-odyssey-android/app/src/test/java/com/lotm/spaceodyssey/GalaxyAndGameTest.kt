@@ -3213,7 +3213,7 @@ class GalaxyAndGameTest {
         val wingMsg = engine.startWingSession(3, NetTransport.ONLINE)
         assertTrue(wingMsg.isNotEmpty())
         assertEquals(3, engine.player.netPilots.size)
-        assertTrue(engine.player.networkOnline)
+        assertFalse(engine.player.networkOnline)
         assertTrue(engine.player.sessionCode.startsWith("WING-"))
         assertTrue(engine.wingReport().isNotEmpty())
         assertTrue(engine.joinPilot("LYRA-9", 95).isNotEmpty())
@@ -3562,8 +3562,8 @@ class GalaxyAndGameTest {
         assertTrue(engine.fileBehaviourReport("TROLL-1", "GRIEFING", "Grief", "Grief").isNotEmpty())
         val report = engine.player.behaviourReports.last()
         assertTrue(engine.reviewBehaviourReport(report.id).isNotEmpty())
-        assertTrue(report.upheld)
-        assertEquals(25, report.penaltyPoints)
+        assertFalse(report.upheld)
+        assertEquals(0, report.penaltyPoints)
         val scoreBefore = engine.player.conduct.scorePct
         assertTrue(engine.commendPilot("KESTREL-3").isNotEmpty())
         assertTrue(engine.player.conduct.scorePct >= scoreBefore)
@@ -3592,8 +3592,8 @@ class GalaxyAndGameTest {
 
         // 47. Web portal (#950)
         assertTrue(engine.publishWebPortal(true).isNotEmpty())
-        assertTrue(engine.player.webPortal.enabled)
-        assertTrue(engine.player.webPortal.publishedMap)
+        assertFalse(engine.player.webPortal.enabled)
+        assertFalse(engine.player.webPortal.publishedMap)
         assertTrue(engine.publishWebPortal(false).isNotEmpty())
         assertFalse(engine.player.webPortal.enabled)
 

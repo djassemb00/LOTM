@@ -6838,7 +6838,7 @@ class WingRadarBlip(
 /** (#950) Public web portal mirror. */
 class WebPortalState(
     var enabled: Boolean = false,
-    var url: String = "https://lotm.app/cmdr",
+    var url: String = "",
     var publishedMap: Boolean = false,
     var publishedDiscoveries: Boolean = false,
     var publishedStats: Boolean = false,

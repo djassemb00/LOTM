@@ -276,3 +276,25 @@ and release, audible loop seams, media-volume/ringer policy, Bluetooth delay, an
 use. Measure sync against a shared timestamp before calling it A/V correction. Composed
 assets must add provenance/licensing and missing-asset validation; a final limiter and
 true spatial rendering need their own implementation and listening tests.
+
+## §10 network product decision (851–900): local prototype only
+
+This build has no multiplayer transport or backend. Wing pilots, races, friends,
+leaderboards, cloud slots and economy data are local simulation, not other people.
+Do not market the build as online multiplayer, cloud backup, moderation, Google Play
+Games integration or public website hosting. Adding INTERNET permission alone would
+not implement any of these services. The network dialog now displays this boundary.
+
+Initial hardening: simulated session actions cannot set `networkOnline` true, the HUD
+no longer infers connectivity from a requested transport enum, and loading a save
+cannot restore a connection. Callsigns are trimmed, bounded to 2–24 letters/digits,
+spaces, hyphens or underscores, and checked case-insensitively for duplicates.
+Local conduct reports cannot be upheld by their author or impose moderation penalties.
+Publishing without a portal backend clears publication/QR flags and returns unavailable;
+the invented default public URL has been removed.
+
+This is an initial pass, NOT closure of §10: other action strings still claim remote
+services, PlayGames/cross-play state is still simulated, and legacy save publication
+flags need migration. Deep links, sharing, authentication, authoritative validation,
+real transport and integration tests remain unimplemented. `NetworkHonestyTest` covers
+only the hardened local contracts. No network delivery is asserted by these tests.

@@ -5564,6 +5564,10 @@ object OverlayDialogs {
             layoutDirection = if (lang == Language.AR) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
         root.addView(makeText(ctx, Localization.btnNetworkTitle(lang), 16f, 0xFF38BDF8.toInt(), true))
+        root.addView(makeText(ctx, Localization.text(lang,
+            "تجربة محلية فقط: الطيارون والنتائج والسحابة محاكاة؛ لا اتصال بلاعبين أو خادم.",
+            "LOCAL SIMULATION ONLY: pilots, scores and cloud are local; no players or server are connected."),
+            13f, 0xFFFBBF24.toInt(), true))
         val statusTv = makeText(ctx, "", 11.5f, 0xFF94A3B8.toInt())
         root.addView(statusTv)
         val infoTv = makeText(ctx, "", 11f, 0xFF34D399.toInt())

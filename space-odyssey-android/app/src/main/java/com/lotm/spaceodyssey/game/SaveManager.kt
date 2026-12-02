@@ -3533,7 +3533,7 @@ object SaveManager {
         engine.ensureCloudSaves()
         engine.ensureLeaderboards()
         engine.ensureCommunityGoals()
-        player.networkOnline = root.optBoolean("netOnline", false)
+        player.networkOnline = false // Connectivity cannot be restored from a save.
         player.netTransport = NetTransport.entries.firstOrNull { it.name == root.optString("netTransport", "OFFLINE") }
             ?: NetTransport.OFFLINE
         player.sessionPrivacy = SessionPrivacy.entries.firstOrNull { it.name == root.optString("netPrivacy", "SOLO") }
