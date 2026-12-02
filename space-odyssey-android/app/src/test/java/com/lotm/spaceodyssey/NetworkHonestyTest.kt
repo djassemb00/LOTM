@@ -220,4 +220,67 @@ class NetworkHonestyTest {
             .contains("not sent to a moderation service"))
         assertFalse(e.player.behaviourReports.last().reviewed)
     }
+
+    @Test fun beaconsAndTradesDiscloseLocalMessagesAndNoEscrow() {
+        val e = engine()
+        assertTrue(e.dropGhostBeacon("test", "test").contains("not transmitted"))
+        assertTrue(e.scanGhostBeacons().contains("Local sample"))
+        assertTrue(e.readGhostBeacon(e.player.ghostBeacons.first().id).contains("Local sample"))
+        e.player.credits = 100_000
+        val credits = e.player.credits
+        assertTrue(e.proposeTrade("FICTIONAL", 100, 200).contains("no funds reserved"))
+        val offer = e.player.tradeOffers.last()
+        assertFalse(offer.escrowSecured)
+        assertEquals(credits, e.player.credits)
+        assertTrue(e.declineTrade(offer.id).contains("no funds were reserved"))
+        assertEquals(credits, e.player.credits)
+    }
+
+    @Test fun bountyIsExplicitlyASelfFundedLocalRefundNotVerifiedCombat() {
+        val e = engine()
+        e.player.credits = 100_000
+        assertTrue(e.postPlayerBounty("FICTIONAL", 10_000, "test", "test").contains("Local simulation"))
+        val id = e.player.playerBounties.last().id
+        assertTrue(e.claimPlayerBounty(id).contains("refunded your own"))
+        assertEquals(100_000, e.player.credits)
+        e.claimPlayerBounty(id)
+        assertEquals(100_000, e.player.credits)
+    }
+
+    @Test fun fictionalRescueCannotRepeatFuelRewardsOrClaimMessageDelivery() {
+        val e = engine()
+        e.player.fuel = 0f
+        assertTrue(e.sendRescueCall().contains("no call transmitted"))
+        assertTrue(e.player.notifications.queue.last().bodyEn.contains("Fictional local"))
+        val call = e.player.rescueCalls.last()
+        assertTrue(e.respondToRescueCall(call.id).contains("Local scripted responder"))
+        val fuel = e.player.fuel
+        val count = e.player.rescuesAnswered
+        assertTrue(e.respondToRescueCall(call.id).contains("already complete"))
+        assertEquals(fuel, e.player.fuel, 0f)
+        assertEquals(count, e.player.rescuesAnswered)
+        assertEquals(1, call.responders)
+    }
+
+    @Test fun sampleRacePathIsNotARecordingAndInvalidDurationsDoNotAllocateFrames() {
+        val e = engine()
+        for (duration in listOf(Float.NaN, Float.POSITIVE_INFINITY, -1f, 0f, 3601f)) {
+            assertTrue(e.recordRaceLap(duration).contains("finite"))
+        }
+        assertTrue(e.player.raceEvents.isEmpty())
+        assertTrue(e.player.ghostReplayFrames.isEmpty())
+        assertTrue(e.enterRaceEvent().contains("Local sample race"))
+        assertTrue(e.recordRaceLap(10f).contains("not recorded motion"))
+        assertEquals(21, e.player.ghostReplayFrames.size)
+        assertTrue(e.playbackGhostReplay().contains("not recorded replay"))
+    }
+
+    @Test fun spectatorAndMentorResultsDoNotImplyRealParticipants() {
+        val e = engine()
+        assertTrue(e.engageSpectatorDrone("FICTIONAL", true).contains("no broadcast"))
+        assertTrue(e.cycleSpectatorMode().contains("Local preview"))
+        assertTrue(e.mentorNewPilot("FICTIONAL").contains("Local fictional"))
+        assertTrue(e.createSafeTradeRoute().contains("Local scenario"))
+        assertFalse(e.player.networkOnline)
+    }
 }

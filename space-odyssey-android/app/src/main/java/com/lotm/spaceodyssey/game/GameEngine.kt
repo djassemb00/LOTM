@@ -19642,8 +19642,8 @@ class GameEngine(
             player.beaconsDropped += 1
             return Localization.text(
                 language,
-                "📡 تُركت رسالة شبح في ${sys.nameAr} (${player.beaconsDropped} رسالة)",
-                "📡 Ghost beacon dropped in ${sys.nameEn} (${player.beaconsDropped} beacons)"
+                "محاكاة محلية — لم تُرسل: تُركت رسالة شبح في ${sys.nameAr} (${player.beaconsDropped} رسالة)",
+                "Local simulation — not transmitted: ghost beacon dropped in ${sys.nameEn} (${player.beaconsDropped} beacons)"
             )
         }
     }
@@ -19660,13 +19660,13 @@ class GameEngine(
             }
             return Localization.text(
                 language,
-                "👻 ${beacon.authorCallsign} (قبل ${beacon.ageDays} يوم): ${beacon.textAr}",
-                "👻 ${beacon.authorCallsign} (${beacon.ageDays}d ago): ${beacon.textEn}"
+                "رسالة محلية نموذجية: ${beacon.authorCallsign} (قبل ${beacon.ageDays} يوم): ${beacon.textAr}",
+                "Local sample: ${beacon.authorCallsign} (${beacon.ageDays}d ago): ${beacon.textEn}"
             )
         }
     }
 
-    /** (#912) Seeds the beacon field with other players' messages. */
+    /** (#912) Seeds local sample beacon messages, not messages from other players. */
     fun scanGhostBeacons(): String {
         synchronized(stateLock) {
             if (player.ghostBeacons.size < 3) {
@@ -19689,13 +19689,13 @@ class GameEngine(
             val unread = player.ghostBeacons.count { !it.read }
             return Localization.text(
                 language,
-                "فحص الشواحل: ${player.ghostBeacons.size} رسالة شبح (${unread} غير مقروءة)",
-                "Beacon sweep: ${player.ghostBeacons.size} ghost messages (${unread} unread)"
+                "رسائل نموذجية محلية — فحص الشواحل: ${player.ghostBeacons.size} رسالة شبح (${unread} غير مقروءة)",
+                "Local sample messages — beacon sweep: ${player.ghostBeacons.size} ghost messages (${unread} unread)"
             )
         }
     }
 
-    /** (#913) Proposes a direct player trade. */
+    /** (#913) Creates a local trade scenario; no remote party or escrow service. */
     fun proposeTrade(partnerCallsign: String, offerCredits: Int, requestCredits: Int): String {
         synchronized(stateLock) {
             val offer = TradeOffer(
@@ -19703,14 +19703,14 @@ class GameEngine(
                 partnerCallsign = partnerCallsign.ifBlank { "NOVA-1" },
                 offerCredits = offerCredits.coerceAtLeast(0),
                 requestCredits = requestCredits.coerceAtLeast(0),
-                escrowSecured = true,
+                escrowSecured = false,
                 day = player.campaignDay
             )
             player.tradeOffers.add(offer)
             return Localization.text(
                 language,
-                "عرض مقايضة إلى ${offer.partnerCallsign}: تعطي ${offer.offerCredits} CR وتطلب ${offer.requestCredits} CR (رصيد معلّق بأمان)",
-                "Trade offer to ${offer.partnerCallsign}: give ${offer.offerCredits} CR, request ${offer.requestCredits} CR (escrowed)"
+                "عرض مقايضة إلى ${offer.partnerCallsign}: تعطي ${offer.offerCredits} CR وتطلب ${offer.requestCredits} CR (محاكاة محلية؛ لا رصيد محجوز)",
+                "Trade offer to ${offer.partnerCallsign}: give ${offer.offerCredits} CR, request ${offer.requestCredits} CR (local simulation; no funds reserved)"
             )
         }
     }
@@ -19736,8 +19736,8 @@ class GameEngine(
             soundEngine?.playPickup()
             return Localization.text(
                 language,
-                "✅ تمت المقايضة مع ${offer.partnerCallsign} — صافي ${offer.fairValueDelta} CR (${player.tradesCompleted} صفقة)",
-                "✅ Trade settled with ${offer.partnerCallsign} — net ${offer.fairValueDelta} CR (${player.tradesCompleted} trades)"
+                "محاكاة محلية: تمت المقايضة مع ${offer.partnerCallsign} — صافي ${offer.fairValueDelta} CR (${player.tradesCompleted} صفقة)",
+                "Local simulation: trade settled with ${offer.partnerCallsign} — net ${offer.fairValueDelta} CR (${player.tradesCompleted} trades)"
             )
         }
     }
@@ -19750,8 +19750,8 @@ class GameEngine(
             offer.declined = true
             return Localization.text(
                 language,
-                "رُفض العرض من ${offer.partnerCallsign} — أُعيد الرصيد المعلّق",
-                "Offer with ${offer.partnerCallsign} declined — escrow returned"
+                "رُفض العرض من ${offer.partnerCallsign} — محلي فقط؛ لم يكن هناك رصيد محجوز",
+                "Offer with ${offer.partnerCallsign} declined — local only; no funds were reserved"
             )
         }
     }
@@ -19778,8 +19778,8 @@ class GameEngine(
             )
             return Localization.text(
                 language,
-                "💰 مكافأة $value CR على ${criminalCallsign} — ينتهي بعد 7 أيام",
-                "💰 $value CR bounty placed on $criminalCallsign — expires in 7 days"
+                "محاكاة محلية فقط: مكافأة $value CR على ${criminalCallsign} — ينتهي بعد 7 أيام",
+                "Local simulation only: $value CR bounty placed on $criminalCallsign — expires in 7 days"
             )
         }
     }
@@ -19798,8 +19798,8 @@ class GameEngine(
             soundEngine?.playLevelUpFanfare()
             return Localization.text(
                 language,
-                "🏆 حصلت على ${bounty.amountCredits} CR من مكافأة ${bounty.criminalCallsign}",
-                "🏆 Claimed ${bounty.amountCredits} CR bounty on ${bounty.criminalCallsign}"
+                "محاكاة محلية: أُعيد تمويلك ${bounty.amountCredits} CR من مكافأة ${bounty.criminalCallsign}",
+                "Local simulation: refunded your own ${bounty.amountCredits} CR funding on ${bounty.criminalCallsign}"
             )
         }
     }
@@ -19820,27 +19820,29 @@ class GameEngine(
             player.notifications.queue.add(
                 NotificationEntry(
                     id = "ntf_rescue_${player.rescueCalls.size}",
-                    titleAr = "نداء استغاثة مُرسل",
-                    titleEn = "Distress call sent",
-                    bodyAr = "فريق الإنقاذ المجتمعي في طريقه إليك",
-                    bodyEn = "The community rescue team is on its way",
+                    titleAr = "سيناريو إنقاذ محلي — لم يُرسل نداء",
+                    titleEn = "Local rescue scenario — no call transmitted",
+                    bodyAr = "مستجيب خيالي محلي؛ لا فريق إنقاذ متصل",
+                    bodyEn = "Fictional local responder; no online rescue team",
                     kind = "RESCUE",
                     day = player.campaignDay
                 )
             )
             return Localization.text(
                 language,
-                "🆘 أُرسل نداء استغاثة من ${sys.nameAr} — ينتظر فريق الإنقاذ (12 طناً وقود)",
-                "🆘 Distress call sent from ${sys.nameEn} — rescue team pending (12t fuel)"
+                "محاكاة محلية — لم يُرسل: نداء استغاثة من ${sys.nameAr} — ينتظر مستجيباً خيالياً (12 طناً وقود)",
+                "🆘 Local rescue scenario — no call transmitted from ${sys.nameEn} — fictional responder pending (12t fuel)"
             )
         }
     }
 
-    /** (#915) A real pilot answers the distress call. */
+    /** (#915) A local scripted responder completes the rescue scenario. */
     fun respondToRescueCall(callId: String, responderCallsign: String = "FUEL-RAT-1"): String {
         synchronized(stateLock) {
             val call = player.rescueCalls.firstOrNull { it.id == callId }
                 ?: return Localization.text(language, "لا نداء بهذا الرقم", "No such rescue call")
+            if (call.status == "COMPLETE") return Localization.text(language,
+                "سيناريو الإنقاذ المحلي مكتمل بالفعل", "Local rescue scenario already complete")
             call.responders += 1
             call.linkedRatCallsign = responderCallsign
             call.status = "INBOUND"
@@ -19853,8 +19855,8 @@ class GameEngine(
             soundEngine?.playPickup()
             return Localization.text(
                 language,
-                "🚑 $responderCallsign وصل بالوقود والإصلاح — النداء مكتمل (${call.responseTimeSec.toInt()} ث)",
-                "🚑 $responderCallsign arrived with fuel and repairs — call complete (${call.responseTimeSec.toInt()}s)"
+                "مستجيب محلي خيالي: $responderCallsign وصل بالوقود والإصلاح — النداء مكتمل (${call.responseTimeSec.toInt()} ث)",
+                "Local scripted responder: $responderCallsign arrived with fuel and repairs — call complete (${call.responseTimeSec.toInt()}s)"
             )
         }
     }
@@ -19948,8 +19950,8 @@ class GameEngine(
             race.livePosition = race.enteredPilots
             return Localization.text(
                 language,
-                "🏁 انطلقت ${race.nameAr} — ${race.enteredPilots} طيارين · مركزك ${race.livePosition}",
-                "🏁 ${race.nameEn} launched — ${race.enteredPilots} pilots · you are P${race.livePosition}"
+                "سباق محلي تجريبي: انطلقت ${race.nameAr} — ${race.enteredPilots} طيارين · مركزك ${race.livePosition}",
+                "Local sample race: ${race.nameEn} launched — ${race.enteredPilots} pilots · you are P${race.livePosition}"
             )
         }
     }
@@ -19957,6 +19959,10 @@ class GameEngine(
     /** (#917) Records a lap and saves a ghost replay. */
     fun recordRaceLap(lapSec: Float): String {
         synchronized(stateLock) {
+            // Bound both work and memory; Infinity would otherwise never finish the loop.
+            if (!lapSec.isFinite() || lapSec !in 0.5f..3_600f) return Localization.text(language,
+                "مدة اللفة المحلية يجب أن تكون بين 0.5 و3600 ثانية",
+                "Local lap duration must be finite and between 0.5 and 3600 seconds")
             if (player.raceEvents.isEmpty()) enterRaceEvent()
             val race = player.raceEvents.firstOrNull()
                 ?: return Localization.text(language, "لا سباق جارٍ", "No active race")
@@ -19980,8 +19986,8 @@ class GameEngine(
             player.ghostReplaysSaved += 1
             return Localization.text(
                 language,
-                "⏱ لفة $lapSec ث · أفضل ${race.playerBestLapSec} ث · حُفظ إعادة الشبح (${player.ghostReplayFrames.size} إطار)",
-                "⏱ Lap $lapSec s · best ${race.playerBestLapSec} s · ghost replay stored (${player.ghostReplayFrames.size} frames)"
+                "⏱ لفة $lapSec ث · أفضل ${race.playerBestLapSec} ث · وُلّد مسار رياضي توضيحي، لا تسجيل حركة (${player.ghostReplayFrames.size} إطار)",
+                "⏱ Lap $lapSec s · best ${race.playerBestLapSec} s · synthetic demonstration path generated, not recorded motion (${player.ghostReplayFrames.size} frames)"
             )
         }
     }
@@ -19990,14 +19996,14 @@ class GameEngine(
     fun playbackGhostReplay(): String {
         synchronized(stateLock) {
             if (player.ghostReplayFrames.isEmpty()) {
-                return Localization.text(language, "لا إعادة شبح محفوظة", "No ghost replay stored")
+                return Localization.text(language, "لا إعادة شبح محفوظة", "No synthetic demonstration path generated, not recorded motion")
             }
             val last = player.ghostReplayFrames.last()
             val top = player.ghostReplayFrames.maxByOrNull { it.speedMs } ?: last
             return Localization.text(
                 language,
-                "👻 إعادة الشبح: ${player.ghostReplayFrames.size} إطار · أقصر لفة ${last.tSec} ث · أقصى سرعة ${top.speedMs.toInt()} m/s",
-                "👻 Ghost replay: ${player.ghostReplayFrames.size} frames · lap ends ${last.tSec} s · peak ${top.speedMs.toInt()} m/s"
+                "مسار رياضي توضيحي، لا إعادة مسجلة: ${player.ghostReplayFrames.size} إطار · أقصر لفة ${last.tSec} ث · أقصى سرعة ${top.speedMs.toInt()} m/s",
+                "Synthetic demonstration path, not recorded replay: ${player.ghostReplayFrames.size} frames · lap ends ${last.tSec} s · peak ${top.speedMs.toInt()} m/s"
             )
         }
     }
@@ -20382,10 +20388,10 @@ class GameEngine(
             drone.zoom = 1.4f
             return Localization.text(
                 language,
-                if (tournament) "🎥 وضع المشاهد: بث بطولة — تتابع ${drone.targetCallsign} (تكبير ${drone.zoom})"
-                else "🎥 طائرة مشاهد في مدار ${drone.distanceMeters.toInt()} م حول ${drone.targetCallsign}",
-                if (tournament) "🎥 Spectator mode: tournament broadcast — following ${drone.targetCallsign} (zoom ${drone.zoom})"
-                else "🎥 Spectator drone orbiting ${drone.targetCallsign} at ${drone.distanceMeters.toInt()} m"
+                if (tournament) "معاينة محلية، لا بث: وضع مشاهد البطولة — تتابع ${drone.targetCallsign} (تكبير ${drone.zoom})"
+                else "معاينة محلية لشخصية خيالية: طائرة مشاهد في مدار ${drone.distanceMeters.toInt()} م حول ${drone.targetCallsign}",
+                if (tournament) "Local preview, no broadcast: tournament spectator — following ${drone.targetCallsign} (zoom ${drone.zoom})"
+                else "Local fictional actor preview: spectator drone orbiting ${drone.targetCallsign} at ${drone.distanceMeters.toInt()} m"
             )
         }
     }
@@ -20405,8 +20411,8 @@ class GameEngine(
             }
             return Localization.text(
                 language,
-                "كاميرا المشاهد: ${drone.mode} · توسيم ${drone.watchedPilots} طياراً",
-                "Spectator camera: ${drone.mode} · ${drone.watchedPilots} pilots tagged"
+                "معاينة محلية لكاميرا المشاهد: ${drone.mode} · توسيم ${drone.watchedPilots} طياراً",
+                "Local preview spectator camera: ${drone.mode} · ${drone.watchedPilots} pilots tagged"
             )
         }
     }
@@ -20421,8 +20427,8 @@ class GameEngine(
             player.conduct.goodRatings += 1
             return Localization.text(
                 language,
-                "🧑‍🏫 أرشدت ${callsign.ifBlank { "طياراً جديداً" }} — مكافأة مرشد $reward CR",
-                "🧑‍🏫 Mentored ${callsign.ifBlank { "a new pilot" }} — $reward CR mentor reward"
+                "سيناريو إرشاد محلي لشخصية خيالية: أرشدت ${callsign.ifBlank { "طياراً جديداً" }} — مكافأة مرشد $reward CR",
+                "Local fictional mentoring scenario: mentored ${callsign.ifBlank { "a new pilot" }} — $reward CR mentor reward"
             )
         }
     }
@@ -20434,8 +20440,8 @@ class GameEngine(
             player.credits += 18_000
             return Localization.text(
                 language,
-                "🛣 طريق تجارة آمن #${player.mentorship.guidedTradesCreated} — موثّق للمبتدئين (+18,000 CR)",
-                "🛣 Safe trade route #${player.mentorship.guidedTradesCreated} — documented for newcomers (+18,000 CR)"
+                "سيناريو محلي: طريق تجارة آمن #${player.mentorship.guidedTradesCreated} — موثّق للمبتدئين (+18,000 CR)",
+                "Local scenario: safe trade route #${player.mentorship.guidedTradesCreated} — documented for newcomers (+18,000 CR)"
             )
         }
     }

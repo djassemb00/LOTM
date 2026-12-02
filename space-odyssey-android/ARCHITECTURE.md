@@ -360,3 +360,24 @@ inventory-backed community trading, authoritative rewards, or global persistence
 
 NetworkHonestyTest now has seventeen local contract tests. Remaining trade, rescue, race,
 ghost, spectator and mentoring claims are still audit work, not completed multiplayer.
+
+### §10 fifth pass: local scenario boundaries and bounded work
+
+Beacon drop/scan/read disclose local sample data and lack of transmission. Trade proposals
+no longer set escrowSecured or claim that credits are reserved; decline does not claim a
+refund of money never debited. Accept still executes a fictional local economy scenario,
+not an authenticated two-party transaction. Bounty claim is explicitly a refund of the
+player's own local funding, not verified combat against a real player.
+
+Rescue result and queued notification both identify a fictional local responder and no
+transmission. Re-completing a COMPLETE rescue is a no-op for fuel, hull and counters.
+Race results label their ghost path as synthetic demonstration geometry, not recorded
+motion. recordRaceLap rejects non-finite or out-of-range durations (0.5–3600 seconds)
+before creating race state or allocating frames, bounding generation to at most 7201
+frames. Spectator results describe a local preview with no broadcast; mentoring results
+identify a fictional scenario. Local rewards remain prototype gameplay, not proof that
+another person participated.
+
+NetworkHonestyTest contains 22 tests after this pass. No network integration is claimed;
+coordinate sharing/deep links, remaining HUD/dialog descriptions and legacy saved claims
+still need auditing before closing the network ledger.
