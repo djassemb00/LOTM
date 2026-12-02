@@ -1672,6 +1672,9 @@ class GameEngine(
 
         if (player.laserCooldown > 0f) player.laserCooldown -= dt
         if (player.missileCooldown > 0f) player.missileCooldown -= dt
+        // (§5, #483) Duel rounds are spaced out; the cooldown is ticked here so a caller
+        // cannot resolve the whole duel in one frame.
+        tickDuelRoundCooldowns(dt)
     }
 
     private fun isHostileToPlayer(e: EnemyShip): Boolean {
@@ -4663,6 +4666,15 @@ class GameEngine(
             "طلقة $weaponClass: ضرر ${String.format("%.1f", damage)} · حرارة ${heat.toInt()}٪ · طاقة ${String.format("%.1f", energy)} · نطاق $band",
             "$weaponClass shot: damage ${String.format("%.1f", damage)} · heat ${heat.toInt()}% · energy ${String.format("%.1f", energy)} · band $band"
         )
+    }
+
+    /** (§5, #483) Advances the inter-round timers. Safe to call every frame. */
+    fun tickDuelRoundCooldowns(dt: Float) {
+        for (duel in player.duelRequests) {
+            if (duel.nextRoundInSec > 0f) {
+                duel.nextRoundInSec = (duel.nextRoundInSec - dt.coerceAtLeast(0f)).coerceAtLeast(0f)
+            }
+        }
     }
 
     /** (§5, #500) The balance sheet, printable for review inside the game. */

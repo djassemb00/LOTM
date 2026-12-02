@@ -3386,6 +3386,9 @@ class GalaxyAndGameTest {
         val duel = engine.player.duelRequests.last()
         assertTrue(duel.safeMode)
         engine.resolveDuelRound(duel.id, true)
+        // (§5, #483) Rounds are spaced out, so the inter-round timer must elapse between
+        // them instead of the whole duel resolving inside one frame.
+        engine.tickDuelRoundCooldowns(30f)
         engine.resolveDuelRound(duel.id, true)
         assertTrue(duel.finished)
         assertEquals(2, duel.roundsWon)
