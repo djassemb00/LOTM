@@ -381,7 +381,7 @@ object CombatModel {
         friendlyInLine: Boolean
     ): Int {
         if (friendlyInLine || incomingMissiles <= 0) return 0
-        val timeToImpact = (distanceMeters / missileSpeed.coerceAtLeast(1.0).toDouble()).toFloat()
+        val timeToImpact = (distanceMeters / missileSpeed.toDouble().coerceAtLeast(1.0)).toFloat()
         val shotsPossible = max((timeToImpact * (trackingDegPerSec / 90f)).toInt(), 0)
         return min(incomingMissiles, min(shotsPossible, 4))
     }
