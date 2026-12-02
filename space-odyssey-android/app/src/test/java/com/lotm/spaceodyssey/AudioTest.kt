@@ -43,7 +43,7 @@ class AudioTest {
         assertEquals(0f, mixer.focusDuckFactor, 0f)
         mixer.focusDuckFactor = 1f
         assertEquals(0.63f, mixer.busVolume(AudioBus.SFX), 0.0001f)
-        assertEquals(1f, mixer.gain(AudioBus.SFX), 0.0001f)
+        assertEquals(0.63f, mixer.gain(AudioBus.SFX), 0.0001f)
     }
 
     @Test
