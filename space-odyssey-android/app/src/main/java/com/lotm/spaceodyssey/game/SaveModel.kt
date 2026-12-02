@@ -1387,9 +1387,9 @@ object SaveKeyRegistry {
             }
         }
         return groups.entries.sortedBy { it.key }.joinToString("\n") { (group, keys) ->
-            val preview = keys.sorted().take(8).joinToString(", ")
-            val more = if (keys.size > 8) ", …" else ""
-            "$group (${keys.size} keys): $preview$more"
+            // Include every registered key: a short preview is readable but
+            // cannot serve as the schema reference or audit surface.
+            "$group (${keys.size} keys): ${keys.sorted().joinToString(", ")}"
         }
     }
 }

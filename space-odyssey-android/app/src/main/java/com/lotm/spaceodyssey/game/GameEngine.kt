@@ -21865,7 +21865,13 @@ class GameEngine(
                         "${slot.labelEn} is corrupt — checksum verification failed"
                     )
             }
+            // Loading the slot restores the gameplay snapshot, not the slot
+            // catalogue itself; keep current slot descriptors available even
+            // when the embedded snapshot predates this slot write.
+            val slotCatalogue = player.saveSlots.toList()
             applyPayload(payload)
+            player.saveSlots.clear()
+            player.saveSlots.addAll(slotCatalogue)
             return Localization.text(
                 language,
                 "📂 حُمّل ${slot.labelAr}: يوم ${player.campaignDay} بمستوى ${player.level}",
@@ -21910,8 +21916,13 @@ class GameEngine(
                     else -> null
                 }
                 if (payload != null) {
+                    // The snapshot predates its own history entry. Preserve
+                    // the live history and mark the restored item afterwards.
+                    val history = player.autoSaveHistory.toList()
                     applyPayload(payload)
-                    last.restored = true
+                    player.autoSaveHistory.clear()
+                    player.autoSaveHistory.addAll(history)
+                    player.autoSaveHistory.firstOrNull { it.id == last.id }?.restored = true
                     return Localization.text(
                         language,
                         "↩ استُعيد الحفظ التلقائي ليوم ${player.campaignDay} (${last.reasonAr})",
@@ -22675,8 +22686,13 @@ class GameEngine(
                     else -> null
                 }
                 if (payload != null) {
+                    // Like auto-save history, this catalogue entry is created
+                    // after the payload snapshot and must survive restoration.
+                    val catalogue = player.restorePoints.toList()
                     applyPayload(payload)
-                    point.used = true
+                    player.restorePoints.clear()
+                    player.restorePoints.addAll(catalogue)
+                    player.restorePoints.firstOrNull { it.id == point.id }?.used = true
                     return Localization.text(
                         language,
                         "↩ عُدت إلى ${point.labelAr} (${point.reasonAr}) — يوم ${player.campaignDay}",

@@ -322,7 +322,8 @@ class SaveTest {
         val e3 = GameEngine(soundEngine = null)
         SaveManager.deserializeState(json2, e3)
         val json3 = serialize(e3)
-        assertTrue(RoundTrip.isStable(json2, json3))
+        val drift = BackupDiff.diff(JSONObject(json2), JSONObject(json3))
+        assertTrue("save/load/save drifted in ${drift.take(25)}", RoundTrip.isStable(json2, json3))
     }
 
     // ---- Cloud merge (#744, #745) ----

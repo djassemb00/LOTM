@@ -3287,8 +3287,17 @@ object SaveManager {
         player.accessibility.contrastModeEnabled = root.optBoolean("perfContrastMode", false)
         player.accessibility.largeTextEnabled = root.optBoolean("perfLargeText", false)
         player.saveSchema.schemaVersion = root.optInt("perfSchemaVersion", 20)
-        player.saveSchema.migrationsRun = root.optInt("perfSchemaMigrations", 0)
-        player.saveSchema.corruptedFieldsRepaired = root.optInt("perfSchemaRepaired", 0)
+        // Do not erase migration/repair work recorded above when a legacy
+        // save predates these counters; otherwise the load path's telemetry
+        // would be overwritten by the missing-key default of zero.
+        player.saveSchema.migrationsRun = maxOf(
+            player.saveSchema.migrationsRun,
+            root.optInt("perfSchemaMigrations", 0)
+        )
+        player.saveSchema.corruptedFieldsRepaired = maxOf(
+            player.saveSchema.corruptedFieldsRepaired,
+            root.optInt("perfSchemaRepaired", 0)
+        )
         player.packaging.bundleEnabled = root.optBoolean("perfBundleEnabled", true)
         player.packaging.r8FullMode = root.optBoolean("perfR8Full", true)
         player.packaging.signedRelease = root.optBoolean("perfSignedRelease", false)
