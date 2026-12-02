@@ -533,3 +533,19 @@ this policy. Other legacy formatting is untouched, including many canvas fields.
 NumericTextTest cases verify exact output, balanced isolation, default-locale independence,
 invalid precision and non-finite handling. They do not certify Android bidi rendering or
 screen-reader pronunciation. Human/device checks remain required before broader adoption.
+
+### §11 seventh pass: source-audit coverage correction
+
+The localization checker now masks comments (including nested block comments), quoted
+examples and raw-string examples before identifying text calls. It decodes ordinary
+Kotlin escapes sequentially for empty-value/Arabic-in-English checks, distinguishing a
+Unicode escape from a literal backslash-u. String templates are explicitly skipped rather
+than counted as fully inspected static values. No source text is executed.
+
+Current Localization.kt coverage is 427 static pairs from 462 source calls, with 35
+unsupported/dynamic calls reported. Earlier 456-pair figures included 29 interpolated
+pairs: those were never runtime-value verification and are no longer counted as static
+coverage. Ten Python tests exercise the narrowed scope and failure cases. This remains a
+bounded lexical check, not a Kotlin/interpolation parser or proof that every btn method
+is fully bilingual. All files outside the selected input and language quality remain
+outside its claim. CI runs the revised checker and its tests.
