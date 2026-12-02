@@ -2718,7 +2718,7 @@ object OverlayDialogs {
                 showEngineeringDialog(ctx, engine, onSaved)
             }
             addMenuBtn(Localization.toggleLang(lang), 0xFF4F46E5.toInt()) {
-                engine.language = if (engine.language == Language.AR) Language.EN else Language.AR
+                engine.switchLanguage(if (engine.language == Language.AR) Language.EN else Language.AR)
                 rebuild()
                 onSaved()
             }

@@ -1,0 +1,19 @@
+# اللغة واتجاه الواجهة / Language and layout direction
+
+## العربية
+
+- في أول تشغيل دون إعدادات محمّلة، تُختار العربية إن كانت اللغة الأساسية للجهاز عربية، وإلا تُستخدم الإنجليزية. اللغات الأخرى غير مدعومة حالياً.
+- افتح قائمة اللعبة/الإيقاف المؤقت، ثم اضغط «تغيير اللغة: العربية ⇄ English». يتبدل الاختيار ويعاد بناء القائمة المفتوحة ويُطلب حفظ الإعدادات.
+- الاختيار المحفوظ داخل اللعبة يتقدم على لغة الجهاز عند التشغيل التالي. تدوير الشاشة لا يغيّر اللغة المختارة.
+- لا يوجد حالياً خيار مستقل «اتباع لغة النظام». يمكنك التبديل يدوياً من القائمة نفسها.
+- العربية تستخدم اتجاه RTL في الحوارات التي تضبطه. هذا ليس ضماناً لصحة جميع المشاهد أو الخريطة أو الأرقام والوحدات. اختبارات الأجهزة وTalkBack والمراجعة اللغوية البشرية ما زالت مطلوبة.
+- إذا تعذر تحميل الحفظ، يُستخدم اختيار لغة الجهاز الافتراضي؛ لا تُعد هذه استعادة ناجحة للاختيار السابق.
+
+## English
+
+- On startup without loaded settings, an Arabic primary device language selects Arabic; all other device languages fall back to English. No third language is supported.
+- Open the game/pause menu, then select “Language: English ⇄ العربية”. The choice toggles, the open menu rebuilds, and saving settings is requested.
+- A saved in-game choice wins over the device language on the next launch. Rotating the screen does not change the selected language.
+- There is no separate “follow system language” preference. Change language manually using the same menu.
+- Arabic dialog direction is set where implemented. This does not certify every scene, map, numeric/unit run or layout as correct. Device, TalkBack and human linguistic reviews remain outstanding.
+- If saved settings cannot be loaded, device-language fallback applies; the previous choice has not been successfully recovered.

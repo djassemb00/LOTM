@@ -151,8 +151,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
                 6f
             )
         }
+        engine.language = com.lotm.spaceodyssey.game.LanguagePolicy.startup(
+            loaded?.language, resources.configuration.locales[0]?.language
+        )
         if (loaded != null) {
-            engine.language = loaded.language
             engine.gyroEnabled = loaded.gyroEnabled
             engine.flightAssist = loaded.flightAssist
             soundEngine.muted = loaded.muted
@@ -245,23 +247,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
-    /**
-     * (§6, #551–#556) A locale change on the device used to leave the HUD printing the old
-     * language until the app was killed. The plan is explicit: switch the engine language,
-     * rebuild the cached HUD strings, and force a redraw.
-     */
+    /** Rotation/configuration changes redraw without overwriting the in-game language. */
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        val deviceLang = if (newConfig.locales[0]?.language == "ar") com.lotm.spaceodyssey.game.Language.AR
-        else com.lotm.spaceodyssey.game.Language.EN
-        if (deviceLang != engine.language) {
-            val (message, plan) = engine.switchLanguage(deviceLang)
-            engine.showBanner(message, 4f)
-            if (com.lotm.spaceodyssey.game.UiModel.requiresFullRedraw(plan)) {
-                hudView.invalidate()
-                glSurfaceView.requestRender()
-            }
-        }
+        // First-run device selection is resolved on creation. Thereafter the active
+        // in-game choice owns the language, including an unsaved choice this session.
+        hudView.invalidate()
+        glSurfaceView.requestRender()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

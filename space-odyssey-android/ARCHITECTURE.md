@@ -449,3 +449,19 @@ runtime actions cannot fabricate TalkBack hints, contrast or RTL coverage.
 
 This starts §11 only: actual HUD semantics, keyboard focus, large-font layouts, measured
 contrast, resources migration and human Arabic review are still product debt.
+
+### §11 second pass: startup locale ownership
+
+LanguagePolicy.startup resolves loaded in-game settings first; without them, Arabic
+primary device language selects AR and all other/absent languages select EN. MainActivity
+applies this after attempting settings load. Legacy saves retain the serializer's existing
+language defaults; this change does not infer whether an old saved choice was explicit.
+
+Configuration changes no longer silently overwrite engine.language from the device locale.
+They invalidate HUD/rendering only. The pause-menu language action now uses switchLanguage
+before rebuilding its dialog and requesting save. The app intentionally has no separate
+follow-system preference. LANGUAGE_SETTINGS.md documents the actual menu and limitations.
+
+Four LanguagePolicyTest cases cover fallback, saved precedence, loaded settings and the
+language-switch direction plan. Rotation/RTL tablet layout and numeric bidi still require
+Android-level checks; no device or human language acceptance is claimed here.
