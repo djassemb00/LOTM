@@ -381,3 +381,23 @@ another person participated.
 NetworkHonestyTest contains 22 tests after this pass. No network integration is claimed;
 coordinate sharing/deep links, remaining HUD/dialog descriptions and legacy saved claims
 still need auditing before closing the network ledger.
+
+### §10 sixth pass: local coordinate bookmarks, not deep links
+
+The legacy shareCoordinates/openCoordinateLink names remain source-compatible, but the
+UI now says create/preview local bookmark. No lotm:// URI is generated, no clipboard or
+share action is claimed, and creating a bookmark neither increments coordinatesShared
+nor marks copied=true. Preview only reads an existing local entry and explicitly does
+not navigate or update another person's map. Unknown codes/URIs cannot import data.
+
+LocalCoordinateCode uses all 64 seed bits (16 hex digits), avoiding truncated-prefix
+collisions. Repeated creation for a system does not add another bookmark. Entries remain
+in-memory prototype data, not durable bookmarks or a cross-device format. There is no
+VIEW intent-filter because usable deep-link import/navigation has not been implemented;
+adding a filter alone would falsely advertise a broken feature. A future implementation
+needs a versioned bounded format, validated destinations, actual Android share/receive
+wiring and device tests. The network dialog title also explicitly says local simulation.
+
+NetworkHonestyTest now contains 25 tests, including negative URI import, full-width seed
+identity and no clipboard/transmission claims. The network ledger remains open pending
+an exhaustive final UI/save-state audit.

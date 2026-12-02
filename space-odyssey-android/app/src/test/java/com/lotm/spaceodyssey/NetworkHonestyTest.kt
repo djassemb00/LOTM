@@ -283,4 +283,40 @@ class NetworkHonestyTest {
         assertTrue(e.createSafeTradeRoute().contains("Local scenario"))
         assertFalse(e.player.networkOnline)
     }
+
+    @Test fun coordinateBookmarksDoNotClaimClipboardTransmissionOrUriSupport() {
+        val e = engine()
+        val shares = e.player.coordinatesShared
+        val result = e.shareCoordinates("sample")
+        assertTrue(result.contains("not copied or sent"))
+        assertFalse(result.contains("lotm://"))
+        val link = e.player.coordinateLinks.single()
+        assertFalse(link.copied)
+        assertEquals(shares, e.player.coordinatesShared)
+        e.shareCoordinates("again")
+        assertEquals(1, e.player.coordinateLinks.size)
+        assertEquals(shares, e.player.coordinatesShared)
+        val preview = e.openCoordinateLink("  " + link.code.lowercase() + "  ")
+        assertTrue(preview.contains("no navigation or friend map update"))
+        assertEquals(1, link.openedBy)
+    }
+
+    @Test fun externalOrUnknownCoordinateInputDoesNotCreateBookmarks() {
+        val e = engine()
+        for (code in listOf("", "lotm://nav/SO-1", "SO-UNKNOWN", "https://example.invalid")) {
+            assertTrue(e.openCoordinateLink(code).contains("import unavailable"))
+        }
+        assertTrue(e.player.coordinateLinks.isEmpty())
+        assertTrue(GameEngine(soundEngine = null).player.coordinateLinks.isEmpty())
+    }
+
+    @Test fun localCoordinateIdentifiersKeepAllSeedBits() {
+        val encode = com.lotm.spaceodyssey.game.LocalCoordinateCode::forSeed
+        val seeds = listOf(0L, 1L, -1L, Long.MIN_VALUE, Long.MAX_VALUE,
+            0x1234567800000001L, 0x1234567800000002L)
+        val codes = seeds.map(encode)
+        assertEquals(seeds.size, codes.distinct().size)
+        assertTrue(codes.all { it.matches(Regex("SO-[0-9A-F]{16}")) })
+        assertEquals("SO-FFFFFFFFFFFFFFFF", encode(-1L))
+    }
 }

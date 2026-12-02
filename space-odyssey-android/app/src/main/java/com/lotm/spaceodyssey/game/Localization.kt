@@ -551,7 +551,7 @@ object Localization {
     fun btnProgressDialog(lang: Language) = text(lang, "التقدم", "PROGRESS")
     fun btnProgressTitle(lang: Language) = text(lang, "التقدّم والمهارات والسمعة", "PROGRESSION, SKILLS & REPUTATION")
     fun btnNetworkDialog(lang: Language) = text(lang, "الشبكة", "NETWORK")
-    fun btnNetworkTitle(lang: Language) = text(lang, "اللعب الجماعي والخدمات السحابية", "MULTIPLAYER & CLOUD SERVICES")
+    fun btnNetworkTitle(lang: Language) = text(lang, "مختبر الشبكة — محاكاة محلية فقط", "NETWORK LAB — LOCAL SIMULATION ONLY")
     fun btnPerfDialog(lang: Language) = text(lang, "الأداء", "PERF")
     fun btnPerfTitle(lang: Language) = text(lang, "الأداء والتوافق وجودة التطبيق", "PERFORMANCE, COMPATIBILITY & QUALITY")
     fun storyDialogTitle(lang: Language) = text(lang, "القصة والسرد والمهام المتشعبة", "Story, Narrative & Branching Missions")

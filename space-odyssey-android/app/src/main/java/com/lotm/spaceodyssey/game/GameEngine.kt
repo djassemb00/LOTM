@@ -20608,39 +20608,39 @@ class GameEngine(
         }
     }
 
-    /** (#936) creates a one-tap coordinate share link. */
+    /** (#936) Creates an in-memory local bookmark; no clipboard, URI or network share. */
     fun shareCoordinates(linkLabelEn: String = ""): String {
         synchronized(stateLock) {
             val sys = currentSystem()
-            val code = "SO-" + java.lang.Long.toHexString(sys.seed).uppercase().take(8)
+            val code = LocalCoordinateCode.forSeed(sys.seed)
             val link = CoordinateShareLink(
                 code = code,
                 systemSeed = sys.seed,
                 labelAr = "نظام ${sys.nameAr}",
                 labelEn = "System ${sys.nameEn}" + (if (linkLabelEn.isNotBlank()) " ($linkLabelEn)" else ""),
-                copied = true,
+                copied = false,
                 day = player.campaignDay
             )
-            player.coordinateLinks.add(link)
-            player.coordinatesShared += 1
+            // Repeated creation for one system is idempotent; do not count a share.
+            if (player.coordinateLinks.none { it.systemSeed == sys.seed }) player.coordinateLinks.add(link)
             return Localization.text(
                 language,
-                "🔗 رابط استكشاف: lotm://nav/$code — ${link.labelAr} (انسخه وأرسله لصديق)",
-                "🔗 Exploration link: lotm://nav/$code — ${link.labelEn} (copy and send to a friend)"
+                "علامة محلية: $code — ${link.labelAr} (لم تُنسخ أو تُرسل؛ ليست رابطاً قابلاً للفتح)",
+                "Local bookmark: $code — ${link.labelEn} (not copied or sent; not an openable link)"
             )
         }
     }
 
-    /** (#936) Opens a shared coordinate link. */
+    /** (#936) Previews an existing local bookmark, without navigation or remote delivery. */
     fun openCoordinateLink(code: String): String {
         synchronized(stateLock) {
-            val link = player.coordinateLinks.firstOrNull { it.code.equals(code, ignoreCase = true) }
-                ?: return Localization.text(language, "رابط غير صالح", "Invalid link")
+            val link = player.coordinateLinks.firstOrNull { it.code.equals(code.trim(), ignoreCase = true) }
+                ?: return Localization.text(language, "علامة محلية غير موجودة؛ لا استيراد روابط", "Local bookmark not found; link import unavailable")
             link.openedBy += 1
             return Localization.text(
                 language,
-                "📡 فُتح ${link.labelAr} — ${link.openedBy} فتحة · الرابط يظهر على خريطة صديقك",
-                "📡 ${link.labelEn} opened — ${link.openedBy} opens · the link shows on your friend's map"
+                "معاينة محلية: ${link.labelAr} — ${link.openedBy} معاينة؛ لا تنقل أو تحديث لخريطة صديق",
+                "Local preview: ${link.labelEn} — ${link.openedBy} previews; no navigation or friend map update"
             )
         }
     }

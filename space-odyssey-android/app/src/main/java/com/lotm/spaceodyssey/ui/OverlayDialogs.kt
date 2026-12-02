@@ -5811,8 +5811,8 @@ object OverlayDialogs {
         act("تسجيل نتيجة تدريب (#940)", "SCORE TRAINING (#940)") {
             engine.scoreTrainingSession("tr_combat", 2_450)
         }
-        act("مشاركة إحداثيات (#936)", "SHARE COORDINATES (#936)") { engine.shareCoordinates("rare world") }
-        act("فتح رابط إحداثيات (#936)", "OPEN A COORDINATE LINK (#936)") {
+        act("إنشاء علامة محلية (#936)", "CREATE LOCAL BOOKMARK (#936)") { engine.shareCoordinates("rare world") }
+        act("معاينة علامة محلية (#936)", "PREVIEW LOCAL BOOKMARK (#936)") {
             engine.openCoordinateLink(engine.player.coordinateLinks.lastOrNull()?.code ?: "SO-1")
         }
 
