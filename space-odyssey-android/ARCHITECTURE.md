@@ -159,3 +159,31 @@ Two deliberate limits are documented rather than hidden:
 
 `CombatModel` imports only `kotlin.math` and `Vec3d`, so all of the above is asserted
 in `CombatTest.kt` (44 tests) on a plain JVM.
+## §6 additions (interface and user experience)
+
+| File | Responsibility |
+|---|---|
+| `game/UiModel.kt` | navigation index and search, HUD layout as a value (pin/reorder/scale/preview), the dialog contract, dp touch geometry, input bindings and analog triggers, device classes, locale switching plans, lifecycle checklists, onboarding, clock/date, motion and glow preferences |
+| `MainActivity.kt` | real `WindowInsets` drive the HUD offsets, `onConfigurationChanged` rebuilds the interface, `onPause` pauses the world, `onDestroy` closes GL, gyro and audio |
+| `audio/SoundEngine.kt` (`release`) | the shutdown path that never existed: stop and release every live `AudioTrack` |
+
+The interface is treated as data wherever it can be. A HUD is a `List<HudElement>`,
+a control scheme is a `List<ControlBinding>`, a locale change is a `LanguagePlan`, and a
+dialog has exactly four outcomes — `APPLIED`, `NO_CHANGES`, `CANCELLED`, and
+`DISMISSED`, the last of which exists so an interrupting phone call cannot silently
+discard an edit. That is what makes this section testable without a device
+(`UiTest.kt`, 42 tests).
+
+What this section does **not** claim:
+
+* **No usability session has been run with real players (#600).** `UiModel` makes the
+  interface inspectable and states its own limitation in `usabilityValidationStatus()`.
+* **No hardware enumeration for controllers (#533).** Input is routed through one
+  abstraction so a device that reports itself can drive it; nothing discovers devices.
+* **No share/export/report surfaces (#585–#592).** Those need platform intents that have
+  not been built.
+
+Three genuine defects were found while writing this section, all of which had been
+invisible because the code looked finished: `applySafeInsets` was never called from the
+platform's insets, a locale change left cached HUD strings in the old language, and
+`SoundEngine` had no way to close the tracks it opened.
