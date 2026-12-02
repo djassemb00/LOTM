@@ -73,13 +73,14 @@ class NetworkHonestyTest {
         e.player.webPortal.publishedStats = true
         e.player.webPortal.shareQrReady = true
         val json = """{"cr":100,"lvl":1,"day":1,"netOnline":true,
-            "netCrossPlay":true,"netPlayGamesSigned":true,"netPlayGamesSync":100,
+            "netLanHost":true,"netCrossPlay":true,"netPlayGamesSigned":true,"netPlayGamesSync":100,
             "netPortalEnabled":true,"netPortalUrl":"https://example.invalid/stale"}"""
         com.lotm.spaceodyssey.game.SaveManager.deserializeState(json, e)
         assertFalse(e.player.networkOnline)
         assertFalse(e.player.crossPlayEnabled)
         assertFalse(e.player.playGames.signedIn)
         assertEquals(0f, e.player.playGames.achievementSyncPct, 0f)
+        assertFalse(e.player.lanHost)
         assertFalse(e.player.webPortal.enabled)
         assertFalse(e.player.webPortal.publishedStats)
         assertFalse(e.player.webPortal.shareQrReady)
@@ -103,5 +104,59 @@ class NetworkHonestyTest {
         assertTrue(e.downloadAssetPack(pack.id).contains("unavailable"))
         assertEquals(progress, pack.downloadPct, 0f)
         assertFalse(pack.installed)
+    }
+
+    @Test fun lanRequestsDoNotCreateHostGuestSessionOrCode() {
+        val e = engine()
+        e.startWingSession(2)
+        val count = e.player.netPilots.size
+        val code = e.player.sessionCode
+        assertTrue(e.hostLanSession().contains("unavailable"))
+        assertFalse(e.player.lanHost)
+        for (input in listOf("", "LAN-778", "untrusted\ncode")) {
+            assertTrue(e.joinLanSession(input).contains("unavailable"))
+        }
+        assertEquals(0, e.player.lanSessions)
+        assertEquals(count, e.player.netPilots.size)
+        assertEquals(code, e.player.sessionCode)
+        assertFalse(e.player.networkOnline)
+    }
+
+    @Test fun serverAuditCannotInventFairnessOrChangePlayerValues() {
+        val e = engine()
+        val credits = e.player.credits
+        val flags = e.player.antiCheatFlags
+        assertTrue(e.runAntiCheatAudit().contains("unavailable"))
+        assertTrue(e.player.antiCheatAudits.isEmpty())
+        assertEquals(credits, e.player.credits)
+        assertEquals(flags, e.player.antiCheatFlags)
+        assertFalse(e.createHudSnapshot().networkHud.antiCheatClean)
+    }
+
+    @Test fun unavailableClockCannotClaimSyncOrAdvanceRemoteTicks() {
+        val e = engine()
+        val clock = e.player.serverClock
+        clock.synced = true // A stale in-memory claim must also be rejected.
+        clock.serverTick = 123L
+        clock.tick = 99L
+        clock.driftMs = 42
+        assertTrue(e.syncServerClock().contains("unavailable"))
+        assertFalse(clock.synced)
+        repeat(140) { e.update(0.05f) }
+        assertEquals(123L, clock.serverTick)
+        assertEquals(99L, clock.tick)
+        assertEquals(0, clock.convergences)
+        assertTrue(e.orbitalConvergenceReport().contains("Local orbital preview"))
+        assertFalse(e.createHudSnapshot().networkHud.serverClockSynced)
+    }
+
+    @Test fun localHeartbeatDoesNotGenerateLatencyMeasurementsOrPings() {
+        val e = engine()
+        e.startWingSession(3)
+        val latencies = e.player.netPilots.map { it.latencyMs }
+        repeat(140) { e.update(0.05f) }
+        assertEquals(0, e.player.netPings)
+        assertEquals(latencies, e.player.netPilots.map { it.latencyMs })
+        assertTrue(e.networkQualityLabel().contains("not measured"))
     }
 }

@@ -3429,10 +3429,10 @@ class GalaxyAndGameTest {
 
         // 25. LAN / hotspot sessions (#925)
         assertTrue(engine.hostLanSession(NetTransport.HOTSPOT).isNotEmpty())
-        assertTrue(engine.player.lanHost)
-        assertTrue(engine.player.sessionCode.startsWith("LAN-"))
+        assertFalse(engine.player.lanHost)
+        assertFalse(engine.player.sessionCode.startsWith("LAN-"))
         assertTrue(engine.joinLanSession("LAN-778").isNotEmpty())
-        assertEquals(2, engine.player.lanSessions)
+        assertEquals(0, engine.player.lanSessions)
 
         // 26. Spectator drone (#926)
         assertTrue(engine.engageSpectatorDrone("NOVA-1", true).isNotEmpty())
@@ -3461,8 +3461,8 @@ class GalaxyAndGameTest {
 
         // 30. Anti-cheat validation (#931)
         assertTrue(engine.runAntiCheatAudit().isNotEmpty())
-        assertEquals(4, engine.player.antiCheatAudits.size)
-        assertTrue(engine.player.antiCheatAudits.any { it.passed })
+        assertEquals(0, engine.player.antiCheatAudits.size)
+        assertTrue(engine.player.antiCheatAudits.isEmpty())
 
         // 31. Notifications (#933)
         assertTrue(engine.configureNotifications(true, false).isNotEmpty())
@@ -3542,8 +3542,8 @@ class GalaxyAndGameTest {
 
         // 41. Server clock sync (#944)
         assertTrue(engine.syncServerClock().isNotEmpty())
-        assertTrue(engine.player.serverClock.synced)
-        assertTrue(engine.player.serverClock.orbitsAligned > 0)
+        assertFalse(engine.player.serverClock.synced)
+        assertEquals(0, engine.player.serverClock.orbitsAligned)
         assertTrue(engine.orbitalConvergenceReport().isNotEmpty())
 
         // 42. Capital ship hunt (#945)
@@ -3597,11 +3597,11 @@ class GalaxyAndGameTest {
         assertTrue(engine.publishWebPortal(false).isNotEmpty())
         assertFalse(engine.player.webPortal.enabled)
 
-        // 48. Heartbeat keeps the session alive (latency pings refresh every second)
+        // 48. Local session clock advances without fabricating network pings
         engine.setSoloMode(false, false)
         engine.startWingSession(3)
         repeat(40) { engine.update(0.05f) }
-        assertTrue(engine.player.netPings > 0)
+        assertEquals(0, engine.player.netPings)
         assertTrue(engine.player.sessionSeconds > 0f)
 
         // 49. HUD snapshot group populated

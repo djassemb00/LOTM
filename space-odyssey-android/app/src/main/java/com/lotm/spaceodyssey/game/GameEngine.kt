@@ -18877,6 +18877,7 @@ class GameEngine(
     // Section 19: Multiplayer & Cloud Services (901-950)
     // =========================================================================
 
+    private var s19Initialized = false
     private var s19HeartbeatSec: Float = 0f
     private var s19EconomyTick: Int = 0
 
@@ -20363,36 +20364,20 @@ class GameEngine(
     /** (#925) Hosts a LAN / hotspot session offline. */
     fun hostLanSession(transport: NetTransport = NetTransport.HOTSPOT): String {
         synchronized(stateLock) {
-            player.netTransport = transport
-            player.lanHost = true
-            player.lanSessions += 1
+            player.lanHost = false
             player.networkOnline = false
-            player.sessionCode = "LAN-" + (currentSystem().seed % 900 + 100)
-            joinPilot("LAN-GUEST-1", 12)
-            return Localization.text(
-                language,
-                "📶 استضافة محلية عبر ${transport.nameAr} — رمز ${player.sessionCode} (بلا إنترنت، 4 طيارين كحد أقصى)",
-                "📶 Hosting locally over ${transport.nameEn} — code ${player.sessionCode} (no internet, up to 4 pilots)"
-            )
+            return Localization.text(language,
+                "استضافة LAN غير متاحة: لا نقل شبكي أو اكتشاف أجهزة",
+                "LAN hosting unavailable: no transport or device discovery")
         }
     }
 
     /** (#925) Joins a nearby LAN session. */
     fun joinLanSession(code: String): String {
         synchronized(stateLock) {
-            if (code.isBlank()) {
-                return Localization.text(language, "أدخل رمز الجلسة المحلية", "Enter a LAN session code")
-            }
-            player.lanHost = false
-            player.lanSessions += 1
-            player.netTransport = NetTransport.WIFI_LAN
-            player.sessionCode = code.uppercase()
-            joinPilot("LAN-HOST", 9)
-            return Localization.text(
-                language,
-                "انضممت إلى الجلسة المحلية $code (زمن استجابة 9ms)",
-                "Joined LAN session $code (9ms latency)"
-            )
+            return Localization.text(language,
+                "الانضمام إلى LAN غير متاح: لا نقل شبكي؛ لم يُستخدم الرمز",
+                "LAN join unavailable: no transport; session code was not used")
         }
     }
 
@@ -20504,48 +20489,12 @@ class GameEngine(
     /** (#931) Server validation audit against tampered values. */
     fun runAntiCheatAudit(): String {
         synchronized(stateLock) {
-            val checks = listOf(
-                Triple("credits", "رصيد لا نهائي", "Infinite credits"),
-                Triple("distance", "قفزات مسافات تالفة", "Corrupted jump distances"),
-                Triple("leaderboard", "لوحة صدارة معدلة", "Tampered leaderboard"),
-                Triple("rank", "رتبة مزيفة", "Forged rank")
-            )
+            // Old rows compared local values with a scaled copy of themselves.
+            // Discard those results rather than treating them as server evidence.
             player.antiCheatAudits.clear()
-            for ((key, nameAr, nameEn) in checks) {
-                val local = when (key) {
-                    "credits" -> player.credits.toLong()
-                    "distance" -> player.careerStats.distanceLy.toLong()
-                    "leaderboard" -> player.leaderboard.filter { it.isPlayer }.sumOf { it.score }
-                    else -> player.combatRankIndex.toLong()
-                }
-                val server = when (key) {
-                    "credits" -> (local * 0.97).toLong()
-                    "distance" -> (local * 0.99).toLong()
-                    "leaderboard" -> local
-                    else -> local
-                }
-                val passed = local <= server * 1.05 + 1_000
-                if (!passed) player.antiCheatFlags += 1
-                player.antiCheatAudits.add(
-                    AntiCheatAudit(
-                        id = "audit_$key",
-                        checkNameAr = nameAr,
-                        checkNameEn = nameEn,
-                        passed = passed,
-                        flaggedValue = local,
-                        serverValue = server,
-                        day = player.campaignDay
-                    )
-                )
-            }
-            val failed = player.antiCheatAudits.count { !it.passed }
-            return Localization.text(
-                language,
-                if (failed == 0) "🛡 تحقق الخادم ناجح — الاقتصاد ولوحات الصدارة عادلة (${player.antiCheatAudits.size} فحص)"
-                else "⚠ فشل $failed فحص تحقق — القيم المشبوهة صُفّرت للخادم",
-                if (failed == 0) "🛡 Server validation passed — economy and leaderboards fair (${player.antiCheatAudits.size} checks)"
-                else "⚠ $failed validation checks failed — suspicious values reset to server"
-            )
+            return Localization.text(language,
+                "التحقق من الخادم غير متاح: لا خادم موثوق؛ لم تُفحص العدالة أو تُغيّر القيم",
+                "Server validation unavailable: no authoritative server; fairness not checked, values unchanged")
         }
     }
 
@@ -21003,17 +20952,11 @@ class GameEngine(
     fun syncServerClock(): String {
         synchronized(stateLock) {
             val clock = player.serverClock
-            clock.synced = true
-            clock.serverTick = (player.campaignDay * 86_400L) + totalTime.toLong()
-            clock.driftMs = (player.netPilots.maxOfOrNull { it.latencyMs } ?: 20) / 2
-            clock.orbitsAligned = currentSystem().planets.size + currentSystem().stations.size
-            clock.lastSyncSec = 0f
-            clock.convergences += 1
-            return Localization.text(
-                language,
-                "⏱ تزامن الساعة المركزية: ${clock.orbitsAligned} مداراً مصطفاً · انحراف ${clock.driftMs}ms · ${clock.convergences} تزامن",
-                "⏱ Server clock synced: ${clock.orbitsAligned} orbits aligned · ${clock.driftMs}ms drift · ${clock.convergences} syncs"
-            )
+            clock.synced = false
+            clock.driftMs = 0 // No measurement exists; never display this as measured drift.
+            return Localization.text(language,
+                "تزامن ساعة الخادم غير متاح: لا مصدر وقت بعيد",
+                "Server clock sync unavailable: no remote time source")
         }
     }
 
@@ -21024,8 +20967,8 @@ class GameEngine(
             val waitSec = (120 - (clock.serverTick % 120)).toInt()
             return Localization.text(
                 language,
-                "أقرب تقارب مداري بعد ${waitSec} ث (توقيت موحد ${clock.serverTick})",
-                "Next orbital convergence in ${waitSec}s (unified tick ${clock.serverTick})"
+                "معاينة مدارية محلية فقط: ${waitSec} ث (نبضة غير موثقة ${clock.serverTick})؛ لا تزامن خادم",
+                "Local orbital preview only: ${waitSec}s (unverified tick ${clock.serverTick}); no server sync"
             )
         }
     }
@@ -21180,17 +21123,13 @@ class GameEngine(
 
     /** Section 19 network heartbeat: latency, heat, voice, notifications and session time. */
     private fun updateSection19Network(dt: Float) {
-        if (player.netPings == 0) ensureNetworkData()
+        if (!s19Initialized) {
+            ensureNetworkData()
+            s19Initialized = true
+        }
         player.sessionSeconds += dt
         s19HeartbeatSec += dt
-        for (p in player.netPilots) {
-            p.lastPingSec += dt
-            if (p.lastPingSec >= 1f) {
-                p.lastPingSec = 0f
-                p.latencyMs = (p.latencyMs + ((p.id.hashCode() % 9) - 4)).coerceIn(6, 260)
-                player.netPings += 1
-            }
-        }
+        // No packets are sent. Do not fabricate ping counts or latency variation.
         for (beacon in player.ghostBeacons) beacon.ageSec += dt
         for (tick in player.remotePriceUpdates) tick.ageSec += dt
         for (cell in player.trafficCells) cell.lastUpdateSec += dt
@@ -21219,11 +21158,9 @@ class GameEngine(
             }
             // Wing blips refresh (#949)
             if (player.netPilots.size > 1) buildWingRadarBlips()
-            // Server clock drift (#944)
-            if (player.serverClock.synced) {
-                player.serverClock.serverTick += 5L
-                player.serverClock.tick += 5L
-            }
+            // No remote clock exists; heartbeat cannot advance server ticks or
+            // preserve a stale in-memory synchronization claim.
+            player.serverClock.synced = false
             // No cloud acknowledgement or local backup is produced by a heartbeat.
             // Actual local prototype copies are created only by pushCloudSave().
         }
@@ -22975,13 +22912,9 @@ class GameEngine(
 
     /** (#901) Latency quality label for the HUD strip. */
     fun networkQualityLabel(): String {
-        val best = player.netPilots.minOfOrNull { it.latencyMs } ?: 0
-        return when {
-            best == 0 -> Localization.text(language, "غير متصل", "Offline")
-            best <= 60 -> Localization.text(language, "اتصال ممتاز", "Excellent link")
-            best <= 120 -> Localization.text(language, "اتصال جيد", "Good link")
-            else -> Localization.text(language, "اتصال ضعيف", "Poor link")
-        }
+        return Localization.text(language,
+            "محاكاة محلية — زمن الاستجابة غير مقاس",
+            "Local simulation — latency not measured")
     }
 
     /** (#852) Percentage progress inside the current rank rung. */
@@ -23953,7 +23886,7 @@ class GameEngine(
                 probesDeployed = player.scoutProbes.count { it.deployed },
                 scannerShared = player.scoutProbes.any { it.deployed && it.sharedWithTeam },
                 webPortalLive = player.webPortal.enabled,
-                antiCheatClean = player.antiCheatAudits.all { it.passed },
+                antiCheatClean = false, // No authoritative validation, including an empty audit list.
                 playGamesSignedIn = player.playGames.signedIn,
                 crossPlayEnabled = player.crossPlayEnabled,
                 wingBlips = player.wingBlips.toList()

@@ -3549,7 +3549,7 @@ object SaveManager {
         player.chatTranslations = root.optInt("netChatTranslations", 0)
         player.duelsWon = root.optInt("netDuelsWon", 0)
         player.lanSessions = root.optInt("netLanSessions", 0)
-        player.lanHost = root.optBoolean("netLanHost", false)
+        player.lanHost = false // Hosting requires a live transport, never a saved flag.
         player.economySyncedStations = root.optInt("netEconomyStations", 0)
         player.priceReportsSent = root.optInt("netPriceReports", 0)
         player.expeditionJoins = root.optInt("netExpeditionJoins", 0)

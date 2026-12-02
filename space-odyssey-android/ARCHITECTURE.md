@@ -317,3 +317,24 @@ installation. No endpoint, transport or asset delivery service was added.
 NetworkHonestyTest now has eight tests including legacy-save normalization and negative
 service contracts. Remaining prototype fields and older strings must still be audited;
 this pass does not close the fifty-item network ledger.
+
+### §10 third hardening pass: transport and server evidence
+
+LAN host/join return unavailable without creating synthetic peers, changing a session
+code or incrementing successful-session counts. Loading a save cannot revive lanHost.
+`runAntiCheatAudit` discards synthetic comparison rows and returns unavailable; it does
+not manufacture a reference value or impose a penalty. The HUD's `antiCheatClean` is
+false even for an empty list: absence of checks is not verified fairness.
+
+`syncServerClock` clears synced and returns unavailable without deriving clock drift
+from fictional latency or incrementing convergence counters. Heartbeat no longer
+advances serverTick/tick, and the orbital report explicitly labels its retained values
+as a local, unverified preview. Drift zero is not a measurement. The heartbeat no longer
+changes pilot latency via hashCode or generates netPings; networkQualityLabel always
+says latency is unmeasured. Initial sample pilot latencies still exist for prototype
+logic and must not be presented as real telemetry.
+
+NetworkHonestyTest contains twelve local contract tests, including LAN no-side-effects,
+no authoritative audit claim, no remote-clock ticking, and no fabricated pings. These
+changes remove unsupported claims, not implement real network features. Older community,
+friend, encounter and leaderboard reports still require a separate review.
