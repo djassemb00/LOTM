@@ -133,3 +133,29 @@ Two honesty constraints are worth stating, because §4 is where games usually li
 Credits are `Long` on `PlayerState` and every mutation goes through `safeAdd` /
 `safeMultiply`, which saturate at `MAX_CREDITS` instead of wrapping negative.
 
+## §5 additions (combat balance and difficulty)
+
+| File | Responsibility |
+|---|---|
+| `game/CombatModel.kt` | `MarketModel`'s counterpart for combat: difficulty curve, elite roll, doctrine table, AI state selection, aspect/subsystem damage, heat and power, threat ranking, radar contacts, missile magazines and point defence, duel/arena adjudication, crew risk, lock verdicts, no-fire zones, accessibility warnings, and the balance sheet |
+| `game/GameModels.kt` (`EnemyAiState`, `CombatDoctrine`) | the seven combat states and the per-ship doctrine that drives them |
+| `game/GalaxyGenerator.kt` (`generateLocalPirates`) | the spawner is the consumer of the curve — level, elite chance, opponent cap, stats, reward, doctrine |
+| `game/GameEngine.kt` (enemy loop) | runs the state machine, spends enemy heat, applies aspect damage and fires from a finite salvo |
+| `game/GameEngine.kt` (`resolveDuelRound`, `playArenaRound`) | rounds are adjudicated from skill and ship state, not accepted from the caller |
+
+The governing rule for this section was that a balance number which nothing reads is
+not a mechanic. §5 therefore always pairs a constant with its consumer: the level
+curve feeds the spawner, the doctrine feeds the fire interval and the preferred range,
+the power split feeds damage, the heat channel feeds whether the enemy may fire, and
+the missile salvo feeds point defence.
+
+Two deliberate limits are documented rather than hidden:
+
+* **No capital-ship combat model.** A dreadnought is a large, heavy enemy with its own
+  doctrine; it is not an independently simulated multi-crew platform (#417–#421).
+* **No crew evacuation minigame.** Crew loss is caused by hull damage, is bounded by
+  escape pods and a med bay, and picks its victim fairly — but there is no evacuation
+  sequence (#430).
+
+`CombatModel` imports only `kotlin.math` and `Vec3d`, so all of the above is asserted
+in `CombatTest.kt` (44 tests) on a plain JVM.
