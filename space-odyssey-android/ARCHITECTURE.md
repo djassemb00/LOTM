@@ -220,6 +220,6 @@ Two defects were found while writing it. `handleProgressionDeath` — the functi
 actually calls on death — returned a bare string and never touched the death copy that had
 been written for it, so `deathSceneReport` would have been test-only decoration; it is now
 called from the real path, and a test asserts that path rather than the helper. Separately,
-`publishPlayerColumn` derived its price from a market function that reads the station's
-stock, while the column claimed to quote the price being paid; the test now checks the
-number in the text against the market call.
+`publishPlayerColumn` read `ResourceType.baseValue` instead of calling `marketPrice`, so the
+column it published quoted a catalogue price while claiming to quote what the station was
+paying. It now calls the same market function the trade screen uses.
