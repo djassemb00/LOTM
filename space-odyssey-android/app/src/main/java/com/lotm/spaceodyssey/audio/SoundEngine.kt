@@ -69,6 +69,34 @@ class SoundEngine {
     private var lastAlertMs = 0L
     private var lastStarRadioMs = 0L
 
+    /** Open tracks, so §6 can actually close them instead of leaking on shutdown. */
+    private val liveTracks = java.util.Collections.synchronizedList(mutableListOf<AudioTrack>())
+
+    /**
+     * (§6, #561) Stop and release every track this engine opened.
+     *
+     * Before this there was no shutdown path at all: the Activity finished, the AudioTrack
+     * objects stayed allocated until the process died. Called from onDestroy.
+     */
+    fun release() {
+        synchronized(liveTracks) {
+            for (track in liveTracks) {
+                try {
+                    track.stop()
+                } catch (e: Exception) {
+                    EngineLog.warn("SoundEngine", "stop during release failed", e)
+                }
+                try {
+                    track.release()
+                } catch (e: Exception) {
+                    EngineLog.warn("SoundEngine", "release during shutdown failed", e)
+                }
+            }
+            activeTracks.set(0)
+            liveTracks.clear()
+        }
+    }
+
     fun playLaser() = playBus(laserBuf, AudioBus.SFX)
     fun playMissile() = playBus(missileBuf, AudioBus.SFX)
     fun playHit() = playBus(hitBuf, AudioBus.SFX)
@@ -320,11 +348,13 @@ class SoundEngine {
                 .build()
 
             activeTracks.incrementAndGet()
+            liveTracks.add(track)
             track.write(pcm, 0, pcm.size)
             track.setNotificationMarkerPosition(pcm.size)
             track.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
                 override fun onMarkerReached(t: AudioTrack?) {
                     activeTracks.decrementAndGet()
+                    liveTracks.remove(t)
                     try {
                         t?.stop()
                         t?.release()

@@ -2224,6 +2224,18 @@ class PlayerState {
     var skillPointsSpent: Int = 0
     var skillNodes: MutableList<SkillNode> = mutableListOf()
     var combatRankIndex: Int = 0
+    /** (§6, #595) The named combat ladder, so the UI can explain what a rank means. */
+    fun combatRankTitle(): String = when (combatRankIndex.coerceIn(0, 8)) {
+        0 -> "HARMLESS"
+        1 -> "MOSTLY HARMLESS"
+        2 -> "NOVICE"
+        3 -> "COMPETENT"
+        4 -> "EXPERT"
+        5 -> "MASTER"
+        6 -> "DANGEROUS"
+        7 -> "DEADLY"
+        else -> "ELITE"
+    }
     var tradeRankIndex: Int = 0
     var explorerRankIndex: Int = 0
     var combatRankXp: Int = 0
@@ -2307,6 +2319,38 @@ class PlayerState {
         HudElementLayout("mfd", "الشاشات", "MFDs", 0.62f, 0.32f)
     )
     var hudLayoutEditorOpen: Boolean = false
+    // ---- §6 UI state that used to be a hard-coded list ----
+    /** (§6, #511–#513) The HUD the player owns: pinned, ordered and scaled. */
+    var hudLayout: MutableList<HudElement> = UiModel.defaultHud.toMutableList()
+    /** (§6, #503) Side column folded away. */
+    var sideColumnCollapsed: Boolean = false
+    /** (§6, #524) Last screen the player was on, restored on open. */
+    var lastSectionId: String = "dashboard"
+    /** (§6, #509) Short "what did I just do" trail. */
+    var recentActions: MutableList<String> = mutableListOf()
+    /** (§6, #523) Scroll position per dialog, restored on reopen. */
+    var dialogScrollOffsets: MutableMap<String, Int> = mutableMapOf()
+    /** (§6, #522) A dialog edit in progress that a call could have destroyed. */
+    var pendingDialogEdit: String? = null
+    /** (§6, #584) Version whose "what's new" the player has already seen. */
+    var lastSeenVersion: String = ""
+    /** (§6, #598, #599) Motion and glow preferences, honoured by the renderer and UI. */
+    var reduceMotion: Boolean = false
+    var reduceGlow: Boolean = false
+    /** (§6, #541) Fly by gyro with no touch input at all. */
+    var gyroOnlySteering: Boolean = false
+    /** (§6, #540) Lite mode: only what is needed to fly. */
+    var liteHudMode: Boolean = false
+    /** (§6, #539) One-handed control layout. */
+    var oneHandedMode: Boolean = false
+    /** (§6, #574) Which dashboard the player prefers. */
+    var activeDashboard: String = "flight"
+    /** (§6, #594) Statistics as labelled rows instead of a wall of prose. */
+    var statisticsRows: MutableList<Pair<String, String>> = mutableListOf()
+    /** (§6, #565) Seconds the app spent in the background, so resume can count down. */
+    var lastPausedForSec: Float = 0f
+    /** (§6, #565) Remaining countdown before the world moves again, 0 when flying. */
+    var resumeCountdownSec: Int = 0
     var gamepadBindings: MutableList<GamepadBinding> = mutableListOf(
         GamepadBinding("A", "FIRE_LASER", "إطلاق ليزر", "Fire laser"),
         GamepadBinding("B", "BOOST", "دفع معزز", "Boost"),

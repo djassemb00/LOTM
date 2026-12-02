@@ -51,6 +51,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
     private var batteryPct: Int = 100
     private var batteryCharging: Boolean = false
 
+    /** (§6, #565) When the Activity went to the background, for the resume countdown. */
+    private var pausedAtMs: Long = 0L
+
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent == null) return
@@ -199,6 +202,27 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
 
         hudView = GameHudView(this, engine, this)
 
+        // (§6, #546–#550) Real window insets, from the platform instead of a hand-set test
+        // value: the HUD is shifted by the actual cutout and system-bar geometry.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(glSurfaceView) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            engine.applyPlatformInsets(
+                leftPx = maxOf(bars.left, cutout.left),
+                topPx = maxOf(bars.top, cutout.top),
+                rightPx = maxOf(bars.right, cutout.right),
+                bottomPx = maxOf(bars.bottom, cutout.bottom),
+                notch = cutout.top > 0 || cutout.left > 0 || cutout.right > 0
+            )
+            // (§6, #543, #545) The device class is measured, not assumed.
+            val metrics = resources.displayMetrics
+            engine.deviceLayoutReport(
+                widthDp = (metrics.widthPixels / metrics.density).toInt(),
+                heightDp = (metrics.heightPixels / metrics.density).toInt()
+            )
+            insets
+        }
+
         val container = FrameLayout(this)
         container.addView(glSurfaceView)
         container.addView(hudView)
@@ -211,6 +235,25 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    /**
+     * (§6, #551–#556) A locale change on the device used to leave the HUD printing the old
+     * language until the app was killed. The plan is explicit: switch the engine language,
+     * rebuild the cached HUD strings, and force a redraw.
+     */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val deviceLang = if (newConfig.locales[0]?.language == "ar") com.lotm.spaceodyssey.game.Language.AR
+        else com.lotm.spaceodyssey.game.Language.EN
+        if (deviceLang != engine.language) {
+            val (message, plan) = engine.switchLanguage(deviceLang)
+            engine.showBanner(message, 4f)
+            if (com.lotm.spaceodyssey.game.UiModel.requiresFullRedraw(plan)) {
+                hudView.invalidate()
+                glSurfaceView.requestRender()
+            }
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -233,9 +276,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         glSurfaceView.onResume()
         // (#183) Re-register only when the setting is on and the hardware exists.
         updateGyroListener(engine.gyroEnabled)
+        // (§6, #564, #565) Resuming does not snap the world back instantly.
+        val pausedFor = maxOf(0f, (System.currentTimeMillis() - pausedAtMs) / 1000f)
+        engine.resumeAfterInterruption(pausedFor)
     }
 
     override fun onPause() {
+        // (§6, #559, #560) The simulation pauses and progress is saved before anything is
+        // torn down, so time spent in the background is not spent burning battery.
+        pausedAtMs = System.currentTimeMillis()
+        engine.paused = true
         saveProgress()
         updateGyroListener(false)
         // (#177) If the engine asked for a device-derived pause, honour it here rather
@@ -298,6 +348,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
     override fun onDestroy() {
         // (#86) Without this the receiver holds the Activity alive across rotations.
         runCatching { unregisterReceiver(batteryReceiver) }
+        // (§6, #561–#563) Every resource the Activity opened is closed here, in one place:
+        // the gyro stops, the GL context is released, audio is shut down.
+        runCatching {
+            sensorManager?.unregisterListener(this)
+            renderer?.onContextLost()
+            soundEngine.release()
+        }
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         audioManager?.abandonAudioFocus(audioFocusListener)

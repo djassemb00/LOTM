@@ -4681,6 +4681,280 @@ class GameEngine(
     fun combatBalanceSheet(): String = CombatModel.balanceSheet()
         .joinToString("\n") { "${it.first} = ${it.second} → ${it.third}" }
 
+    // =========================================================================
+    // §6 (501–600) Interface: navigation, HUD ownership, dialog contract, locale
+    // =========================================================================
+
+    /** (§6, #510) One search across every screen, in both languages. */
+    fun searchUi(query: String): List<UiScreen> = UiModel.searchScreens(query)
+
+    /** (§6, #509, #524) Record a visited screen and the action that took us there. */
+    fun rememberUiAction(action: String, screenId: String? = null): String {
+        player.recentActions = UiModel.recentActions(player.recentActions, action).toMutableList()
+        if (screenId != null) player.lastSectionId = UiModel.rememberSection(player.lastSectionId, screenId)
+        return action
+    }
+
+    /** (§6, #525) The grouped index of everything the player can reach. */
+    fun uiFeatureIndexReport(): String = UiModel.featureIndex()
+        .entries
+        .joinToString("\n") { (group, list) ->
+            "${group.icon} ${Localization.text(language, group.nameAr, group.nameEn)}: " +
+                list.joinToString(" · ") { Localization.text(language, it.nameAr, it.nameEn) }
+        }
+
+    /** (§6, #503) Collapse or expand the side column. */
+    fun toggleSideColumn(): String {
+        player.sideColumnCollapsed = !player.sideColumnCollapsed
+        val groups = UiModel.sideColumn(player.sideColumnCollapsed)
+        return Localization.text(
+            language,
+            if (player.sideColumnCollapsed) "🡐 أُخفي العمود الجانبي (${groups.size} مجموعة)"
+            else "🡒 أُظهر العمود الجانبي (${groups.size} مجموعة)",
+            if (player.sideColumnCollapsed) "🡐 Side column hidden (${groups.size} groups)"
+            else "🡒 Side column shown (${groups.size} groups)"
+        )
+    }
+
+    // ---- HUD ownership (#511–#514) ----
+
+    fun toggleHudPin(id: String): String {
+        player.hudLayout = UiModel.togglePin(player.hudLayout, id).toMutableList()
+        val element = player.hudLayout.firstOrNull { it.id == id }
+            ?: return Localization.text(language, "عنصر غير معروف", "Unknown element")
+        return Localization.text(
+            language,
+            "${element.nameAr}: ${if (element.pinned) "مثبّت" else "مخفي"}",
+            "${element.nameEn}: ${if (element.pinned) "pinned" else "hidden"}"
+        )
+    }
+
+    fun moveHudElement(id: String, delta: Int): String {
+        player.hudLayout = UiModel.moveElement(player.hudLayout, id, delta).toMutableList()
+        return hudPreviewReport()
+    }
+
+    fun setHudElementScale(id: String, scale: Float): String {
+        player.hudLayout = UiModel.setScale(player.hudLayout, id, scale).toMutableList()
+        val element = player.hudLayout.firstOrNull { it.id == id } ?: return ""
+        return Localization.text(
+            language,
+            "${element.nameAr}: حجم ${String.format("%.2f", element.scale)}",
+            "${element.nameEn}: scale ${String.format("%.2f", element.scale)}"
+        )
+    }
+
+    /** (§6, #514) The editor shows the resulting layout, not just the changed number. */
+    fun hudPreviewReport(): String = UiModel.preview(player.hudLayout)
+        .joinToString(" · ") { "${it.nameEn}×${String.format("%.2f", it.scale)}" }
+
+    /** (§6, #540) Lite and one-handed modes are layouts, not toggles without effect. */
+    fun applyHudMode(lite: Boolean, oneHanded: Boolean): String {
+        player.liteHudMode = lite
+        player.oneHandedMode = oneHanded
+        player.hudLayout = when {
+            lite -> UiModel.liteLayout()
+            oneHanded -> UiModel.oneHandedLayout()
+            else -> UiModel.defaultHud
+        }.toMutableList()
+        return Localization.text(
+            language,
+            "واجهة: ${if (lite) "مبسّطة" else if (oneHanded) "بيد واحدة" else "كاملة"} — ${player.hudLayout.size} عناصر",
+            "HUD: ${if (lite) "lite" else if (oneHanded) "one-handed" else "full"} — ${player.hudLayout.size} elements"
+        )
+    }
+
+    /** (§6, #526–#530) Touch geometry the HUD actually uses. */
+    fun touchGeometryReport(densityDpi: Int, largeScreen: Boolean): String {
+        val target = UiModel.touchTargetDp(densityDpi, largeScreen)
+        val gap = UiModel.minTouchGapDp(densityDpi)
+        return Localization.text(
+            language,
+            "لمس: هدف ${target.toInt()}dp · فاصل ${gap.toInt()}dp · كثافة $densityDpi",
+            "Touch: target ${target.toInt()}dp · gap ${gap.toInt()}dp · density $densityDpi"
+        )
+    }
+
+    /** (§6, #546–#550) The HUD is shifted by the platform's real insets. */
+    fun applyPlatformInsets(leftPx: Int, topPx: Int, rightPx: Int, bottomPx: Int, notch: Boolean): String {
+        val message = applySafeInsets(leftPx, topPx, rightPx, bottomPx, notch)
+        val (dx, dy) = UiModel.hudOffsets(player.safeInsets, player.safeInsets.edgeToEdge)
+        player.safeInsets.hudShifted = dx != 0 || dy != 0
+        return message
+    }
+
+    /** (§6, #543–#545) The device class and whether a two-pane layout is justified. */
+    fun deviceLayoutReport(widthDp: Int, heightDp: Int): String {
+        val cls = UiModel.deviceClass(widthDp, heightDp)
+        val twoPane = UiModel.foldLayoutEnabled(widthDp)
+        player.foldableLayoutEnabled = twoPane
+        return Localization.text(
+            language,
+            "الشاشة: $cls (${widthDp}×${heightDp}dp) · عمودان: ${if (twoPane) "نعم" else "لا"}",
+            "Display: $cls (${widthDp}×${heightDp}dp) · two-pane: ${if (twoPane) "yes" else "no"}"
+        )
+    }
+
+    /**
+     * (§6, #551–#556) Switching language rebuilds the HUD and the open dialog instead of
+     * leaving stale strings behind. Returns what the Activity has to redraw.
+     */
+    fun switchLanguage(next: Language): Pair<String, LanguagePlan> {
+        val wasRtl = language == Language.AR
+        val openDialog = player.lastSectionId.takeIf { it.isNotBlank() }
+        language = next
+        val plan = UiModel.languageSwitchPlan(openDialog, wasRtl, next == Language.AR)
+        player.hudLayout = player.hudLayout.toMutableList() // forces a recomposition of cached text
+        return Localization.text(
+            language,
+            "اللغة: العربية — أُعيد بناء الواجهة${if (plan.directionChanged) " واتجاه RTL" else ""}",
+            "Language: English — interface rebuilt${if (plan.directionChanged) " and direction changed" else ""}"
+        ) to plan
+    }
+
+    /** (§6, #519–#522) The dialog contract, applied consistently by every panel. */
+    fun dialogOutcome(dialogId: String, changed: Boolean, applying: Boolean, cancelled: Boolean): Pair<DialogResult, Boolean> {
+        val result = UiModel.dialogResult(changed, applying, cancelled)
+        val warn = UiModel.shouldWarnOnDismiss(changed, applying)
+        player.pendingDialogEdit = if (warn) dialogId else null
+        return result to warn
+    }
+
+    /** (§6, #523) Reopening a dialog restores its scroll position. */
+    fun rememberDialogScroll(dialogId: String, offset: Int) {
+        player.dialogScrollOffsets[dialogId] = offset.coerceAtLeast(0)
+    }
+
+    fun restoredDialogScroll(dialogId: String): Int =
+        UiModel.restoredScrollOffset(player.dialogScrollOffsets[dialogId] ?: 0, 10_000)
+
+    /** (§6, #580, #581) What a button will cost, and why it failed if it did. */
+    fun actionCostLabel(costCredits: Int): String = UiModel.costLabel(costCredits)
+
+    fun actionFailure(cause: UiFailure): String = UiModel.failureReason(cause)
+
+    // ---- Input (#531–#541) ----
+
+    fun inputBindingsReport(): String = UiModel.defaultBindings()
+        .joinToString("\n") { "${it.action}: ${it.code} (${it.label})" }
+
+    fun rebindInput(action: InputAction, code: String): String {
+        val list = UiModel.rebind(UiModel.defaultBindings(), action, code)
+        val binding = list.first { it.action == action }
+        return Localization.text(
+            language,
+            "أُعيد ربط $action إلى ${binding.code}",
+            "$action rebound to ${binding.code}"
+        )
+    }
+
+    /** (§6, #541) Gyro-only flight writes the stick axes from the sensor. */
+    fun applyGyroSteering(sensorX: Float, sensorY: Float): Pair<Float, Float> =
+        UiModel.gyroSteering(sensorX, sensorY)
+
+    // ---- Time, onboarding, disclosure (#504–#506, #582–#584, #594–#599) ----
+
+    /** (§6, #582, #583) A real clock and date instead of a bare day counter. */
+    fun clockLabel(): String = UiModel.clockLabel(
+        campaignDay = player.campaignDay,
+        hourUtc = ((totalTime / 3600f).toInt() + 12) % 24,
+        minuteUtc = ((totalTime / 60f).toInt()) % 60
+    )
+
+    /** (§6, #504, #505) First-run steps, introduced progressively. */
+    fun onboardingReport(): String {
+        val steps = UiModel.onboardingSteps(player.campaignDay)
+        if (steps.isEmpty()) return Localization.text(language, "لا توجد خطوات أولى متبقية", "No onboarding steps remain")
+        return Localization.text(
+            language,
+            "البداية: ${steps.joinToString(" · ")}",
+            "Getting started: ${steps.joinToString(" · ")}"
+        )
+    }
+
+    /** (§6, #510, #584) "What's new", shown once per version. */
+    fun whatsNewReport(currentVersion: String): List<String> {
+        val items = UiModel.whatsNewFor(player.lastSeenVersion, currentVersion)
+        if (items.isNotEmpty()) player.lastSeenVersion = currentVersion
+        return items
+    }
+
+    /** (§6, #594, #595) Statistics as labelled rows, plus what the rank actually means. */
+    fun statisticsReport(): String = UiModel.statRows(
+        linkedMapOf(
+            "اليوم / Day" to player.campaignDay.toString(),
+            "الساعات / Hours" to String.format("%.1f", totalTime / 3600f),
+            "المسافة / Distance" to "${player.careerStats.distanceLy.toInt()} ly",
+            "السفن المدمّرة / Kills" to player.careerStats.shipsDestroyed.toString(),
+            "الرصيد / Credits" to player.credits.toString(),
+            "الرتبة / Rank" to UiModel.rankMeaning(player.combatRankTitle())
+        )
+    ).joinToString("\n") { "${it.first}: ${it.second}" }
+
+    /** (§6, #597) Long-press is documented where it is used. */
+    fun longPressHintFor(id: String): String = UiModel.longPressHint(id)
+
+    /** (§6, #598, #599) Motion and glow preferences, applied where effects are drawn. */
+    fun setReduceMotion(enabled: Boolean): String {
+        player.reduceMotion = enabled
+        return Localization.text(
+            language,
+            if (enabled) "تقليل الحركة: مُفعّل" else "تقليل الحركة: مُعطّل",
+            if (enabled) "Reduced motion: on" else "Reduced motion: off"
+        )
+    }
+
+    fun setReduceGlow(enabled: Boolean): String {
+        player.reduceGlow = enabled
+        return Localization.text(
+            language,
+            if (enabled) "تقليل التوهج: مُفعّل" else "تقليل التوهج: مُعطّل",
+            if (enabled) "Reduced glow: on" else "Reduced glow: off"
+        )
+    }
+
+    /** (§6, #566–#568) The pause panel: continue first, then save, then exit. */
+    fun pausePanelReport(): String = Localization.text(
+        language,
+        "⏸ إيقاف مؤقت · متصل ${if (player.networkOnline) "نعم" else "لا"} · يوم ${player.campaignDay}\n▶ استمرار · 💾 حفظ · 🚪 خروج",
+        "⏸ Paused · online ${if (player.networkOnline) "yes" else "no"} · day ${player.campaignDay}\n▶ Resume · 💾 Save · 🚪 Exit"
+    )
+
+    /** (§6, #565) Resuming after a real interruption counts down before the world moves. */
+    fun resumeCountdown(pausedForSec: Float): Int = UiModel.resumeCountdownSeconds(pausedForSec)
+
+    /** (§6, #570, #571) Network state is reported from the platform, not assumed. */
+    fun networkIndicatorReport(pendingSync: Int): String =
+        UiModel.networkIndicator(player.networkOnline, pendingSync)
+
+    /** (§6, #557, #558) Leaving mid-flight is confirmed. */
+    fun exitNeedsConfirmation(unsavedProgressSec: Float): Boolean =
+        UiModel.exitNeedsConfirmation(unsavedProgressSec)
+
+    /**
+     * (§6, #564, #565) Resuming after a real interruption: the world does not snap back.
+     * A short pause resumes immediately, a long one counts down first.
+     */
+    fun resumeAfterInterruption(pausedForSec: Float): String {
+        val countdown = UiModel.resumeCountdownSeconds(pausedForSec)
+        if (countdown > 0) {
+            player.resumeCountdownSec = countdown
+            paused = true
+        } else {
+            player.resumeCountdownSec = 0
+            paused = false
+        }
+        player.lastPausedForSec = pausedForSec.coerceAtLeast(0f)
+        return Localization.text(
+            language,
+            if (countdown > 0) "▶ استئناف بعد $countdown ث" else "▶ استُئن",
+            if (countdown > 0) "▶ Resuming in $countdown s" else "▶ Resumed"
+        )
+    }
+
+    /** (§6, #600) The section states plainly what has not been validated. */
+    fun usabilityStatus(): String = UiModel.usabilityValidationStatus()
+
     /** (§4, #307) 0..100 standing score used by fee, loan and price discounts. */
     fun standingScore(faction: MajorFaction): Int {
         val rep = player.factionReputation[faction] ?: 0
