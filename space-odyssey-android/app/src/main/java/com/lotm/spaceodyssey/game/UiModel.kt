@@ -115,7 +115,9 @@ object UiModel {
         HudElement("cargo", "الحمولة", "Cargo", pinned = false, order = 6, scale = 1f),
         HudElement("credits", "الرصيد", "Credits", pinned = false, order = 7, scale = 1f),
         HudElement("missions", "المهام", "Contracts", pinned = false, order = 8, scale = 1f),
-        HudElement("warnings", "التحذيرات", "Warnings", pinned = true, order = 9, scale = 1f)
+        HudElement("warnings", "التحذيرات", "Warnings", pinned = true, order = 9, scale = 1f),
+        HudElement("market", "أسعار السوق", "Market prices", pinned = false, order = 10, scale = 1f),
+        HudElement("codex", "اكتشافات", "Codex finds", pinned = false, order = 11, scale = 1f)
     )
 
     fun togglePin(layout: List<HudElement>, id: String): List<HudElement> =

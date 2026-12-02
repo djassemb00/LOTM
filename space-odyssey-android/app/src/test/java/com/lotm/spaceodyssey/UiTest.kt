@@ -166,10 +166,14 @@ class UiTest {
     @Test
     fun testSection6HudPreviewShowsTheResult() {
         // (#514) The editor previews the outcome, not just the edited field.
+        // cargo and credits start unpinned; pinning them must show up in the preview.
         val layout = UiModel.togglePin(UiModel.togglePin(UiModel.defaultHud, "cargo"), "credits")
         val preview = UiModel.preview(layout)
-        assertTrue("unpinned elements are not in the preview", preview.none { it.id == "cargo" })
+        assertTrue("newly pinned elements appear in the preview", preview.any { it.id == "cargo" })
+        assertTrue(preview.any { it.id == "credits" })
         assertTrue("pinned elements are", preview.any { it.id == "speed" })
+        // An element that stays unpinned must stay out of the preview.
+        assertTrue("unpinned elements are not in the preview", preview.none { it.id == "target" })
         assertEquals(preview.sortedBy { it.order }, preview)
     }
 
