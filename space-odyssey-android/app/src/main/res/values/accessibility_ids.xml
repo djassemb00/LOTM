@@ -4,4 +4,5 @@
     <item name="hud_access_map" type="id" />
     <item name="hud_access_navigation" type="id" />
     <item name="hud_access_missions" type="id" />
+    <item name="dialog_text_baseline" type="id" />
 </resources>

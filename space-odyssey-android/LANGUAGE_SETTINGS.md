@@ -26,3 +26,12 @@ When keyboard focus is on the HUD: M opens the menu, G the map, N navigation, Q 
 The same commands are labeled screen-reader actions on the HUD root, with an on-demand
 status summary. This is not a complete scene description or full flight control, and
 real-device screen-reader acceptance is still pending.
+
+## حجم النص / Text size
+
+من شاشة استوديو الواجهة، استخدم زيادة/خفض حجم النص. حوارات OverlayDialogs الأصلية تطبق إعداد الحجم وتباعد السطور مع حجم خط النظام؛ لا ينطبق ذلك على كل نص مرسوم داخل المشهد. لم يُعتمد عدم القص في أكبر الإعدادات باختبار جهاز بعد.
+
+Use the text-size increase/decrease controls in the UI Studio. Native OverlayDialogs
+content applies that preset and line spacing in addition to system font size; this does
+not cover all canvas/scene text. Largest-size clipping and focus reachability still need
+device validation.

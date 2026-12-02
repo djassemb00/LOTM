@@ -482,3 +482,23 @@ FPS/speed live-region spam and no synthesized speech. This is one root node with
 not an AccessibilityNodeProvider/virtual semantic tree, full scene description, accessible
 map or blind-play acceptance. More detailed child controls and focus/layout tests remain
 explicit debt. No audit counter is increased just because these methods exist.
+
+### §11 fourth pass: dialog text scaling, not layout certification
+
+OverlayDialogs wraps its 19 root-content builder paths with withDialogText. Native
+TextView/Button descendants apply TextScalePreset and line spacing, while legacy
+largeTextEnabled imposes at least LARGE (never shrinking XL). SP is still converted by
+the platform, so user font scaling is additional. API 34+ derives baseline SP with the
+platform inverse conversion for nonlinear font scaling; older APIs use scaledDensity.
+
+Each view stores its unscaled baseline in a resource-keyed tag. Layout callbacks revisit
+new/rebuilt children and changed presets, setting sizes only when different to avoid
+compounding scaling or an endless layout loop. The listener is removed on detachment.
+This covers native root descendants only: canvas labels, system AlertDialog chrome,
+fixed-height containers and visual clipping remain separate work. No automatic reduction
+of user fontScale is applied to make a layout fit.
+
+Three DialogTextPolicyTest cases cover preset ordering, legacy minimum and pure baseline
+math. They do not validate widget dimensions, layout callbacks or device rendering.
+Acceptance still requires small/large landscape screens, Arabic RTL and largest system
+font plus XL, including scroll/focus reachability and no clipped controls.

@@ -7,6 +7,10 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.ViewTreeObserver
+import com.lotm.spaceodyssey.R
+import com.lotm.spaceodyssey.game.DialogTextPolicy
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -83,6 +87,45 @@ object OverlayDialogs {
             cornerRadius = 18f
             setStroke(2, stroke)
         }
+    }
+
+    private data class TextBaseline(val sp: Float, val extra: Float, val spacing: Float)
+
+    /** Apply only to native text descendants, never canvas geometry or system dialog chrome. */
+    private fun withDialogText(root: View, engine: GameEngine): View {
+        fun apply(view: View) {
+            if (view is TextView) {
+                val baseline = (view.getTag(R.id.dialog_text_baseline) as? TextBaseline)
+                    ?: TextBaseline(if (android.os.Build.VERSION.SDK_INT >= 34)
+                        TypedValue.deriveDimension(TypedValue.COMPLEX_UNIT_SP, view.textSize, view.resources.displayMetrics)
+                        else view.textSize / view.resources.displayMetrics.scaledDensity,
+                        view.lineSpacingExtra, view.lineSpacingMultiplier).also {
+                        view.setTag(R.id.dialog_text_baseline, it)
+                    }
+                val sp = DialogTextPolicy.sizeSp(baseline.sp, engine.player.textScalePreset,
+                    engine.player.accessibility.largeTextEnabled)
+                val wantedPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp,
+                    view.resources.displayMetrics)
+                if (kotlin.math.abs(view.textSize - wantedPx) > 0.1f) {
+                    view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+                }
+                val spacing = maxOf(baseline.spacing, engine.player.textScalePreset.lineSpacingMult)
+                if (view.lineSpacingMultiplier != spacing) view.setLineSpacing(baseline.extra, spacing)
+            }
+            if (view is ViewGroup) for (i in 0 until view.childCount) apply(view.getChildAt(i))
+        }
+        apply(root)
+        // Rebuilt rows and changed presets are updated without multiplying an already-scaled size.
+        val listener = ViewTreeObserver.OnGlobalLayoutListener { apply(root) }
+        root.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                if (v.viewTreeObserver.isAlive) v.viewTreeObserver.removeOnGlobalLayoutListener(listener)
+                v.removeOnAttachStateChangeListener(this)
+            }
+        })
+        return root
     }
 
     private fun makeButton(
@@ -560,7 +603,7 @@ object OverlayDialogs {
         val closeBtn = makeButton(ctx, Localization.close(lang), 0xFF334155.toInt()) { dialog.dismiss() }
         root.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10 })
 
-        dialog = AlertDialog.Builder(ctx).setView(root).create()
+        dialog = AlertDialog.Builder(ctx).setView(withDialogText(root, engine)).create()
         dialog.setOnDismissListener {
             engine.paused = false
             onSaved()
@@ -662,7 +705,7 @@ object OverlayDialogs {
         root.addView(closeBtn, closeLp)
 
         dialog = AlertDialog.Builder(ctx)
-            .setView(root)
+            .setView(withDialogText(root, engine))
             .setCancelable(true)
             .create()
         dialog.setOnDismissListener {
@@ -1125,7 +1168,7 @@ object OverlayDialogs {
         }
         val closeBtn = makeButton(ctx, Localization.close(lang), 0xFF334155.toInt()) { dlg.dismiss() }
         root.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10 })
-        dlg = AlertDialog.Builder(ctx).setView(root).create()
+        dlg = AlertDialog.Builder(ctx).setView(withDialogText(root, engine)).create()
         dlg.setOnDismissListener { engine.paused = false; onSaved() }
         refresh()
         dlg.show()
@@ -2376,7 +2419,7 @@ object OverlayDialogs {
         val closeBtn = makeButton(ctx, Localization.close(lang), 0xFF334155.toInt()) { npcDlg.dismiss() }
         root.addView(closeBtn)
 
-        npcDlg = AlertDialog.Builder(ctx).setView(root).create()
+        npcDlg = AlertDialog.Builder(ctx).setView(withDialogText(root, engine)).create()
         npcDlg.show()
         val dlgW = (ctx.resources.displayMetrics.widthPixels * 0.80f).toInt()
         npcDlg.window?.setLayout(dlgW, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -2411,7 +2454,7 @@ object OverlayDialogs {
         }
         val closeBtn = makeButton(ctx, Localization.close(lang), 0xFF334155.toInt()) { dlg.dismiss() }
         root.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10 })
-        dlg = AlertDialog.Builder(ctx).setView(root).create()
+        dlg = AlertDialog.Builder(ctx).setView(withDialogText(root, engine)).create()
         dlg.setOnDismissListener { engine.paused = false; onSaved() }
         refresh()
         dlg.show()
@@ -2570,7 +2613,7 @@ object OverlayDialogs {
         val closeBtn = makeButton(ctx, Localization.close(lang), 0xFF334155.toInt()) { dialog.dismiss() }
         root.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10 })
 
-        dialog = AlertDialog.Builder(ctx).setView(root).create()
+        dialog = AlertDialog.Builder(ctx).setView(withDialogText(root, engine)).create()
         dialog.setOnDismissListener {
             engine.paused = false
             onSaved()
@@ -2643,7 +2686,7 @@ object OverlayDialogs {
         val closeBtn = makeButton(ctx, Localization.close(engine.language), 0xFF334155.toInt()) { dialog.dismiss() }
         root.addView(closeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10 })
 
-        dialog = AlertDialog.Builder(ctx).setView(root).create()
+        dialog = AlertDialog.Builder(ctx).setView(withDialogText(root, engine)).create()
         dialog.setOnDismissListener {
             engine.paused = false
             onSaved()
@@ -2745,7 +2788,7 @@ object OverlayDialogs {
             }
         }
 
-        dialog = AlertDialog.Builder(ctx).setView(root).create()
+        dialog = AlertDialog.Builder(ctx).setView(withDialogText(root, engine)).create()
         dialog.setOnDismissListener {
             engine.paused = false
             onSaved()
@@ -3130,7 +3173,7 @@ object OverlayDialogs {
         buildTab()
 
         dialog = AlertDialog.Builder(ctx)
-            .setView(root)
+            .setView(withDialogText(root, engine))
             .setPositiveButton(Localization.text(engine.language, "إغلاق", "CLOSE"), null)
             .create()
 
@@ -3452,7 +3495,7 @@ object OverlayDialogs {
         buildTab()
 
         dialog = AlertDialog.Builder(ctx)
-            .setView(root)
+            .setView(withDialogText(root, engine))
             .setPositiveButton(Localization.text(engine.language, "إغلاق", "CLOSE"), null)
             .create()
         dialog.setOnDismissListener {
@@ -3774,7 +3817,7 @@ object OverlayDialogs {
         rebuildTabs()
         buildTab()
         dialog = AlertDialog.Builder(ctx)
-            .setView(root)
+            .setView(withDialogText(root, engine))
             .setPositiveButton(Localization.text(engine.language, "إغلاق", "CLOSE"), null)
             .create()
         dialog.setOnDismissListener {
@@ -4055,7 +4098,7 @@ object OverlayDialogs {
         rebuildTabs()
         buildTab()
         dialog = AlertDialog.Builder(ctx)
-            .setView(root)
+            .setView(withDialogText(root, engine))
             .setPositiveButton(Localization.text(lang, "إغلاق", "CLOSE"), null)
             .create()
         dialog.setOnDismissListener {
@@ -4419,7 +4462,7 @@ object OverlayDialogs {
         rebuildTabs()
         buildTab()
         dialog = AlertDialog.Builder(ctx)
-            .setView(root)
+            .setView(withDialogText(root, engine))
             .setPositiveButton(Localization.text(lang, "إغلاق", "CLOSE"), null)
             .create()
         dialog.setOnDismissListener {
@@ -4567,7 +4610,7 @@ object OverlayDialogs {
         )
 
         val dialog = AlertDialog.Builder(ctx)
-            .setView(root)
+            .setView(withDialogText(root, engine))
             .setPositiveButton(Localization.text(lang, "إغلاق", "CLOSE"), null)
             .create()
         dialog.setOnDismissListener {
@@ -4768,7 +4811,7 @@ object OverlayDialogs {
         )
 
         val dialog = AlertDialog.Builder(ctx)
-            .setView(root)
+            .setView(withDialogText(root, engine))
             .setPositiveButton(Localization.text(lang, "إغلاق", "CLOSE"), null)
             .create()
         dialog.setOnDismissListener {
@@ -4980,7 +5023,7 @@ object OverlayDialogs {
         )
 
         val dialog = AlertDialog.Builder(ctx)
-            .setView(root)
+            .setView(withDialogText(root, engine))
             .setPositiveButton(Localization.text(lang, "إغلاق", "CLOSE"), null)
             .create()
         dialog.setOnDismissListener {
@@ -5545,7 +5588,7 @@ object OverlayDialogs {
         )
 
         val dialog = AlertDialog.Builder(ctx)
-            .setView(root)
+            .setView(withDialogText(root, engine))
             .setPositiveButton(Localization.text(lang, "إغلاق", "CLOSE"), null)
             .create()
         dialog.setOnDismissListener {
@@ -5861,7 +5904,7 @@ object OverlayDialogs {
         )
 
         val dialog = AlertDialog.Builder(ctx)
-            .setView(root)
+            .setView(withDialogText(root, engine))
             .setPositiveButton(Localization.text(lang, "إغلاق", "CLOSE"), null)
             .create()
         dialog.setOnDismissListener {
@@ -6083,7 +6126,7 @@ object OverlayDialogs {
         )
 
         val dialog = AlertDialog.Builder(ctx)
-            .setView(root)
+            .setView(withDialogText(root, engine))
             .setPositiveButton(Localization.text(lang, "إغلاق", "CLOSE"), null)
             .create()
         dialog.setOnDismissListener {
