@@ -66,7 +66,7 @@ class UiTest {
     @Test
     fun testSection6RememberedSectionIsValidated() {
         // (#524) Remembering a section cannot remember a screen that does not exist.
-        assertEquals("market", UiModel.rememberSection("market", "graphics"))
+        assertEquals("graphics", UiModel.rememberSection("market", "graphics"))
         assertEquals("market", UiModel.rememberSection("market", "does-not-exist"))
     }
 
