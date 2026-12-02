@@ -258,9 +258,13 @@ object UiModel {
 
     /** (#541) Gyro flight with no touch at all: the stick input is a sensor axis. */
     fun gyroSteering(sensorX: Float, sensorY: Float, deadzone: Float = 0.06f): Pair<Float, Float> {
-        fun apply(v: Float) = if (kotlin.math.abs(v) < deadzone) 0f else (v - deadzone * v.sign())
-            .div(1f - deadzone)
-            .coerceIn(-1f, 1f)
+        fun apply(v: Float): Float {
+            val magnitude = kotlin.math.abs(v)
+            if (magnitude < deadzone) return 0f
+            // Drop the deadzone band, then rescale so full deflection is still 1.
+            val shrunk = (magnitude - deadzone) / (1f - deadzone)
+            return (if (v < 0f) -shrunk else shrunk).coerceIn(-1f, 1f)
+        }
         return apply(sensorX) to apply(sensorY)
     }
 
