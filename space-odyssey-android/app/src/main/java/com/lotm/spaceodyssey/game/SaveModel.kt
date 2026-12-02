@@ -283,7 +283,12 @@ object SaveSchemaMigrations {
         if (fromVersion > CURRENT_SCHEMA) {
             return MigrationOutcome(root, fromVersion, CURRENT_SCHEMA, emptyList(), emptyList(), true)
         }
-        val steps = mutableListOf<String>()
+        // Record every schema edge, including versions with no payload-field
+        // rewrite. Advancing 14→20 is six explicit checkpoints, not one vague
+        // assignment of the latest version number.
+        val steps = (fromVersion until CURRENT_SCHEMA)
+            .map { version -> "schema v$version→v${version + 1}" }
+            .toMutableList()
         if (fromVersion < 2 && root.has("cr") && !root.has("credits")) {
             root.put("credits", root.optInt("cr", 0))
             root.remove("cr")
@@ -311,7 +316,6 @@ object SaveSchemaMigrations {
         }
         if (fromVersion < CURRENT_SCHEMA) {
             root.put("perfSchemaVersion", CURRENT_SCHEMA)
-            steps += "stamped perfSchemaVersion=$CURRENT_SCHEMA"
         }
         return MigrationOutcome(root, fromVersion, CURRENT_SCHEMA, steps, dropped, false)
     }
