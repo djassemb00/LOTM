@@ -65,7 +65,7 @@ class CombatTest {
 
     @Test
     fun testSection5EliteRollIsReal() {
-        val chance = CombatModel.eliteSpawnChancePct(danger = 3, combatRankIndex = 4)
+        val chance = CombatModel.eliteSpawnChancePct(systemDanger = 3, combatRankIndex = 4)
         assertTrue("#423: the elite chance must be non-zero", chance > 0f)
         assertTrue(CombatModel.rollElite(chance, 0f))
         assertFalse("a low roll must not produce an elite", CombatModel.rollElite(chance, 0.999f))
