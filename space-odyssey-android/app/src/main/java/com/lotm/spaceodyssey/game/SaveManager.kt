@@ -4635,8 +4635,11 @@ object SaveManager {
             }
         }
 
-        // Section 9 station auctions, sieges & rare goods restore
+        // Section 9 station auctions, sieges & rare goods restore. The galaxy
+        // generator already supplies defaults; replace them when saved arrays
+        // are present rather than appending duplicate copies on every load.
         root.optJSONArray("auctions")?.let { arr ->
+            (systems + engine.currentSystem()).forEach { it.auctions.clear() }
             for (i in 0 until arr.length()) {
                 val lo = arr.optJSONObject(i) ?: continue
                 val host = (systems + engine.currentSystem()).firstOrNull { it.seed == lo.optLong("sysSeed", 0L) } ?: continue
@@ -4656,6 +4659,7 @@ object SaveManager {
             }
         }
         root.optJSONArray("marketSieges")?.let { arr ->
+            (systems + engine.currentSystem()).forEach { it.marketSieges.clear() }
             for (i in 0 until arr.length()) {
                 val so = arr.optJSONObject(i) ?: continue
                 val host = (systems + engine.currentSystem()).firstOrNull { it.seed == so.optLong("sysSeed", 0L) } ?: continue
@@ -4671,6 +4675,7 @@ object SaveManager {
             }
         }
         root.optJSONArray("rareGoodsMarket")?.let { arr ->
+            (systems + engine.currentSystem()).forEach { it.rareGoodsMarket.clear() }
             for (i in 0 until arr.length()) {
                 val ro = arr.optJSONObject(i) ?: continue
                 val host = (systems + engine.currentSystem()).firstOrNull { it.seed == ro.optLong("sysSeed", 0L) } ?: continue
