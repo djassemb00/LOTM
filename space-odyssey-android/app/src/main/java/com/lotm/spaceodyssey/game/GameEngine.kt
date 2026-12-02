@@ -17895,13 +17895,19 @@ class GameEngine(
                     player.ironmanDeaths += 1
                     player.ironmanLives = 0
                     soundEngine?.playAlert()
+                    // (§7, #684, #685, #686) Ironman does not just stop: it narrates the loss
+                    // and then recounts the run that closed.
+                    val scene = deathSceneReport(
+                        Localization.text(language, "تحطّمت السفينة", "the ship was lost")
+                    )
                     Localization.text(
                         language,
                         "انتهت رحلة Ironman — السجل محفوظ كأسطورة (${player.ironmanDeaths} وفاة)",
                         "Ironman run over — the record stands as legend (${player.ironmanDeaths} deaths)"
-                    )
+                    ) + "\n\n" + scene + "\n\n" + ironmanEpilogueReport()
                 }
-                else -> Localization.text(language, "أُعيد إنعاشك في المحطة الأخيرة", "Rebuilt at the last station")
+                else -> Localization.text(language, "أُعيد إنعاشك في المحطة الأخيرة", "Rebuilt at the last station") +
+                    "\n" + deathSceneReport(Localization.text(language, "تدمير الهيكل", "hull destroyed"))
             }
         }
     }

@@ -8,6 +8,7 @@ import com.lotm.spaceodyssey.game.JournalKind
 import com.lotm.spaceodyssey.game.Language
 import com.lotm.spaceodyssey.game.MajorFaction
 import com.lotm.spaceodyssey.game.NarrativeModel
+import com.lotm.spaceodyssey.game.ProgressionMode
 import com.lotm.spaceodyssey.game.NewsSeverity
 import com.lotm.spaceodyssey.game.RivalStage
 import com.lotm.spaceodyssey.game.StationSpecialization
@@ -545,6 +546,26 @@ class NarrativeTest {
         val epilogue = engine.ironmanEpilogueReport()
         assertTrue(epilogue.contains("IRONMAN"))
         assertTrue("the reckoning must count the death", epilogue.contains("1 deaths"))
+    }
+
+    @Test
+    fun testSection7TheRealDeathPathNarrates() {
+        // (#684, #685, #686) Not a test-only verb: the death handler itself narrates.
+        val engine = engineWithPlayer()
+        val message = engine.handleProgressionDeath()
+        assertTrue("a death must say something", message.isNotBlank())
+        assertEquals(1, engine.player.deathCount)
+        assertTrue(
+            "the death must reach the journal",
+            engine.player.journal.any { it.kind == JournalKind.DEATH }
+        )
+
+        // An IRONMAN death ends with the recounting appended, not a bare counter.
+        engine.player.progressionMode = ProgressionMode.IRONMAN
+        val ironman = engine.handleProgressionDeath()
+        assertTrue(ironman.contains("Ironman") || ironman.contains("IRONMAN"))
+        assertTrue("the run must be recounted", ironman.contains("IRONMAN:"))
+        assertEquals(2, engine.player.deathCount)
     }
 
     @Test
