@@ -13,6 +13,8 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.lotm.spaceodyssey.R
 import com.lotm.spaceodyssey.game.HudAccessibility
+import com.lotm.spaceodyssey.game.WingMarkerPolicy
+import com.lotm.spaceodyssey.game.WingMarkerShape
 import com.lotm.spaceodyssey.game.HudAccessAction
 import android.view.MotionEvent
 import android.view.View
@@ -1555,7 +1557,12 @@ class GameHudView(
                 val bx = cx + unit.first * r
                 val by = cy + unit.second * r
                 fillPaint.color = if (blip.voiceActive) Color.argb(240, 232, 121, 249) else Color.argb(235, 56, 189, 248)
-                canvas.drawCircle(bx, by, (if (blip.isLeader) 4.2f else 3.2f) * d, fillPaint)
+                // Role has a shape cue independent of friendly/voice colors.
+                when (WingMarkerPolicy.shape(blip.isLeader)) {
+                    WingMarkerShape.SQUARE -> canvas.drawRect(bx - 4.2f * d, by - 4.2f * d,
+                        bx + 4.2f * d, by + 4.2f * d, fillPaint)
+                    WingMarkerShape.CIRCLE -> canvas.drawCircle(bx, by, 3.2f * d, fillPaint)
+                }
                 if (blip.isLeader) {
                     arcPaint.style = Paint.Style.STROKE
                     arcPaint.strokeWidth = 1.2f * d

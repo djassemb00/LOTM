@@ -502,3 +502,19 @@ Three DialogTextPolicyTest cases cover preset ordering, legacy minimum and pure 
 math. They do not validate widget dimensions, layout callbacks or device rendering.
 Acceptance still requires small/large landscape screens, Arabic RTL and largest system
 font plus XL, including scroll/focus reachability and no clipped controls.
+
+### §11 fifth pass: static contrast evidence and non-color wing roles
+
+ContrastPolicy implements opaque sRGB relative-luminance contrast. It rejects translucent
+foreground/background inputs because the final composite depends on scene context. The
+default enabled dialog Button colors now come from DialogPalette; a test asserts >=4.5:1
+for that exact shared pair. Six ContrastPolicyTest cases cover black/white, equal colors,
+a below-threshold #777777 reference, the shared pair, alpha rejection and wing-role shape.
+No arbitrary button override, disabled-state pair, rendered shader or screenshot is
+covered, and runtime accessibility counters remain explicitly unmeasured.
+
+Wing leader markers are squares and member markers circles, retaining the previous leader
+ring and callsign. The actual canvas branch uses WingMarkerPolicy, not a test-only model.
+This adds a non-color role cue but does not certify colorblind palettes, target/hostile
+shape distinctions, tiny-size readability or all radar semantics. Device screenshots,
+color-vision simulation and human review are still required.

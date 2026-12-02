@@ -10,6 +10,7 @@ import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.ViewTreeObserver
 import com.lotm.spaceodyssey.R
+import com.lotm.spaceodyssey.game.DialogPalette
 import com.lotm.spaceodyssey.game.DialogTextPolicy
 import android.view.Gravity
 import android.view.MotionEvent
@@ -131,8 +132,8 @@ object OverlayDialogs {
     private fun makeButton(
         ctx: Context,
         text: String,
-        bgColor: Int = 0xFF0E7490.toInt(),
-        textColor: Int = Color.WHITE,
+        bgColor: Int = DialogPalette.buttonBackground,
+        textColor: Int = DialogPalette.buttonText,
         enabled: Boolean = true,
         onClick: () -> Unit
     ): Button {
