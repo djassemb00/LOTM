@@ -294,7 +294,26 @@ Publishing without a portal backend clears publication/QR flags and returns unav
 the invented default public URL has been removed.
 
 This is an initial pass, NOT closure of §10: other action strings still claim remote
-services, PlayGames/cross-play state is still simulated, and legacy save publication
-flags need migration. Deep links, sharing, authentication, authoritative validation,
+services, clock/anti-cheat/LAN and several action reports still imply remote operation. Deep links, sharing, authentication, authoritative validation,
 real transport and integration tests remain unimplemented. `NetworkHonestyTest` covers
 only the hardened local contracts. No network delivery is asserted by these tests.
+
+### §10 second hardening pass
+
+`connectPlayGames` now returns unavailable and clears authentication/sync/account state;
+the requested gamer tag is merely a bounded local display label. Cross-play activation
+returns unavailable and leaves the capability disabled. Save loading disregards legacy
+connection, authentication, cross-play and publication claims, also clearing stale QR
+and publication flags on a reused engine. This is capability normalization, not an SDK
+login, token refresh or backend migration.
+
+The historically named push/pull cloud APIs still provide the tested §8 local payload
+store/merge functionality, but their result strings explicitly say no upload/download.
+The HUD never claims a remote cloud acknowledgement, and heartbeat no longer advances
+cloud-save dates without creating a backup. Local copies do not update Play Games sync
+time. Optional asset download returns unavailable without fabricating progress or an
+installation. No endpoint, transport or asset delivery service was added.
+
+NetworkHonestyTest now has eight tests including legacy-save normalization and negative
+service contracts. Remaining prototype fields and older strings must still be audited;
+this pass does not close the fifty-item network ledger.

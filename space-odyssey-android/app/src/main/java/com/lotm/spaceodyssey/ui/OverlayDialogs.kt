@@ -5585,8 +5585,8 @@ object OverlayDialogs {
             val net = engine.createHudSnapshot().networkHud
             infoTv.text = Localization.text(
                 lang,
-                "${engine.wingReport()}\n${engine.networkQualityLabel()} · حوش ${if (net.cloudSaveSynced) "متزامن" else "بانتظار المزامنة"} · أصدقاء ${net.friendsOnline} · إشعارات ${net.notificationsPending}",
-                "${engine.wingReport()}\n${engine.networkQualityLabel()} · cloud ${if (net.cloudSaveSynced) "synced" else "pending"} · friends ${net.friendsOnline} · notifications ${net.notificationsPending}"
+                "${engine.wingReport()}\n${engine.networkQualityLabel()} · نسخ محلية فقط (لا سحابة) · أصدقاء ${net.friendsOnline} · إشعارات ${net.notificationsPending}",
+                "${engine.wingReport()}\n${engine.networkQualityLabel()} · local copies only (no cloud) · friends ${net.friendsOnline} · notifications ${net.notificationsPending}"
             )
         }
 

@@ -6616,8 +6616,8 @@ class PlayGamesState(
     var signedIn: Boolean = false,
     var gamerTag: String = "",
     var achievementSyncPct: Float = 0f,
-    var cloudSaveEnabled: Boolean = true,
-    var accountsLinked: Int = 1,
+    var cloudSaveEnabled: Boolean = false,
+    var accountsLinked: Int = 0,
     var lastSyncEpochSec: Long = 0L,
     var leaderboardSubmits: Int = 0
 )

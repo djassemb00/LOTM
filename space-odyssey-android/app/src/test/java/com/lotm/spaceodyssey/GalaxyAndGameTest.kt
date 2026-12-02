@@ -3456,7 +3456,7 @@ class GalaxyAndGameTest {
 
         // 29. Play Games (#930)
         assertTrue(engine.connectPlayGames("OdysseyPilot").isNotEmpty())
-        assertTrue(engine.player.playGames.signedIn)
+        assertFalse(engine.player.playGames.signedIn)
         assertEquals("OdysseyPilot", engine.player.playGames.gamerTag)
 
         // 30. Anti-cheat validation (#931)
@@ -3570,7 +3570,7 @@ class GalaxyAndGameTest {
 
         // 44. Cross-platform play (#947)
         assertTrue(engine.enableCrossPlatformPlay(true).isNotEmpty())
-        assertTrue(engine.player.crossPlayEnabled)
+        assertFalse(engine.player.crossPlayEnabled)
         engine.enableCrossPlatformPlay(false)
         assertFalse(engine.player.crossPlayEnabled)
 
@@ -3919,7 +3919,7 @@ class GalaxyAndGameTest {
         engine.ensureAssetPacks()
         assertEquals(3, engine.player.assetPacks.size)
         assertTrue(engine.downloadAssetPack("pack_galaxy").isNotEmpty())
-        assertTrue(engine.player.assetPacks.first { it.id == "pack_galaxy" }.installed)
+        assertFalse(engine.player.assetPacks.first { it.id == "pack_galaxy" }.installed)
 
         // 35. Leak audit (#987)
         assertTrue(engine.runLeakAudit().isNotEmpty())

@@ -3539,7 +3539,7 @@ object SaveManager {
         player.sessionPrivacy = SessionPrivacy.entries.firstOrNull { it.name == root.optString("netPrivacy", "SOLO") }
             ?: SessionPrivacy.SOLO
         player.sessionCode = root.optString("netSessionCode", "")
-        player.crossPlayEnabled = root.optBoolean("netCrossPlay", false)
+        player.crossPlayEnabled = false // No cross-platform transport.
         player.soloMode = root.optBoolean("netSolo", true)
         player.shareDiscoveriesAnonymously = root.optBoolean("netShareDisc", false)
         player.beaconsDropped = root.optInt("netBeaconsDropped", 0)
@@ -3885,12 +3885,19 @@ object SaveManager {
         player.voiceChannel.enabled = root.optBoolean("netVoiceEnabled", false)
         player.voiceChannel.rangeMeters = root.optDouble("netVoiceRange", 5_000.0).toFloat()
         player.voiceChannel.noiseGatePct = root.optDouble("netVoiceGate", 45.0).toFloat()
-        player.webPortal.enabled = root.optBoolean("netPortalEnabled", false)
-        player.webPortal.url = root.optString("netPortalUrl", player.webPortal.url)
+        player.webPortal.enabled = false
+        player.webPortal.publishedMap = false
+        player.webPortal.publishedDiscoveries = false
+        player.webPortal.publishedStats = false
+        player.webPortal.shareQrReady = false
+        player.webPortal.url = "" // Never revive a fabricated or stale public endpoint.
         player.webPortal.views = root.optInt("netPortalViews", 0)
-        player.playGames.signedIn = root.optBoolean("netPlayGamesSigned", false)
+        player.playGames.signedIn = false
+        player.playGames.accountsLinked = 0
+        player.playGames.lastSyncEpochSec = 0L
+        player.playGames.cloudSaveEnabled = false
         player.playGames.gamerTag = root.optString("netPlayGamesTag", "")
-        player.playGames.achievementSyncPct = root.optDouble("netPlayGamesSync", 0.0).toFloat()
+        player.playGames.achievementSyncPct = 0f
         player.spectatorDrone.active = root.optBoolean("netSpectatorActive", false)
         player.spectatorDrone.targetCallsign = root.optString("netSpectatorTarget", "")
         player.spectatorDrone.mode = root.optString("netSpectatorMode", "CHASE")

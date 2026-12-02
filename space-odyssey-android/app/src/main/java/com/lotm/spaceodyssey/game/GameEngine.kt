@@ -19453,11 +19453,10 @@ class GameEngine(
             slot.conflict = false
             player.lastCloudSyncDay = player.campaignDay
             player.cloudPushCount += 1
-            player.playGames.lastSyncEpochSec = DayMath.epochOfDay(player.campaignDay.toLong())
             return Localization.text(
                 language,
-                "☁ تم رفع الحفظ السحابي (إصدار ${slot.version}، ${slot.sizeKb} KB) من ${slot.deviceAr}",
-                "☁ Cloud save pushed (v${slot.version}, ${slot.sizeKb} KB) from ${slot.deviceEn}"
+                "☁ حُفظت نسخة محلية تجريبية، لم تُرفع للشبكة (إصدار ${slot.version}، ${slot.sizeKb} KB) من ${slot.deviceAr}",
+                "☁ Local prototype copy saved — not uploaded (v${slot.version}, ${slot.sizeKb} KB) from ${slot.deviceEn}"
             )
         }
     }
@@ -19471,8 +19470,8 @@ class GameEngine(
             val envelope = readPayload("cloud_$slotId")
                 ?: return Localization.text(
                     language,
-                    "لا حفظ سحابي في ${slot.deviceAr}",
-                    "No cloud save in ${slot.deviceEn}"
+                    "لا نسخة محلية تجريبية في ${slot.deviceAr}",
+                    "No local prototype copy in ${slot.deviceEn}"
                 )
             val remotePayload = when (val v = SaveIntegrity.verify(envelope)) {
                 is SaveIntegrity.VerifyResult.Ok -> v.payload
@@ -19501,8 +19500,8 @@ class GameEngine(
             }
             return Localization.text(
                 language,
-                "تم سحب الحفظ من ${slot.deviceAr} (يوم ${slot.lastSyncDay}، إصدار ${slot.version}) — ${outcome.conflicts.size} تعارضات",
-                "Pulled save from ${slot.deviceEn} (day ${slot.lastSyncDay}, v${slot.version}) — ${outcome.conflicts.size} conflicts"
+                "استُعيدت نسخة محلية (لا تنزيل) من ${slot.deviceAr} (يوم ${slot.lastSyncDay}، إصدار ${slot.version}) — ${outcome.conflicts.size} تعارضات",
+                "Restored local copy (no download) from ${slot.deviceEn} (day ${slot.lastSyncDay}, v${slot.version}) — ${outcome.conflicts.size} conflicts"
             )
         }
     }
@@ -20491,17 +20490,14 @@ class GameEngine(
     fun connectPlayGames(gamerTag: String): String {
         synchronized(stateLock) {
             val pg = player.playGames
-            pg.signedIn = true
-            pg.gamerTag = gamerTag.ifBlank { "Pilot-${player.campaignDay}7" }
-            pg.achievementSyncPct = (player.achievements.count { it.unlocked }.toFloat() /
-                player.achievements.size.coerceAtLeast(1) * 100f)
-            pg.lastSyncEpochSec = player.campaignDay * 86_400L
-            pg.accountsLinked = maxOf(pg.accountsLinked, 1 + player.cloudSaves.count { it.remoteOnly })
-            return Localization.text(
-                language,
-                "🎮 تم الربط مع Google Play Games باسم ${pg.gamerTag} — ${pg.achievementSyncPct.toInt()}% من الإنجازات متزامنة، ${pg.accountsLinked} حسابات مرتبطة",
-                "🎮 Google Play Games linked as ${pg.gamerTag} — ${pg.achievementSyncPct.toInt()}% achievements synced, ${pg.accountsLinked} accounts linked"
-            )
+            pg.signedIn = false
+            pg.gamerTag = gamerTag.trim().take(24) // Local display label, not an authenticated identity.
+            pg.achievementSyncPct = 0f
+            pg.lastSyncEpochSec = 0L
+            pg.accountsLinked = 0
+            return Localization.text(language,
+                "تسجيل Play Games غير متاح؛ الاسم محفوظ محلياً فقط، دون مزامنة إنجازات",
+                "Play Games sign-in unavailable; display name is local only, no achievement sync")
         }
     }
 
@@ -21083,18 +21079,10 @@ class GameEngine(
     /** (#947) Enables cross-platform play. */
     fun enableCrossPlatformPlay(enabled: Boolean): String {
         synchronized(stateLock) {
-            player.crossPlayEnabled = enabled
-            if (enabled && player.netTransport == NetTransport.OFFLINE) {
-                player.netTransport = NetTransport.CROSS_PLATFORM
-                player.networkOnline = false // Local simulation has no transport connection.
-            }
-            return Localization.text(
-                language,
-                if (enabled) "🌍 اللعب عبر المنصات مفعّل — حاسوب وهواتف في نفس المجرة"
-                else "اللعب عبر المنصات مغلق (هواتف فقط)",
-                if (enabled) "🌍 Cross-platform play on — desktops and phones in the same galaxy"
-                else "Cross-platform play off (mobile only)"
-            )
+            player.crossPlayEnabled = false
+            return Localization.text(language,
+                if (enabled) "اللعب عبر المنصات غير متاح: لا خدمة اتصال" else "اللعب عبر المنصات مغلق",
+                if (enabled) "Cross-platform play unavailable: no transport service" else "Cross-platform play off")
         }
     }
 
@@ -21236,13 +21224,8 @@ class GameEngine(
                 player.serverClock.serverTick += 5L
                 player.serverClock.tick += 5L
             }
-            // Cloud auto-sync (#909)
-            ensureCloudSaves()
-            val auto = player.cloudSaves.firstOrNull { it.autoSync && !it.remoteOnly }
-            if (auto != null && player.campaignDay > auto.lastSyncDay) {
-                auto.lastSyncDay = player.campaignDay
-                player.lastCloudSyncDay = player.campaignDay
-            }
+            // No cloud acknowledgement or local backup is produced by a heartbeat.
+            // Actual local prototype copies are created only by pushCloudSave().
         }
         // Solo mode keeps the wing list clean (#929)
         if (player.soloMode && player.netPilots.size > 1) {
@@ -22546,16 +22529,9 @@ class GameEngine(
             if (!pack.downloadable) {
                 return Localization.text(language, "الحزمة مضمّنة بالتطبيق", "Pack is bundled with the app")
             }
-            pack.downloadPct = (pack.downloadPct + 100f).coerceAtMost(100f)
-            pack.installed = pack.downloadPct >= 100f
-            pack.updated = pack.version >= 2
-            return Localization.text(
-                language,
-                if (pack.installed) "📦 نُزّلت ${pack.nameAr} (${pack.sizeMb.toInt()} MB) دون إعادة تثبيت التطبيق"
-                else "⏬ ${pack.nameAr}: ${pack.downloadPct.toInt()}%",
-                if (pack.installed) "📦 ${pack.nameEn} downloaded (${pack.sizeMb.toInt()} MB) with no app reinstall"
-                else "⏬ ${pack.nameEn}: ${pack.downloadPct.toInt()}%"
-            )
+            return Localization.text(language,
+                "تنزيل ${pack.nameAr} غير متاح: لا مصدر ملفات مهيأ",
+                "Download unavailable for ${pack.nameEn}: no asset source configured")
         }
     }
 
@@ -23939,7 +23915,7 @@ class GameEngine(
                     if (language == Language.AR) it.titleAr else it.titleEn
                 },
                 wingMissionPct = player.wingMissions.lastOrNull { !it.completed }?.progressPct ?: 0f,
-                cloudSaveSynced = player.lastCloudSyncDay >= player.campaignDay - 1 && player.lastCloudSyncDay > 0,
+                cloudSaveSynced = false // No remote acknowledgement exists.,
                 leaderboardRank = player.leaderboardRank,
                 leaderboardBoard = player.leaderboard.filter { it.isPlayer }.maxByOrNull { it.score }?.let {
                     if (language == Language.AR) it.displayAr else it.displayEn

@@ -54,4 +54,54 @@ class NetworkHonestyTest {
         assertFalse(e.player.webPortal.shareQrReady)
         assertEquals("", e.player.webPortal.url)
     }
+
+    @Test fun unavailableServicesCannotManufactureAuthenticationOrCrossPlay() {
+        val e = engine()
+        assertTrue(e.connectPlayGames("LocalPilot").contains("unavailable"))
+        assertFalse(e.player.playGames.signedIn)
+        assertEquals(0f, e.player.playGames.achievementSyncPct, 0f)
+        assertEquals(0, e.player.playGames.accountsLinked)
+        assertEquals(0L, e.player.playGames.lastSyncEpochSec)
+        assertTrue(e.enableCrossPlatformPlay(true).contains("unavailable"))
+        assertFalse(e.player.crossPlayEnabled)
+        assertFalse(e.player.networkOnline)
+    }
+
+    @Test fun legacySaveCannotRestoreRemoteCapabilities() {
+        val e = engine()
+        // Also reset stale flags on an existing engine, not just a fresh object.
+        e.player.webPortal.publishedStats = true
+        e.player.webPortal.shareQrReady = true
+        val json = """{"cr":100,"lvl":1,"day":1,"netOnline":true,
+            "netCrossPlay":true,"netPlayGamesSigned":true,"netPlayGamesSync":100,
+            "netPortalEnabled":true,"netPortalUrl":"https://example.invalid/stale"}"""
+        com.lotm.spaceodyssey.game.SaveManager.deserializeState(json, e)
+        assertFalse(e.player.networkOnline)
+        assertFalse(e.player.crossPlayEnabled)
+        assertFalse(e.player.playGames.signedIn)
+        assertEquals(0f, e.player.playGames.achievementSyncPct, 0f)
+        assertFalse(e.player.webPortal.enabled)
+        assertFalse(e.player.webPortal.publishedStats)
+        assertFalse(e.player.webPortal.shareQrReady)
+        assertEquals("", e.player.webPortal.url)
+    }
+
+    @Test fun localBackupDoesNotAcknowledgeACloudOrPlayGamesSync() {
+        val e = engine()
+        assertTrue(e.pushCloudSave().contains("not uploaded"))
+        assertFalse(e.createHudSnapshot().networkHud.cloudSaveSynced)
+        assertEquals(0L, e.player.playGames.lastSyncEpochSec)
+        val slot = e.player.cloudSaves.first { !it.remoteOnly }
+        assertTrue(e.pullCloudSave(slot.id).contains("no download"))
+    }
+
+    @Test fun unavailableAssetDownloadDoesNotInstallOrChangeProgress() {
+        val e = engine()
+        e.ensureAssetPacks()
+        val pack = e.player.assetPacks.first { it.id == "pack_galaxy" }
+        val progress = pack.downloadPct
+        assertTrue(e.downloadAssetPack(pack.id).contains("unavailable"))
+        assertEquals(progress, pack.downloadPct, 0f)
+        assertFalse(pack.installed)
+    }
 }
