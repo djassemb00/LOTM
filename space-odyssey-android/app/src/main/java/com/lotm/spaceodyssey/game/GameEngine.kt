@@ -5156,12 +5156,8 @@ class GameEngine(
         // (#685) Cause, the line the beacon sends, and what is lost — all three, not a title.
         return Localization.text(
             language,
-            "${scene.summaryAr}
-${scene.lineEn}
-$causeEn",
-            "${scene.summaryEn}
-${scene.lineEn}
-$causeEn"
+            scene.summaryAr + "\n" + scene.lineEn + "\n" + causeEn,
+            scene.summaryEn + "\n" + scene.lineEn + "\n" + causeEn
         )
     }
 
