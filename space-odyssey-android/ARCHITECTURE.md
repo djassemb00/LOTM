@@ -238,3 +238,41 @@ paying. It now calls the same market function the trade screen uses.
 The save envelope detects edits; it is **not encryption**. Cloud push/pull operates on the local payload store and does not claim a remote service. Compression helpers are covered independently but are not applied to the primary save yet. The save manager still uses the existing main-thread lifecycle path; the 5-minute worker is only periodic backup cadence, not asynchronous serialization. These boundaries are recorded in the §8 ledger rather than presented as finished features.
 
 The production serializer's 714 original top-level keys were checked against its load path; the registry contains those keys plus four persisted metadata keys (718 total). Migration is explicit from legacy aliases and records each schema edge. A round-trip test caught generated market data being appended twice on each load; persisted auctions, sieges and rare-goods collections now replace generated defaults instead. The same tests caught and corrected unconditional quaternion “repair” counters, which had changed a clean save on every load.
+
+## §9 audio specification and audit boundary (801–850)
+
+Production sound is procedural, not a composed soundtrack or recorded speech. The legacy
+“Section16” identifiers in code do not match the issue ledger's §9 numbering.
+
+- **Format:** signed PCM16, 22,050 Hz, mono, `AudioTrack.MODE_STATIC`, `USAGE_GAME`.
+  `AudioOutputMode` and pan helpers do not constitute stereo/surround rendering.
+- **Routing:** `AudioMixer` applies master and named bus gains to a copy of each buffer;
+  UI, music, SFX, ship AI, ambience and radio preferences live on Player and are persisted
+  by SaveManager. Dynamic range soft clipping is per buffer, not a final mix limiter.
+- **Music:** one static looping bed at a time, replaced on mood requests. `setLoopPoints`
+  repeats the buffer; there is no streamed score, layered orchestration, audible crossfade,
+  or guarantee of click-free loop seams. Music is subject to the same voice budget as SFX.
+- **Voice ownership:** SoundEngine serializes creation/accounting under `playbackLock`;
+  marker callbacks retire one-shots, shutdown clears all voices, and exceeding `maxVoices`
+  steals the oldest track. Failed writes/loop setup are logged and retired. This is not a
+  reusable AudioTrack pool. Some PCM buffers are cached, others generated on demand.
+- **Interruptions:** lifecycle pause and focus loss pause live tracks and reject new ones;
+  focus gain resumes them. Duck factor is temporary, does not overwrite saved faders, and
+  currently affects newly mixed buffers only. Already-looping tracks retain their baked gain.
+  Direct dialog `engine.paused` changes are not a universal audio pause mechanism.
+  Focus changes are not headset route events: Bluetooth disconnect/noisy-route protection
+  remains missing. There is no claim of ringer-policy or Bluetooth latency support.
+- **Typed cues:** GameEngine uses `UiVoiceKind`; the compatibility String overload maps
+  unknown keys to TAB. These are short tones, never spoken accessibility narration.
+
+`AudioTest` contains ten pure-JVM tests for cue mapping/distinctness, duck gain/clamping,
+PCM attenuation and music buffer duration. It does not exercise AudioTrack callbacks,
+focus delivery, speaker output or A/V timing. CI run 46859821309 passed unit tests and APK
+build on 6d39f5f. `audioSync.latencyMs` is a frame-time-derived estimate, not measurement.
+
+Before audio acceptance on real hardware, verify pause/resume and call interruption,
+route removal without speaker leakage, live-loop gain/mute changes, voice-limit stress
+and release, audible loop seams, media-volume/ringer policy, Bluetooth delay, and battery
+use. Measure sync against a shared timestamp before calling it A/V correction. Composed
+assets must add provenance/licensing and missing-asset validation; a final limiter and
+true spatial rendering need their own implementation and listening tests.

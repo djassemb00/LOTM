@@ -408,6 +408,10 @@ class SoundEngine {
                     // Steal the oldest active voice instead of silently dropping
                     // the newest alert. The list is ordered by creation time.
                     val oldest = liveTracks.removeAt(0)
+                    if (loopingMusicTrack === oldest) {
+                        loopingMusicTrack = null
+                        loopingMusicMood = null
+                    }
                     activeTracks.updateAndGet { (it - 1).coerceAtLeast(0) }
                     mixer.voicesStolen.incrementAndGet()
                     stopAndRelease(oldest)

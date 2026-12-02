@@ -333,9 +333,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
     /**
      * (#173, #174) Real-life interruption handling.
      *
-     * An incoming call or a Bluetooth headset disconnecting used to be a rule object the
-     * engine never heard about. The platform tells us through audio focus, so that is
-     * what drives the auto-pause now.
+     * Platform audio focus drives interruption handling. Headset removal is a separate
+     * routing event and still needs an ACTION_AUDIO_BECOMING_NOISY receiver.
      */
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
