@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="hud_access_menu" type="id" />
+    <item name="hud_access_map" type="id" />
+    <item name="hud_access_navigation" type="id" />
+    <item name="hud_access_missions" type="id" />
+</resources>

@@ -17,3 +17,12 @@
 - There is no separate “follow system language” preference. Change language manually using the same menu.
 - Arabic dialog direction is set where implemented. This does not certify every scene, map, numeric/unit run or layout as correct. Device, TalkBack and human linguistic reviews remain outstanding.
 - If saved settings cannot be loaded, device-language fallback applies; the previous choice has not been successfully recovered.
+
+## وصول محدود إلى HUD / Limited HUD access
+
+عندما يكون تركيز لوحة المفاتيح على HUD: M للقائمة، G للخريطة، N للملاحة، Q للمهام. تتوفر الأوامر نفسها كإجراءات مسماة على عقدة HUD لقارئ الشاشة، مع وصف نصي للحالة عند طلبه. هذا لا يوفر وصفاً كاملاً للمشهد أو تحكماً كاملاً بالطيران، ولم يُعتمد باختبار جهاز بعد.
+
+When keyboard focus is on the HUD: M opens the menu, G the map, N navigation, Q missions.
+The same commands are labeled screen-reader actions on the HUD root, with an on-demand
+status summary. This is not a complete scene description or full flight control, and
+real-device screen-reader acceptance is still pending.

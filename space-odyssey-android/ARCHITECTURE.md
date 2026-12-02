@@ -465,3 +465,20 @@ follow-system preference. LANGUAGE_SETTINGS.md documents the actual menu and lim
 Four LanguagePolicyTest cases cover fallback, saved precedence, loaded settings and the
 language-switch direction plan. Rotation/RTL tablet layout and numeric bidi still require
 Android-level checks; no device or human language acceptance is claimed here.
+
+### §11 third pass: a limited HUD accessibility entry point
+
+GameHudView exposes its existing root View to accessibility. On node-info requests it
+provides a fresh system/speed/hull/shield/fuel summary and four labeled custom actions:
+menu, galaxy map, navigation and missions. Accessibility click opens the menu. Focused
+HUD keyboard M/G/N/Q invokes the same non-combat Activity callbacks, ignoring repeat
+invocations and leaving modified/unknown keys to the platform. No continuous flight or
+weapons control is added. Existing touch routing is unchanged.
+
+HudAccessibility holds pure label/summary rules; three tests cover bilingual labels,
+current status and invalid percentage inputs. Android action dispatch and physical keys
+remain device-test work. The summary is queried, not announced every frame: there is no
+FPS/speed live-region spam and no synthesized speech. This is one root node with actions,
+not an AccessibilityNodeProvider/virtual semantic tree, full scene description, accessible
+map or blind-play acceptance. More detailed child controls and focus/layout tests remain
+explicit debt. No audit counter is increased just because these methods exist.

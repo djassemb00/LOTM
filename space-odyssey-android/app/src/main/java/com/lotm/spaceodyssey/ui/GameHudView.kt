@@ -8,6 +8,12 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import com.lotm.spaceodyssey.R
+import com.lotm.spaceodyssey.game.HudAccessibility
+import com.lotm.spaceodyssey.game.HudAccessAction
 import android.view.MotionEvent
 import android.view.View
 import com.lotm.spaceodyssey.game.CameraMode
@@ -233,10 +239,70 @@ class GameHudView(
     }
 
     init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         isFocusable = true
         isClickable = true
         GameEventBus.register(eventListener)
         post(frameInvalidateRunnable)
+    }
+
+    private fun accessActions() = linkedMapOf(
+        R.id.hud_access_menu to HudAccessAction.MENU,
+        R.id.hud_access_map to HudAccessAction.MAP,
+        R.id.hud_access_navigation to HudAccessAction.NAVIGATION,
+        R.id.hud_access_missions to HudAccessAction.MISSIONS
+    )
+
+    private fun dispatchAccessAction(action: HudAccessAction) {
+        // Use the same Activity callbacks as touch; do not bypass dialog/lifecycle handling.
+        when (action) {
+            HudAccessAction.MENU -> callbacks.onMenuClicked()
+            HudAccessAction.MAP -> callbacks.onMapClicked()
+            HudAccessAction.NAVIGATION -> callbacks.onNavClicked()
+            HudAccessAction.MISSIONS -> callbacks.onMissionsClicked()
+        }
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        val snapshot = engine.createHudSnapshot()
+        info.contentDescription = HudAccessibility.summary(snapshot)
+        // On-demand text only: no per-frame announcements of changing speed/FPS.
+        accessActions().forEach { (id, action) ->
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(id,
+                HudAccessibility.label(action, snapshot.language)))
+        }
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(
+            AccessibilityNodeInfo.ACTION_CLICK,
+            HudAccessibility.label(HudAccessAction.MENU, snapshot.language)))
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        val command = if (action == AccessibilityNodeInfo.ACTION_CLICK) HudAccessAction.MENU
+            else accessActions()[action]
+        if (command != null) {
+            dispatchAccessAction(command)
+            return true
+        }
+        return super.performAccessibilityAction(action, arguments)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        // Do not intercept modified shortcuts or repeat a dialog-opening key.
+        if (event.hasNoModifiers()) {
+            val command = when (keyCode) {
+                KeyEvent.KEYCODE_M -> HudAccessAction.MENU
+                KeyEvent.KEYCODE_G -> HudAccessAction.MAP
+                KeyEvent.KEYCODE_N -> HudAccessAction.NAVIGATION
+                KeyEvent.KEYCODE_Q -> HudAccessAction.MISSIONS
+                else -> null
+            }
+            if (command != null) {
+                if (event.repeatCount == 0) dispatchAccessAction(command)
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onDetachedFromWindow() {
