@@ -35,3 +35,12 @@ Use the text-size increase/decrease controls in the UI Studio. Native OverlayDia
 content applies that preset and line spacing in addition to system font size; this does
 not cover all canvas/scene text. Largest-size clipping and focus reachability still need
 device validation.
+
+## الأرقام والوحدات / Numbers and units
+
+مسافة سجل الاستكشاف ونسب الحالة في الوصف الوصولي العربي تستخدم أرقاماً عربية صريحة. تبقى وحدة ly لاتينية، ويُعزل العدد مع الوحدة اتجاهياً في النص العربي. لم يُحوّل كل تنسيق رقمي في اللعبة؛ بعض الحقول القديمة ما زالت تستخدم تنسيقاً مختلفاً. قراءة قارئ الشاشة والعرض على الأجهزة قيد التحقق.
+
+Codex distance and Arabic accessible status percentages use explicit Arabic digits.
+The ly unit remains Latin, and Arabic numeric/unit runs use bidi isolates. Legacy fields
+elsewhere have not all been migrated. Device rendering and screen-reader pronunciation
+remain unverified.

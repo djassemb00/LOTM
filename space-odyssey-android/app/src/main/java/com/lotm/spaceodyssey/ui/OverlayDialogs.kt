@@ -2728,7 +2728,8 @@ object OverlayDialogs {
                 setPadding(14, 10, 14, 10)
             }
             val p = engine.player
-            val lyStr = String.format("%,.1f ly", p.totalLyTraveled)
+            val lyStr = com.lotm.spaceodyssey.game.NumericText.quantity(p.totalLyTraveled.toDouble(),
+                com.lotm.spaceodyssey.game.DisplayUnit.LIGHT_YEAR, 1, lang)
             codexCard.addView(
                 makeText(
                     ctx,

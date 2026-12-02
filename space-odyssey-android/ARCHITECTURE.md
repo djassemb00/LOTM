@@ -518,3 +518,18 @@ ring and callsign. The actual canvas branch uses WingMarkerPolicy, not a test-on
 This adds a non-color role cue but does not certify colorblind palettes, target/hostile
 shape distinctions, tiny-size readability or all radar semantics. Device screenshots,
 color-vision simulation and human review are still required.
+
+### §11 sixth pass: explicit numeric display tokens
+
+NumericText is display-only: Locale.ROOT formatting is mapped explicitly to Arabic digits,
+Arabic decimal separator and Arabic percent sign for AR, with ASCII numbers for EN.
+Quantity tokens receive one LRI/PDI pair in Arabic prose to keep number and unit together.
+Supported units are a closed enum (ly and percent); ly remains Latin intentionally.
+Non-finite values render an em dash without a numeric unit claim, and precision is bounded
+to 0–3 decimals. Localized strings must never be parsed back into simulation/save values.
+
+The actual pause-menu codex distance and Arabic accessible HUD status percentages now use
+this policy. Other legacy formatting is untouched, including many canvas fields. Five
+NumericTextTest cases verify exact output, balanced isolation, default-locale independence,
+invalid precision and non-finite handling. They do not certify Android bidi rendering or
+screen-reader pronunciation. Human/device checks remain required before broader adoption.

@@ -29,7 +29,7 @@ class HudAccessibilityTest {
         assertTrue(text.contains("not a full scene description"))
         val arabic = HudAccessibility.summary(snapshot.copy(language = Language.AR))
         assertTrue(arabic.contains("حالة الطيران"))
-        assertTrue(arabic.contains("الهيكل 50%"))
+        assertTrue(arabic.contains("الهيكل \u2066٥٠٪\u2069"))
     }
 
     @Test fun summaryClampsOrRejectsInvalidPercentagesWithoutNanOrInfinity() {
