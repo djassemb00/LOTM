@@ -45,6 +45,24 @@ enum class MusicMood(val nameAr: String, val nameEn: String) {
     DANGER("خطر", "Danger")
 }
 
+/** Explicit, safe UI voice catalogue; unknown legacy strings degrade to TAB. */
+enum class UiVoiceKind(val key: String) {
+    CONFIRM("confirm"),
+    CANCEL("cancel"),
+    ERROR("error"),
+    TAB("tab"),
+    BUY("buy");
+
+    companion object {
+        fun from(value: String): UiVoiceKind = entries.firstOrNull {
+            it.key.equals(value.trim(), ignoreCase = true)
+        } ?: TAB
+    }
+}
+
+/** Audio focus state supplied by the Android lifecycle adapter. */
+enum class AudioFocusState { GAIN, DUCK, LOSS_TRANSIENT, LOSS }
+
 /** (#769) Radio signal classification. */
 enum class RadioSignalKind(val nameAr: String, val nameEn: String) {
     DISTRESS("استغاثة", "Distress"),
@@ -67,6 +85,9 @@ class AudioMixer {
     /** (#798) Dynamic range compression strength 0..100 */
     var dynamicRangePct: Float = 60f
     var nightMode: Boolean = false
+    /** Transient system focus ducking, kept separate from the user's faders. */
+    @Volatile var focusDuckFactor: Float = 1f
+        set(value) { field = value.coerceIn(0f, 1f) }
     /** (#793) Physical-realism mode silences the vacuum outside the cockpit */
     var vacuumRealism: Boolean = false
     /** (#763) Canopy breach: everything outside sounds muffled */
@@ -98,6 +119,9 @@ class AudioMixer {
         }
         if (vacuumRealism && bus == AudioBus.AMBIENCE) g *= 0.05f
         if (nightMode) g *= 0.85f
+        if (bus == AudioBus.MUSIC || bus == AudioBus.SFX || bus == AudioBus.AMBIENCE || bus == AudioBus.RADIO) {
+            g *= focusDuckFactor
+        }
         return g.coerceIn(0f, 1f)
     }
 

@@ -2,6 +2,7 @@ package com.lotm.spaceodyssey.game
 
 import com.lotm.spaceodyssey.audio.AudioBus
 import com.lotm.spaceodyssey.audio.AudioOutputMode
+import com.lotm.spaceodyssey.audio.UiVoiceKind
 import com.lotm.spaceodyssey.audio.RadioSignalKind
 import com.lotm.spaceodyssey.audio.MusicMood
 import com.lotm.spaceodyssey.audio.SoundEngine
@@ -14722,7 +14723,7 @@ class GameEngine(
                 AudioBus.UI -> player.uiVolumePct = v
             }
             soundEngine?.mixer?.setBusVolume(bus, v)
-            soundEngine?.playUiVoice("tab")
+            soundEngine?.playUiVoice(UiVoiceKind.TAB)
             return Localization.text(
                 language,
                 "مستوى ${bus.nameAr}: ${v.toInt()}%",
@@ -14751,7 +14752,7 @@ class GameEngine(
             player.vacuumRealismEnabled = !player.vacuumRealismEnabled
             soundEngine?.vacuumRealism = player.vacuumRealismEnabled
             soundEngine?.mixer?.vacuumRealism = player.vacuumRealismEnabled
-            soundEngine?.playUiVoice("confirm")
+            soundEngine?.playUiVoice(UiVoiceKind.CONFIRM)
             return Localization.text(
                 language,
                 if (player.vacuumRealismEnabled)
@@ -14771,7 +14772,7 @@ class GameEngine(
             soundEngine?.mixer?.nightMode = player.nightModeAudio
             player.dynamicRangePct = if (player.nightModeAudio) 30f else 60f
             soundEngine?.mixer?.dynamicRangePct = player.dynamicRangePct
-            soundEngine?.playUiVoice("tab")
+            soundEngine?.playUiVoice(UiVoiceKind.TAB)
             return Localization.text(
                 language,
                 if (player.nightModeAudio) "وضع الليل: نطاق ديناميكي مضغوط لسماعات الأذن"
@@ -14788,7 +14789,7 @@ class GameEngine(
             val all = AudioOutputMode.entries
             player.audioOutputMode = all[(all.indexOf(player.audioOutputMode) + 1) % all.size]
             soundEngine?.mixer?.outputMode = player.audioOutputMode
-            soundEngine?.playUiVoice("tab")
+            soundEngine?.playUiVoice(UiVoiceKind.TAB)
             return Localization.text(
                 language,
                 "مخرج الصوت: ${player.audioOutputMode.nameAr}",
@@ -14921,7 +14922,7 @@ class GameEngine(
             val tracks = currentRadioTracks()
             player.currentRadioTrackIndex = (player.currentRadioTrackIndex + 1) % tracks.size
             player.radioTracksPlayed += 1
-            soundEngine?.playUiVoice("tab")
+            soundEngine?.playUiVoice(UiVoiceKind.TAB)
             val t = tracks[player.currentRadioTrackIndex]
             return Localization.text(
                 language,
@@ -15147,7 +15148,7 @@ class GameEngine(
         synchronized(stateLock) {
             soundEngine?.playIonStormWind()
             soundEngine?.playControlAnnouncement("dock")
-            soundEngine?.playUiVoice("tab")
+            soundEngine?.playUiVoice(UiVoiceKind.TAB)
             return Localization.text(
                 language,
                 "داخل المحطة: أصوات لحام ورافعات وثرثرة بعيدة وموسيقى خلفية هادئة",
@@ -15239,7 +15240,7 @@ class GameEngine(
             target.decoded = true
             target.decodedChars = target.pattern.length * 2
             player.signalsDecoded += 1
-            soundEngine?.playUiVoice("confirm")
+            soundEngine?.playUiVoice(UiVoiceKind.CONFIRM)
             return Localization.text(
                 language,
                 "فُكّ تشفير الإشارة: ${target.decodedChars} رمزاً — إحداثيات في سجل الرحلات",
@@ -15251,7 +15252,7 @@ class GameEngine(
     /** (#770) UI voice for confirm / cancel / error / tab / buy. */
     fun uiVoice(kind: String): String {
         synchronized(stateLock) {
-            soundEngine?.playUiVoice(kind)
+            soundEngine?.playUiVoice(UiVoiceKind.from(kind))
             player.uiVoicesPlayed += 1
             return Localization.text(language, "نغمة واجهة: $kind", "UI voice: $kind")
         }
@@ -15734,7 +15735,7 @@ class GameEngine(
                 "route" -> f.routeHighlight = value == "ON"
             }
             val visible = player.mapStars.count { f.matches(it) }
-            soundEngine?.playUiVoice("tab")
+            soundEngine?.playUiVoice(UiVoiceKind.TAB)
             return Localization.text(
                 language,
                 "فلتر الخريطة: $visible نظاماً من ${player.mapStars.size} (نجم ${f.starKindFilter} · اقتصاد ${f.economyFilter} · أمان ${f.securityFilter}${if (f.unexploredOnly) " · غير مستكشَف فقط" else ""})",
@@ -15801,7 +15802,7 @@ class GameEngine(
             player.jumpRoute = route
             player.mapCamera.targetSeed = targetSeed
             player.routePlansComputed += 1
-            soundEngine?.playUiVoice("confirm")
+            soundEngine?.playUiVoice(UiVoiceKind.CONFIRM)
             return Localization.text(
                 language,
                 "مسار ${route.hopCount} قفزة · ${String.format("%.1f", route.totalLy)} سنة ضوئية · وقود ${route.fuelNeededPct.toInt()}% · آخر نجم تزوّد: ${route.lastFuelStarName}",
@@ -15915,7 +15916,7 @@ class GameEngine(
     fun connectGamepad(connected: Boolean): String {
         synchronized(stateLock) {
             player.gamepadConnected = connected
-            soundEngine?.playUiVoice(if (connected) "confirm" else "cancel")
+            soundEngine?.playUiVoice(if (connected) UiVoiceKind.CONFIRM else UiVoiceKind.CANCEL)
             return Localization.text(
                 language,
                 if (connected) "ذارع تحكم متصل — ${player.gamepadBindings.size} زراً قابلاً لإعادة التخصيص"
@@ -15965,7 +15966,7 @@ class GameEngine(
     fun setControlScheme(scheme: ControlScheme): String {
         synchronized(stateLock) {
             player.controlScheme = scheme
-            soundEngine?.playUiVoice("tab")
+            soundEngine?.playUiVoice(UiVoiceKind.TAB)
             return Localization.text(
                 language,
                 "نمط التحكم: ${scheme.nameAr}",
@@ -16064,7 +16065,7 @@ class GameEngine(
             val panel = player.mfdPanels.firstOrNull { it.id == id }
                 ?: return Localization.text(language, "لوحة غير معروفة", "Unknown panel")
             panel.open = !panel.open
-            soundEngine?.playUiVoice(if (panel.open) "confirm" else "cancel")
+            soundEngine?.playUiVoice(if (panel.open) UiVoiceKind.CONFIRM else UiVoiceKind.CANCEL)
             return Localization.text(
                 language,
                 "شاشة ${panel.titleAr}: ${if (panel.open) "مفتوحة داخل القمرة" else "مغلقة"}",
@@ -16256,7 +16257,7 @@ class GameEngine(
             player.textScalePreset = textScale
             player.reduceFlicker = reduceFlicker
             player.reduceScreenShake = reduceShake
-            soundEngine?.playUiVoice("confirm")
+            soundEngine?.playUiVoice(UiVoiceKind.CONFIRM)
             return Localization.text(
                 language,
                 "إتاحة: ${colourblind.nameAr} · نص ${textScale.nameAr} · وميض ${if (reduceFlicker) "مخفّض" else "عادي"}",
@@ -16741,7 +16742,7 @@ class GameEngine(
             player.selfDestructArmed = false
             player.selfDestructHoldPct = 0f
             player.destructiveConfirmations += 1
-            soundEngine?.playUiVoice("cancel")
+            soundEngine?.playUiVoice(UiVoiceKind.CANCEL)
             return Localization.text(language, "أُلغي الإجراء ولم يحدث أي مسح", "Action cancelled — nothing was erased")
         }
     }
@@ -17057,7 +17058,7 @@ class GameEngine(
             node.unlocked = true
             player.skillsUnlockedTotal += 1
             applySkillEffects(node)
-            soundEngine?.playUiVoice("confirm")
+            soundEngine?.playUiVoice(UiVoiceKind.CONFIRM)
             return Localization.text(
                 language,
                 "${node.nameAr} — رتبة ${node.spentPoints}/${node.maxRank} (نقاط متبقية ${player.skillPoints})",
@@ -18916,7 +18917,7 @@ class GameEngine(
                     )
                 )
             }
-            soundEngine?.playUiVoice("confirm")
+            soundEngine?.playUiVoice(UiVoiceKind.CONFIRM)
             return Localization.text(
                 language,
                 "بدأ سرب الطيران (${player.netPilots.size}/4) عبر ${transport.nameAr} — رمز الجلسة ${player.sessionCode}",

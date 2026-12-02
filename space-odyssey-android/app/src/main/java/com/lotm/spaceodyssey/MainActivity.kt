@@ -24,6 +24,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.lotm.spaceodyssey.audio.AudioFocusState
 import com.lotm.spaceodyssey.audio.SoundEngine
 import com.lotm.spaceodyssey.engine.SpaceRenderer
 import com.lotm.spaceodyssey.game.EngineLog
@@ -294,6 +295,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         pausedAtMs = System.currentTimeMillis()
         engine.paused = true
         saveProgress()
+        // (§9, #817-#818) Stop active tracks before backgrounding and release
+        // focus so other apps are not starved of media audio.
+        soundEngine.pausePlayback()
+        audioManager?.abandonAudioFocus(audioFocusListener)
+        engine.player.audioFocusGranted = false
         updateGyroListener(false)
         // (#177) If the engine asked for a device-derived pause, honour it here rather
         // than auto-resuming the moment the panel is dismissed.
@@ -333,10 +339,20 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
      */
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
-            AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ->
-                engine.evaluateAutoPause("CALL")
-            AudioManager.AUDIOFOCUS_GAIN ->
-                engine.resumeFromAutoPause()
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                soundEngine.onAudioFocusChanged(AudioFocusState.LOSS)
+                if (!engine.paused) engine.evaluateAutoPause("CALL")
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                soundEngine.onAudioFocusChanged(AudioFocusState.LOSS_TRANSIENT)
+                if (!engine.paused) engine.evaluateAutoPause("CALL")
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ->
+                soundEngine.onAudioFocusChanged(AudioFocusState.DUCK)
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                soundEngine.onAudioFocusChanged(AudioFocusState.GAIN)
+                if (engine.autoPauseRequested) engine.resumeFromAutoPause()
+            }
         }
     }
 
@@ -350,6 +366,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
             AudioManager.AUDIOFOCUS_GAIN
         )
         engine.player.audioFocusGranted = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        soundEngine.onAudioFocusChanged(
+            if (engine.player.audioFocusGranted) AudioFocusState.GAIN else AudioFocusState.LOSS_TRANSIENT
+        )
     }
 
     override fun onDestroy() {

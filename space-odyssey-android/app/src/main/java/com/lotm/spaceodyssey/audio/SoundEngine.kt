@@ -69,32 +69,87 @@ class SoundEngine {
     private var lastAlertMs = 0L
     private var lastStarRadioMs = 0L
 
-    /** Open tracks, so §6 can actually close them instead of leaking on shutdown. */
-    private val liveTracks = java.util.Collections.synchronizedList(mutableListOf<AudioTrack>())
+    /** Open voices, ordered oldest first for deterministic voice stealing. */
+    private val playbackLock = Any()
+    private val liveTracks = mutableListOf<AudioTrack>()
+    private var loopingMusicTrack: AudioTrack? = null
+    private var loopingMusicMood: MusicMood? = null
+    @Volatile private var playbackPaused = false
 
-    /**
-     * (§6, #561) Stop and release every track this engine opened.
-     *
-     * Before this there was no shutdown path at all: the Activity finished, the AudioTrack
-     * objects stayed allocated until the process died. Called from onDestroy.
-     */
+    /** Pause active voices on app/lifecycle or focus interruptions (#817-#818). */
+    fun pausePlayback() {
+        playbackPaused = true
+        val snapshot = synchronized(playbackLock) { liveTracks.toList() }
+        snapshot.forEach { track ->
+            try { track.pause() } catch (e: Exception) {
+                EngineLog.warn("SoundEngine", "pause failed", e)
+            }
+        }
+    }
+
+    /** Resume only when the platform has granted focus again. */
+    fun resumePlayback() {
+        playbackPaused = false
+        val snapshot = synchronized(playbackLock) { liveTracks.toList() }
+        if (muted) return
+        snapshot.forEach { track ->
+            try { track.play() } catch (e: Exception) {
+                EngineLog.warn("SoundEngine", "resume failed", e)
+            }
+        }
+    }
+
+    /** Focus ducking lowers non-UI buses; focus loss pauses every live voice. */
+    fun onAudioFocusChanged(state: AudioFocusState) {
+        when (state) {
+            AudioFocusState.GAIN -> {
+                mixer.focusDuckFactor = 1f
+                resumePlayback()
+            }
+            AudioFocusState.DUCK -> mixer.focusDuckFactor = 0.25f
+            AudioFocusState.LOSS_TRANSIENT, AudioFocusState.LOSS -> {
+                mixer.focusDuckFactor = 1f
+                pausePlayback()
+            }
+        }
+    }
+
+    /** Stop and release every track, balancing active voice accounting exactly once. */
     fun release() {
-        synchronized(liveTracks) {
-            for (track in liveTracks) {
-                try {
-                    track.stop()
-                } catch (e: Exception) {
-                    EngineLog.warn("SoundEngine", "stop during release failed", e)
-                }
-                try {
-                    track.release()
-                } catch (e: Exception) {
-                    EngineLog.warn("SoundEngine", "release during shutdown failed", e)
+        playbackPaused = true
+        val tracks = synchronized(playbackLock) {
+            liveTracks.toList().also {
+                liveTracks.clear()
+                loopingMusicTrack = null
+                loopingMusicMood = null
+                activeTracks.set(0)
+            }
+        }
+        tracks.forEach(::stopAndRelease)
+    }
+
+    private fun stopAndRelease(track: AudioTrack) {
+        try { track.stop() } catch (e: Exception) {
+            EngineLog.warn("SoundEngine", "stop during release failed", e)
+        }
+        try { track.release() } catch (e: Exception) {
+            EngineLog.warn("SoundEngine", "release during shutdown failed", e)
+        }
+    }
+
+    private fun retireTrack(track: AudioTrack) {
+        val wasActive = synchronized(playbackLock) {
+            val removed = liveTracks.remove(track)
+            if (removed) {
+                activeTracks.updateAndGet { (it - 1).coerceAtLeast(0) }
+                if (loopingMusicTrack === track) {
+                    loopingMusicTrack = null
+                    loopingMusicMood = null
                 }
             }
-            activeTracks.set(0)
-            liveTracks.clear()
+            removed
         }
+        if (wasActive) stopAndRelease(track)
     }
 
     fun playLaser() = playBus(laserBuf, AudioBus.SFX)
@@ -191,8 +246,11 @@ class SoundEngine {
     fun playMorseDistress(pattern: String = ".-..---", pan: Float = 0f) =
         playBus(synth.morseBurst(pattern), AudioBus.RADIO, pan)
 
-    /** (#770) UI bus voice: confirm / cancel / error / tab / buy. */
-    fun playUiVoice(kind: String) = playBus(synth.uiClick(kind), AudioBus.UI)
+    /** Typed UI cue; safe fallback strings are retained only for older callers. */
+    fun playUiVoice(kind: UiVoiceKind) = playBus(synth.uiClick(kind.key), AudioBus.UI)
+
+    @Deprecated("Use UiVoiceKind to keep UI cues within the supported catalogue")
+    fun playUiVoice(kind: String) = playUiVoice(UiVoiceKind.from(kind))
 
     /** (#771) Fuel-scoop plasma whoosh. */
     fun playFuelScoopWhoosh() = playBus(synth.fuelScoopWhoosh(), AudioBus.AMBIENCE)
@@ -273,8 +331,14 @@ class SoundEngine {
     /** (#780) Ship purchase ring + boot. */
     fun playShipPurchase() = playBus(synth.shipPurchase(), AudioBus.UI)
 
-    /** (#751, #752, #753) Adaptive music bed for the given mood. */
-    fun playMusicBed(mood: MusicMood) = playBus(synth.musicBed(mood), AudioBus.MUSIC)
+    /** (#751, #752, #753) Adaptive looped music bed for the given mood. */
+    fun playMusicBed(mood: MusicMood) {
+        synchronized(playbackLock) {
+            val active = loopingMusicTrack
+            if (loopingMusicMood == mood && active?.playState == AudioTrack.PLAYSTATE_PLAYING) return
+        }
+        playBuffer(mixer.mix(synth.musicBed(mood), AudioBus.MUSIC), AudioBus.MUSIC, loop = true, mood = mood)
+    }
 
     fun playStarRadioTone(freqHz: Float, isBlackHole: Boolean) {
         val now = System.currentTimeMillis()
@@ -317,61 +381,78 @@ class SoundEngine {
             return
         }
         mixer.panFor(pan, 0f, 0f)
-        val played = mixer.channelPlays[bus.name] ?: 0
-        mixer.channelPlays[bus.name] = played + 1
+        synchronized(mixer.channelPlays) {
+            mixer.channelPlays[bus.name] = (mixer.channelPlays[bus.name] ?: 0) + 1
+        }
         mixer.voicesPlayed.incrementAndGet()
         playBuffer(mixer.mix(pcm, bus), bus)
     }
 
-    private fun playBuffer(pcm: ShortArray, bus: AudioBus) {
-        if (muted || pcm.isEmpty()) return
-        if (activeTracks.get() >= maxVoices) {
-            mixer.voicesStolen.incrementAndGet()
-            return
-        }
-        try {
-            val bytes = pcm.size * 2
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_GAME)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
-            val format = AudioFormat.Builder()
-                .setSampleRate(sampleRate)
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                .build()
-            val track = AudioTrack.Builder()
-                .setAudioAttributes(attrs)
-                .setAudioFormat(format)
-                .setTransferMode(AudioTrack.MODE_STATIC)
-                .setBufferSizeInBytes(bytes)
-                .build()
-
-            activeTracks.incrementAndGet()
-            liveTracks.add(track)
-            track.write(pcm, 0, pcm.size)
-            track.setNotificationMarkerPosition(pcm.size)
-            track.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
-                override fun onMarkerReached(t: AudioTrack?) {
-                    activeTracks.decrementAndGet()
-                    liveTracks.remove(t)
-                    try {
-                        t?.stop()
-                        t?.release()
-                    } catch (e: Exception) {
-                        // (#81, #82) Was a silent empty catch; a failed release means a leaked AudioTrack.
-                        EngineLog.warn("SoundEngine", "AudioTrack release failed", e)
+    private fun playBuffer(pcm: ShortArray, bus: AudioBus, loop: Boolean = false, mood: MusicMood? = null) {
+        if (muted || playbackPaused || pcm.isEmpty()) return
+        var created: AudioTrack? = null
+        synchronized(playbackLock) {
+            if (muted || playbackPaused) return
+            try {
+                if (bus == AudioBus.MUSIC && loopingMusicTrack != null) {
+                    val previousMusic = loopingMusicTrack!!
+                    if (liveTracks.remove(previousMusic)) {
+                        activeTracks.updateAndGet { (it - 1).coerceAtLeast(0) }
+                        stopAndRelease(previousMusic)
                     }
+                    loopingMusicTrack = null
+                    loopingMusicMood = null
                 }
-                override fun onPeriodicNotification(t: AudioTrack?) {}
-            })
-            track.play()
-        } catch (e: Exception) {
-            // Audio hardware unavailable in headless/restricted environment.
-            // (#81) Narrowed from Throwable to Exception and now logged, so a real
-            // hardware fault is visible instead of vanishing.
-            audioFailures += 1
-            EngineLog.warn("SoundEngine", "playback failed ($audioFailures total)", e)
+                val limit = maxVoices.coerceAtLeast(1)
+                if (liveTracks.size >= limit) {
+                    // Steal the oldest active voice instead of silently dropping
+                    // the newest alert. The list is ordered by creation time.
+                    val oldest = liveTracks.removeAt(0)
+                    activeTracks.updateAndGet { (it - 1).coerceAtLeast(0) }
+                    mixer.voicesStolen.incrementAndGet()
+                    stopAndRelease(oldest)
+                }
+                val bytes = pcm.size * 2
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                val format = AudioFormat.Builder()
+                    .setSampleRate(sampleRate)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(attrs)
+                    .setAudioFormat(format)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .setBufferSizeInBytes(bytes)
+                    .build()
+                created = track
+                liveTracks.add(track)
+                activeTracks.incrementAndGet()
+                val written = track.write(pcm, 0, pcm.size)
+                if (written != pcm.size) throw IllegalStateException("AudioTrack.write wrote $written of ${pcm.size} frames")
+                if (loop) {
+                    val loopResult = track.setLoopPoints(0, written, -1)
+                    if (loopResult < 0) throw IllegalStateException("AudioTrack loop setup failed: $loopResult")
+                    loopingMusicTrack = track
+                    loopingMusicMood = mood
+                } else {
+                    track.setNotificationMarkerPosition(pcm.size)
+                    track.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
+                        override fun onMarkerReached(t: AudioTrack?) {
+                            if (t != null) retireTrack(t)
+                        }
+                        override fun onPeriodicNotification(t: AudioTrack?) = Unit
+                    })
+                }
+                track.play()
+            } catch (e: Exception) {
+                created?.let(::retireTrack)
+                audioFailures += 1
+                EngineLog.warn("SoundEngine", "playback failed ($audioFailures total)", e)
+            }
         }
     }
 
