@@ -223,3 +223,18 @@ called from the real path, and a test asserts that path rather than the helper. 
 `publishPlayerColumn` read `ResourceType.baseValue` instead of calling `marketPrice`, so the
 column it published quoted a catalogue price while claiming to quote what the station was
 paying. It now calls the same market function the trade screen uses.
+
+## §8 additions (save integrity and continuity)
+
+| File | Responsibility |
+|---|---|
+| `game/SaveModel.kt` | pure-JVM save primitives: signed SHA-256/CRC32 envelopes, RFC 4648 Base64 + Deflater helpers, crash-injectable atomic-store model, schema migration and key registry, scalar/correlation validation, slot descriptors, backup diff/changelog, canonical JSON, per-key cloud merge, UTC day math and byte caps |
+| `game/SaveManager.kt` | signs the main save; commits through a tmp key; verifies and recovers on load; applies migration/repair; persists slot/auto-save/restore/cloud metadata; rejects oversized saves and records failures in `crashLogs`; installs SharedPreferences hooks for the separate slot payload store |
+| `game/GameEngine.kt` | real payloads for slots, autosaves, restore points, backups and local cloud slots; Android-free `slotPayloadSink`/`slotPayloadSource` hooks keep the engine testable on the JVM |
+| `MainActivity.kt` | installs the slot store and starts/stops a daemon 300-second autosave; `onPause` persists before suspension |
+| `res/xml/backup_rules.xml`, `data_extraction_rules.xml` | exclude application data first, then allow only the two save preference files to be backed up |
+| `app/src/test/java/.../SaveTest.kt` | 53 §8 tests across integrity, atomicity, migrations, repairs, slots, backup diff, canonical round-trip, cloud merge, UTC math, size and real engine payload restoration |
+
+The save envelope detects edits; it is **not encryption**. Cloud push/pull operates on the local payload store and does not claim a remote service. Compression helpers are covered independently but are not applied to the primary save yet. The save manager still uses the existing main-thread lifecycle path; the 5-minute worker is only periodic backup cadence, not asynchronous serialization. These boundaries are recorded in the §8 ledger rather than presented as finished features.
+
+The production serializer's 714 original top-level keys were checked against its load path; the registry contains those keys plus four persisted metadata keys (718 total). Migration is explicit from legacy aliases and records each schema edge. A round-trip test caught generated market data being appended twice on each load; persisted auctions, sieges and rare-goods collections now replace generated defaults instead. The same tests caught and corrected unconditional quaternion “repair” counters, which had changed a clean save on every load.
