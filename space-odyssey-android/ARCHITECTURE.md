@@ -187,3 +187,39 @@ Three genuine defects were found while writing this section, all of which had be
 invisible because the code looked finished: `applySafeInsets` was never called from the
 platform's insets, a locale change left cached HUD strings in the old language, and
 `SoundEngine` had no way to close the tracks it opened.
+
+## §7 additions (content, story and discovery)
+
+| File | Responsibility |
+|---|---|
+| `game/NarrativeModel.kt` | the written material: three acts over the 21 chapters, eight bilingual codex entries, six seed-gated discoveries, four station stories, GalNet copy generated from system state, derelict logs, monument responses, five learnable glyphs, two riddles with clue chains, the rival's five stages, death and IRONMAN copy, the dated journal, the JSON content schema and the roadmap |
+| `game/GameEngine.kt` (§7 block) | the verbs that reach that material: `currentActReport`, `readCodexEntry`, `planetDiscoveries`, `contactBiology`, `hailDerelict`, `scanMonument`, `stationStoryReport`, `galnetReport`, `publishPlayerColumn`, `learnGlyph`, `attemptRiddle`, `meetRival`, `factionReactionFor`, `deathSceneReport`, `ironmanEpilogueReport`, `journalReport`, `narrativeRoadmapReport` |
+| `game/GameEngine.kt` (`discoverCodexEntry`) | a discovery now unlocks and returns the *page*, not a counter increment |
+| `game/GameEngine.kt` (`handleProgressionDeath`, `ensureSection14Story`) | the real death path narrates and recounts; every generated chapter is stamped with its act |
+| `game/GameModels.kt` (`PlayerState`, `StoryChapter`) | `discoveredCodexIds`, `learnedGlyphs`, `journal`, `solvedRiddles`, `rivalEncounters`, `deathCount`, `lastNewsId`; `actIndex`/`actTitleEn` on a chapter |
+| `game/SaveManager.kt` | all of the above survives a reload (`s7CodexIds`, `s7Glyphs`, `s7Riddles`, `s7Journal`, `s7Rival`, `s7Deaths`, `s7News`) |
+
+The rule for this section was that a narrative *field* is not narrative *content*. Every
+item here therefore has something a player can read or a decision they can lose: the codex
+counter became a page with 150–330 characters in each language, `rareDiscoveries` became
+six finds whose presence depends on the planet's own seed and radius, and a riddle is
+refused unless both the answer and its clues are in hand.
+
+What this section does **not** claim, and states in `translationStatus()`:
+
+* **No recorded voice acting (#614).** The audio engine is still effects only.
+* **No rendered illustrations (#627).** Each codex entry carries an `illustrationId`, which
+  is a reference, not an asset.
+* **No team content pipeline or editor (#695).** `contentSchema()` describes the JSON a
+  loader would read; no loader reads it yet (#696).
+* **No native-speaker Arabic review and no cultural sign-off (#698, #699).**
+* **No event calendar (#655), shareable map (#690), or physical artefacts/relics
+  (#691, #692).** Those remain identifiers and text.
+
+Two defects were found while writing it. `handleProgressionDeath` — the function the game
+actually calls on death — returned a bare string and never touched the death copy that had
+been written for it, so `deathSceneReport` would have been test-only decoration; it is now
+called from the real path, and a test asserts that path rather than the helper. Separately,
+`publishPlayerColumn` derived its price from a market function that reads the station's
+stock, while the column claimed to quote the price being paid; the test now checks the
+number in the text against the market call.
