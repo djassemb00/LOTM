@@ -3629,7 +3629,7 @@ object SaveManager {
                     FriendEntry(
                         id = o.optString("id"),
                         callsign = o.optString("callsign"),
-                        online = o.optBoolean("online", false),
+                        online = false, // Saved contacts cannot establish current online presence.
                         blocked = o.optBoolean("blocked", false),
                         lastSeenDay = o.optInt("lastSeen", 1)
                     )

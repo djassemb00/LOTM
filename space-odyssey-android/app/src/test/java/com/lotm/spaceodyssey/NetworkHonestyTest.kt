@@ -159,4 +159,65 @@ class NetworkHonestyTest {
         assertEquals(latencies, e.player.netPilots.map { it.latencyMs })
         assertTrue(e.networkQualityLabel().contains("not measured"))
     }
+
+    @Test fun fictionalEncounterAndAllDiscoveryBranchesAreLabeledLocal() {
+        val e = engine()
+        assertTrue(e.openPlayEncounter().contains("fictional pilot"))
+        for (body in listOf("A", "B", "C", "A")) {
+            assertTrue(e.claimFirstDiscovery(body, body).contains("Local sample register"))
+        }
+        assertFalse(e.player.networkOnline)
+        e.language = Language.AR
+        assertTrue(e.openPlayEncounter().contains("شخصية خيالية"))
+        assertTrue(e.claimFirstDiscovery("A", "A").contains("محلي"))
+    }
+
+    @Test fun localLeaderboardDoesNotPublishOrCountPlayGamesSubmissions() {
+        val e = engine()
+        val count = e.player.playGames.leaderboardSubmits
+        val result = e.submitLeaderboardScore("explore", 123L)
+        assertTrue(result.contains("not published"))
+        assertTrue(e.leaderboardReport("explore").contains("Local sample board"))
+        assertTrue(e.leaderboardReport("missing").contains("local sample board"))
+        assertEquals(count, e.player.playGames.leaderboardSubmits)
+        assertTrue(e.player.leaderboard.any { it.isPlayer && it.score == 123L })
+    }
+
+    @Test fun contactsAndInvitesCannotInventPresenceOrAJoinedPeer() {
+        val e = engine()
+        e.addFriend("TEST")
+        val friend = e.player.friends.last()
+        assertFalse(friend.online)
+        friend.online = true // Even a legacy flag must not appear as live presence.
+        val peers = e.player.netPilots.size
+        assertTrue(e.inviteFriendToSquad("TEST").contains("no message sent"))
+        assertEquals(0, e.player.squadInvites)
+        assertEquals(peers, e.player.netPilots.size)
+        assertTrue(e.friendsReport().contains("Local contacts"))
+        assertEquals(0, e.createHudSnapshot().networkHud.friendsOnline)
+    }
+
+    @Test fun repeatedLocalContributionsDoNotInventParticipantsOrAcceptNegativeUnits() {
+        val e = engine()
+        e.ensureCommunityGoals()
+        val goal = e.player.communityGoals.first()
+        val credits = e.player.credits
+        val progress = goal.globalProgress
+        for (units in listOf(0, -1, Int.MAX_VALUE)) {
+            assertTrue(e.contributeToCommunityGoal(goal.id, units).contains("between"))
+        }
+        assertEquals(credits, e.player.credits)
+        assertEquals(progress, goal.globalProgress)
+        repeat(2) { assertTrue(e.contributeToCommunityGoal(goal.id, 1).contains("local", ignoreCase = true)) }
+        assertEquals(1, goal.participantCount)
+        assertEquals(2L, goal.playerContribution)
+        assertEquals(progress + 2L, goal.globalProgress)
+    }
+
+    @Test fun behaviourReportDoesNotClaimDeliveryOrReview() {
+        val e = engine()
+        assertTrue(e.fileBehaviourReport("TEST", "GRIEFING", "test", "test")
+            .contains("not sent to a moderation service"))
+        assertFalse(e.player.behaviourReports.last().reviewed)
+    }
 }

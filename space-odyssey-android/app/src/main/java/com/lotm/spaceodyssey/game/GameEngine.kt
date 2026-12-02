@@ -19206,7 +19206,7 @@ class GameEngine(
         }
     }
 
-    /** (#905) Open play encounter with a real pilot. */
+    /** (#905) Local scripted encounter with a fictional pilot. */
     fun openPlayEncounter(): String {
         synchronized(stateLock) {
             player.sessionPrivacy = SessionPrivacy.OPEN
@@ -19219,8 +19219,8 @@ class GameEngine(
             joinPilot(callsign, 47 + player.openPlayEncountered * 9)
             return Localization.text(
                 language,
-                "👋 صادفت الطيار الحقيقي $callsign في ${currentSystem().nameAr} — يمكنك التحية أو المتاجرة أو القتال",
-                "👋 Encountered real pilot $callsign in ${currentSystem().nameEn} — greet, trade or fight"
+                "محاكاة محلية: صادفت شخصية خيالية $callsign في ${currentSystem().nameAr} — يمكنك التحية أو المتاجرة أو القتال",
+                "Local simulation: encountered fictional pilot $callsign in ${currentSystem().nameEn} — greet, trade or fight"
             )
         }
     }
@@ -19544,11 +19544,10 @@ class GameEngine(
             val board = player.leaderboard.filter { it.boardId == boardId }.sortedByDescending { it.score }
             val rank = board.indexOfFirst { it.isPlayer } + 1
             if (boardId == "all") player.leaderboardRank = rank
-            player.playGames.leaderboardSubmits += 1
             return Localization.text(
                 language,
-                "لوحة $boardId: نتيجة $score — مركزك #$rank من ${board.size} · تجهيزك معروض للعامة",
-                "Board $boardId: score $score — rank #$rank of ${board.size} · your build is public"
+                "لوحة محلية تجريبية $boardId: نتيجة $score — مركزك #$rank من ${board.size} · لم تُنشر النتيجة أو التجهيز",
+                "Local sample board $boardId: score $score — rank #$rank of ${board.size} · score and build not published"
             )
         }
     }
@@ -19579,9 +19578,9 @@ class GameEngine(
                 .take(5)
                 .mapIndexed { i, e -> "${i + 1}. ${e.callsign} — ${e.score} (${e.shipName}/${e.shipBuild})" }
             return if (rows.isEmpty()) {
-                Localization.text(language, "لا نتائج على هذه اللوحة", "No entries on this board")
+                Localization.text(language, "لا نتائج على هذه اللوحة المحلية", "No entries on this local sample board")
             } else {
-                Localization.text(language, "لوحة $boardId:\n", "Board $boardId:\n") + rows.joinToString("\n")
+                Localization.text(language, "لوحة محلية تجريبية $boardId:\n", "Local sample board $boardId:\n") + rows.joinToString("\n")
             }
         }
     }
@@ -19594,8 +19593,8 @@ class GameEngine(
             if (existing != null) {
                 return Localization.text(
                     language,
-                    "«${existing.bodyNameAr}» اكتُشف أولاً بواسطة ${existing.firstDiscoverer} (يوم ${existing.dayClaimed})",
-                    "\"${existing.bodyNameEn}\" was first discovered by ${existing.firstDiscoverer} (day ${existing.dayClaimed})"
+                    "سجل محلي تجريبي: «${existing.bodyNameAr}» اكتُشف أولاً بواسطة ${existing.firstDiscoverer} (يوم ${existing.dayClaimed})",
+                    "Local sample register: \"${existing.bodyNameEn}\" was first discovered by ${existing.firstDiscoverer} (day ${existing.dayClaimed})"
                 )
             }
             val rival = player.firstDiscoveryClaims.size % 3 == 2
@@ -19610,14 +19609,14 @@ class GameEngine(
                 player.coopStats.discoveriesShared += 1
                 return Localization.text(
                     language,
-                    "🏅 سُجّل اسمك عالمياً كأول مكتشف لـ«$bodyNameAr» (+25,000 CR)",
-                    "🏅 Your name is now the global first discoverer of \"$bodyNameEn\" (+25,000 CR)"
+                    "🏅 سُجّل اسمك في السجل المحلي التجريبي كأول مكتشف لـ«$bodyNameAr» (+25,000 CR)",
+                    "🏅 Local sample register: your name is the first discoverer of \"$bodyNameEn\" (+25,000 CR)"
                 )
             }
             return Localization.text(
                 language,
-                "«$bodyNameAr» سُبق إليها من ${claim.firstDiscoverer} — اسمه يظهر في الخريطة",
-                "\"$bodyNameEn\" was claimed first by ${claim.firstDiscoverer} — their name shows on the map"
+                "سجل محلي تجريبي: «$bodyNameAr» سُبق إليها من ${claim.firstDiscoverer} — اسمه يظهر في الخريطة",
+                "Local sample register: \"$bodyNameEn\" was claimed first by ${claim.firstDiscoverer} — their name shows on the map"
             )
         }
     }
@@ -19869,11 +19868,11 @@ class GameEngine(
                     id = "cg_station",
                     titleAr = "بناء محطة في أطراف المجرة",
                     titleEn = "Build a station at the galactic rim",
-                    descriptionAr = "آلاف الطيارين يوصلون المعادن لبناء أول محطة على الحدود",
-                    descriptionEn = "Thousands of pilots hauling metals for the first rim station",
+                    descriptionAr = "سيناريو محلي تجريبي لبناء محطة؛ الأرقام ليست نشاط مجتمع متصل",
+                    descriptionEn = "Local sample station scenario; figures are not online community activity",
                     globalTarget = 500_000L,
                     globalProgress = 128_400L,
-                    participantCount = 8_732,
+                    participantCount = 0,
                     endsDay = 30
                 )
             )
@@ -19886,7 +19885,7 @@ class GameEngine(
                     descriptionEn = "Deliver medicines to contain the outbreak",
                     globalTarget = 120_000L,
                     globalProgress = 41_200L,
-                    participantCount = 3_110,
+                    participantCount = 0,
                     endsDay = 21
                 )
             )
@@ -19899,10 +19898,12 @@ class GameEngine(
             ensureCommunityGoals()
             val goal = player.communityGoals.firstOrNull { it.id == goalId }
                 ?: return Localization.text(language, "هدف غير معروف", "Unknown goal")
+            if (units !in 1..10_000) return Localization.text(language,
+                "الكمية المحلية يجب أن تكون بين 1 و10000", "Local contribution must be between 1 and 10000")
             if (goal.completed) return Localization.text(language, "الهدف مكتمل", "Goal already complete")
             goal.globalProgress += units.toLong()
             goal.playerContribution += units.toLong()
-            goal.participantCount += 1
+            goal.participantCount = 1 // The single local player, not a new participant per click.
             val newTier = (goal.globalPct / 25f).toInt() + 1
             val reward = units * 60
             player.credits += reward
@@ -19913,8 +19914,8 @@ class GameEngine(
                 soundEngine?.playLevelUpFanfare()
                 return Localization.text(
                     language,
-                    "🎉 الهدف العالمي بلغ المستوى ${goal.tier}! ${goal.globalPct.toInt()}% عالمياً · مساهمتك ${goal.playerContribution} (+${reward + 120_000} CR)",
-                    "🎉 Global goal reached tier ${goal.tier}! ${goal.globalPct.toInt()}% worldwide · your share ${goal.playerContribution} (+${reward + 120_000} CR)"
+                    "🎉 السيناريو المحلي بلغ المستوى ${goal.tier}! ${goal.globalPct.toInt()}% في المحاكاة المحلية · مساهمتك ${goal.playerContribution} (+${reward + 120_000} CR)",
+                    "🎉 Local scenario reached tier ${goal.tier}! ${goal.globalPct.toInt()}% in local simulation · your share ${goal.playerContribution} (+${reward + 120_000} CR)"
                 )
             }
             if (goal.globalProgress >= goal.globalTarget) {
@@ -19922,14 +19923,14 @@ class GameEngine(
                 player.credits += 500_000
                 return Localization.text(
                     language,
-                    "🏗 اكتمل ${goal.titleAr}! كل المشاركين حصلوا على مكافأة",
-                    "🏗 ${goal.titleEn} is complete! Every participant earned a reward"
+                    "🏗 اكتمل ${goal.titleAr}! مكافأة محلية فقط",
+                    "🏗 ${goal.titleEn} is complete! Local reward only"
                 )
             }
             return Localization.text(
                 language,
-                "${goal.titleAr}: ${goal.globalPct.toInt()}% عالمياً · ${goal.participantCount} مشارك · +$reward CR",
-                "${goal.titleEn}: ${goal.globalPct.toInt()}% worldwide · ${goal.participantCount} pilots · +$reward CR"
+                "${goal.titleAr}: ${goal.globalPct.toInt()}% في المحاكاة المحلية · ${goal.participantCount} مشارك · +$reward CR",
+                "${goal.titleEn}: ${goal.globalPct.toInt()}% in local simulation · ${goal.participantCount} local participant · +$reward CR"
             )
         }
     }
@@ -20310,7 +20311,7 @@ class GameEngine(
                 FriendEntry(
                     id = "fr_${player.friends.size}",
                     callsign = callsign.ifBlank { "FRIEND-${player.friends.size + 1}" },
-                    online = player.friends.size % 2 == 0,
+                    online = false, // A local contact is not verified online presence.
                     systemAr = sys.nameAr,
                     systemEn = sys.nameEn,
                     lastSeenDay = player.campaignDay
@@ -20318,8 +20319,8 @@ class GameEngine(
             )
             return Localization.text(
                 language,
-                "أُضيف ${callsign} إلى الأصدقاء (${player.friends.size} صديقاً)",
-                "$callsign added to friends (${player.friends.size} friends)"
+                "أُضيف ${callsign} إلى قائمة محلية فقط (${player.friends.size} صديقاً)",
+                "$callsign added to local contacts only (${player.friends.size} friends)"
             )
         }
     }
@@ -20332,17 +20333,9 @@ class GameEngine(
             if (friend.blocked) {
                 return Localization.text(language, "هذا الصديق محجوب", "That friend is blocked")
             }
-            player.squadInvites += 1
-            friend.canInvite = false
-            val joined = player.netPilots.size < 4
-            if (joined) joinPilot(friend.callsign, 44)
-            return Localization.text(
-                language,
-                if (joined) "🔐 أرسلت دعوة مشفرة إلى ${friend.callsign} — انضم إلى السرب"
-                else "🔐 أُرسلت الدعوة لكن السرب مكتمل",
-                if (joined) "🔐 Encrypted invite sent to ${friend.callsign} — they joined the wing"
-                else "🔐 Invite sent but the wing is full"
-            )
+            return Localization.text(language,
+                "الدعوات غير متاحة: ${friend.callsign} جهة اتصال محلية فقط؛ لم تُرسل رسالة",
+                "Invites unavailable: ${friend.callsign} is a local contact only; no message sent")
         }
     }
 
@@ -20350,14 +20343,11 @@ class GameEngine(
     fun friendsReport(): String {
         synchronized(stateLock) {
             if (player.friends.isEmpty()) {
-                return Localization.text(language, "لا أصدقاء بعد", "No friends yet")
+                return Localization.text(language, "لا جهات اتصال محلية بعد", "No local contacts yet")
             }
-            val online = player.friends.count { it.online && !it.blocked }
-            return Localization.text(
-                language,
-                "الأصدقاء: $online/${player.friends.size} متصلون · ${player.squadInvites} دعوة أُرسلت",
-                "Friends: $online/${player.friends.size} online · ${player.squadInvites} invites sent"
-            )
+            return Localization.text(language,
+                "جهات اتصال محلية: ${player.friends.size}؛ لا حالة حضور متصل أو دعوات مرسلة",
+                "Local contacts: ${player.friends.size}; no online presence or sent invites")
         }
     }
 
@@ -20988,8 +20978,8 @@ class GameEngine(
             player.conduct.reportsFiled += 1
             return Localization.text(
                 language,
-                "📝 سُجّل تقرير سلوك ضد ${report.accusedCallsign} (${report.category}) — قيد المراجعة",
-                "📝 Behaviour report filed against ${report.accusedCallsign} (${report.category}) — under review"
+                "📝 سُجّل تقرير سلوك ضد ${report.accusedCallsign} (${report.category}) — محفوظ محلياً فقط؛ لم يُرسل لجهة مراجعة",
+                "📝 Behaviour report filed against ${report.accusedCallsign} (${report.category}) — stored locally only; not sent to a moderation service"
             )
         }
     }
@@ -23872,7 +23862,7 @@ class GameEngine(
                 racePosition = player.raceEvents.firstOrNull()?.livePosition ?: 0,
                 spectating = player.spectatorDrone.active,
                 duelPending = player.duelRequests.any { !it.finished && !it.declined },
-                friendsOnline = player.friends.count { it.online && !it.blocked },
+                friendsOnline = 0, // No presence service, including legacy saved contacts.
                 trafficHeatMax = player.trafficCells.maxOfOrNull { it.heatPct } ?: 0f,
                 expeditionName = player.expeditions.lastOrNull { !it.completed }?.let {
                     if (language == Language.AR) it.nameAr else it.nameEn

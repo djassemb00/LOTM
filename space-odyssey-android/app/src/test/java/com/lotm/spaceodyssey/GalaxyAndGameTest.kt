@@ -3305,7 +3305,7 @@ class GalaxyAndGameTest {
         assertTrue(engine.submitLeaderboardScore("explore", 220_000L).isNotEmpty())
         assertTrue(engine.player.leaderboard.any { it.isPlayer && it.boardId == "explore" })
         assertTrue(engine.leaderboardReport("explore").isNotEmpty())
-        assertTrue(engine.player.playGames.leaderboardSubmits >= 1)
+        assertEquals(0, engine.player.playGames.leaderboardSubmits)
 
         // 11. Global first discovery register (#911)
         assertTrue(engine.claimFirstDiscovery("Coral World", "Coral World").isNotEmpty())
@@ -3424,7 +3424,7 @@ class GalaxyAndGameTest {
         assertTrue(engine.addFriend("VEGA-5").isNotEmpty())
         assertEquals(friendsBefore + 1, engine.player.friends.size)
         assertTrue(engine.inviteFriendToSquad("VEGA-5").isNotEmpty())
-        assertTrue(engine.player.squadInvites >= 1)
+        assertEquals(0, engine.player.squadInvites)
         assertTrue(engine.friendsReport().isNotEmpty())
 
         // 25. LAN / hotspot sessions (#925)

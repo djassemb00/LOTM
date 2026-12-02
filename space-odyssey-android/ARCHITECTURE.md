@@ -338,3 +338,25 @@ NetworkHonestyTest contains twelve local contract tests, including LAN no-side-e
 no authoritative audit claim, no remote-clock ticking, and no fabricated pings. These
 changes remove unsupported claims, not implement real network features. Older community,
 friend, encounter and leaderboard reports still require a separate review.
+
+### §10 fourth pass: fictional actors and local records
+
+Open encounters explicitly identify fictional pilots. First-discovery results label all
+branches as a local sample register, including scripted rivals and repeated claims.
+Leaderboard report/submission text labels sample data as local and says that scores and
+builds are not published; local score insertion does not count a Play Games submission.
+
+Contacts are local address-book entries, not authenticated accounts. New and loaded
+contacts have online=false; the HUD reports zero live friends even if stale in-memory
+flags exist. Squad invitation returns unavailable without sending, counting a successful
+invite or auto-joining a peer. Conduct filing explicitly says it is stored locally and
+not delivered to moderation. No remote messages or identities are implemented here.
+
+Community progress remains a local scenario. New sample goals start with zero reported
+participants; valid contributions count the single local player once, not one participant
+per click. Units outside 1–10000 are rejected before state changes. Sample progress and
+legacy community values are not evidence of a global population. This does not implement
+inventory-backed community trading, authoritative rewards, or global persistence.
+
+NetworkHonestyTest now has seventeen local contract tests. Remaining trade, rescue, race,
+ghost, spectator and mentoring claims are still audit work, not completed multiplayer.
