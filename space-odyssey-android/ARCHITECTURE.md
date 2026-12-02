@@ -401,3 +401,25 @@ wiring and device tests. The network dialog title also explicitly says local sim
 NetworkHonestyTest now contains 25 tests, including negative URI import, full-width seed
 identity and no clipboard/transmission claims. The network ledger remains open pending
 an exhaustive final UI/save-state audit.
+
+### §10 final ledger pass: capability output is not prototype state
+
+The fifty issue entries now each have an explicit disposition. This closes neither the
+network implementation debt nor product acceptance. The ledger distinguishes a corrected
+claim, a documented local boundary and unimplemented work. User research, external store
+copy and exhaustive review of all historical strings are not asserted.
+
+Network HUD capability fields now return false/zero for connection, measured latency,
+squadron presence, voice capture/talking, clock sync, shared scanning, portal publication,
+Play Games and cross-play even if stale prototype state is set in memory. The rendered
+strip says local simulation and no network measurement rather than showing a requested
+transport and fictional milliseconds. Network dialog action buttons are prefixed as
+local prototypes. Proximity voice returns unavailable and clears voice-active flags;
+loading a save cannot revive voice capture. Solo-sharing text records only a preference,
+and probe messages no longer claim delivery to a team.
+
+NetworkHonestyTest has 27 tests, including adversarial in-memory flags and negative
+voice/probe/solo-sharing contracts. Local scenario data remains for compatibility, not
+as authority. Outstanding product debt includes real transport/backend/authentication,
+sharing/deep links, authoritative economy/time/moderation, actual motion recording and
+end-to-end tests on Android hardware. Revisit the ledger when those services exist.

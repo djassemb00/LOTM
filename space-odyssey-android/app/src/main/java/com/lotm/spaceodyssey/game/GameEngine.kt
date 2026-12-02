@@ -20063,19 +20063,12 @@ class GameEngine(
     /** (#919) Opens proximity voice with radio static modelling. */
     fun toggleProximityVoice(enabled: Boolean): String {
         synchronized(stateLock) {
-            player.voiceChannel.enabled = enabled
-            player.voiceChannel.talkingPilots = if (enabled) player.netPilots.count { it.id != "host" } else 0
-            for (p in player.netPilots) p.voiceActive = enabled && !p.isHost
-            player.voiceChannel.radioInterferencePct = if (enabled) {
-                (player.netPilots.maxOfOrNull { it.latencyMs } ?: 40) / 6f
-            } else 0f
-            return Localization.text(
-                language,
-                if (enabled) "🎙 الدردشة الصوتية القريبة مفتوحة — مدى ${player.voiceChannel.rangeMeters.toInt()} م · تشويش ${player.voiceChannel.radioInterferencePct.toInt()}%"
-                else "أُغلقت الدردشة الصوتية القريبة",
-                if (enabled) "🎙 Proximity voice open — ${player.voiceChannel.rangeMeters.toInt()} m range · ${player.voiceChannel.radioInterferencePct.toInt()}% static"
-                else "Proximity voice closed"
-            )
+            player.voiceChannel.enabled = false
+            player.voiceChannel.talkingPilots = 0
+            for (pilot in player.netPilots) pilot.voiceActive = false
+            return Localization.text(language,
+                if (enabled) "الدردشة الصوتية غير متاحة: لا التقاط أو نقل صوت" else "الدردشة الصوتية مغلقة",
+                if (enabled) "Proximity voice unavailable: no audio capture or transport" else "Proximity voice off")
         }
     }
 
@@ -20459,10 +20452,10 @@ class GameEngine(
             }
             return Localization.text(
                 language,
-                if (solo) "🔒 اللعب الفردي مفعّل — لا يمكن لأحد مضايقتك${if (shareDiscoveries) "، مع مشاركة الاكتشافات مجهولة الاسم" else ""}"
-                else "اللعب الجماعي مفعّل — السرب والفضاء المشترك متاحان",
-                if (solo) "🔒 Solo mode on — nobody can disturb you${if (shareDiscoveries) ", discoveries shared anonymously" else ""}"
-                else "Multiplayer enabled — wings and open play available"
+                if (solo) "🔒 اللعب الفردي مفعّل — لا يمكن لأحد مضايقتك${if (shareDiscoveries) "، تفضيل مشاركة محفوظ محلياً فقط" else ""}"
+                else "محاكاة محلية للسرب والفضاء المشترك؛ لا لاعبين متصلين",
+                if (solo) "🔒 Solo mode on — nobody can disturb you${if (shareDiscoveries) ", sharing preference stored locally only" else ""}"
+                else "Local wing/open-play simulation; no connected players"
             )
         }
     }
@@ -21040,8 +21033,8 @@ class GameEngine(
             player.probesDeployed += 1
             return Localization.text(
                 language,
-                "🛰 نُشر مسبار استكشاف في ${sys.nameAr} — نصف قطر كشف ${probe.revealRadiusLy.toInt()} ly يُشارك مع الفريق",
-                "🛰 Scout probe deployed in ${sys.nameEn} — ${probe.revealRadiusLy.toInt()} ly reveal shared with the team"
+                "🛰 نُشر مسبار استكشاف في ${sys.nameAr} — نصف قطر كشف ${probe.revealRadiusLy.toInt()} ly في المحاكاة المحلية فقط",
+                "🛰 Scout probe deployed in ${sys.nameEn} — ${probe.revealRadiusLy.toInt()} ly reveal in local simulation only"
             )
         }
     }
@@ -21062,8 +21055,8 @@ class GameEngine(
             player.coopStats.discoveriesShared += decoded
             return Localization.text(
                 language,
-                "📡 المسبار في ${probe.sectorAr}: فُكّت $decoded جسماً · بطارية ${probe.batteryPct.toInt()}% · مشارَك مع الفريق",
-                "📡 Probe at ${probe.sectorEn}: $decoded bodies decoded · ${probe.batteryPct.toInt()}% battery · shared with team"
+                "📡 المسبار في ${probe.sectorAr}: فُكّت $decoded جسماً · بطارية ${probe.batteryPct.toInt()}% · بيانات محلية فقط",
+                "📡 Probe at ${probe.sectorEn}: $decoded bodies decoded · ${probe.batteryPct.toInt()}% battery · local data only"
             )
         }
     }
@@ -23833,13 +23826,13 @@ class GameEngine(
                 identityShareReady = player.pilotIdCard.generated
             ),
             networkHud = NetworkHudSnapshot(
-                online = player.networkOnline,
+                online = false,
                 transport = player.netTransport,
                 privacy = player.sessionPrivacy,
                 sessionCode = player.sessionCode,
                 pilotsInWing = player.netPilots.size,
                 wingSize = 4,
-                lowestLatencyMs = player.netPilots.minOfOrNull { it.latencyMs } ?: 0,
+                lowestLatencyMs = 0, // Unmeasured; UI must not render a millisecond value.
                 wingMissionName = player.wingMissions.lastOrNull { !it.completed }?.let {
                     if (language == Language.AR) it.titleAr else it.titleEn
                 },
@@ -23850,12 +23843,12 @@ class GameEngine(
                     if (language == Language.AR) it.displayAr else it.displayEn
                 },
                 squadronTag = if (player.squadron.nameEn.isNotBlank()) player.squadron.tag else null,
-                squadronOnline = player.squadron.onlineMembers,
+                squadronOnline = 0,
                 carrierOwned = player.carrier.owned,
                 carrierSystem = if (player.carrier.owned) currentSystem().let { if (language == Language.AR) it.nameAr else it.nameEn } else null,
                 chatUnread = player.chatUnread,
-                voiceActive = player.voiceChannel.enabled,
-                voiceTalking = player.voiceChannel.talkingPilots,
+                voiceActive = false,
+                voiceTalking = 0,
                 ghostBeaconsNearby = player.ghostBeacons.count { !it.read },
                 tradeOffersPending = player.tradeOffers.count { !it.accepted && !it.declined },
                 bountyOnPlayerHead = player.playerBounties.filter { !it.claimed }.sumOf { it.amountCredits },
@@ -23876,15 +23869,15 @@ class GameEngine(
                 expeditionWaypoint = player.expeditions.lastOrNull { !it.completed }?.currentWaypoint ?: 0,
                 expeditionWaypoints = player.expeditions.lastOrNull { !it.completed }?.waypoints ?: 0,
                 navLockActive = player.navLock.active,
-                serverClockSynced = player.serverClock.synced,
+                serverClockSynced = false,
                 conductScorePct = player.conduct.scorePct,
                 notificationsPending = player.notifications.queue.count { !it.delivered },
                 probesDeployed = player.scoutProbes.count { it.deployed },
-                scannerShared = player.scoutProbes.any { it.deployed && it.sharedWithTeam },
-                webPortalLive = player.webPortal.enabled,
+                scannerShared = false,
+                webPortalLive = false,
                 antiCheatClean = false, // No authoritative validation, including an empty audit list.
-                playGamesSignedIn = player.playGames.signedIn,
-                crossPlayEnabled = player.crossPlayEnabled,
+                playGamesSignedIn = false,
+                crossPlayEnabled = false,
                 wingBlips = player.wingBlips.toList()
             ),
             perfHud = PerformanceHudSnapshot(

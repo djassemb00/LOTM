@@ -319,4 +319,39 @@ class NetworkHonestyTest {
         assertTrue(codes.all { it.matches(Regex("SO-[0-9A-F]{16}")) })
         assertEquals("SO-FFFFFFFFFFFFFFFF", encode(-1L))
     }
+
+    @Test fun hudDoesNotTrustPrototypeOrStaleCapabilityFlags() {
+        val e = engine()
+        e.player.networkOnline = true
+        e.player.serverClock.synced = true
+        e.player.webPortal.enabled = true
+        e.player.playGames.signedIn = true
+        e.player.crossPlayEnabled = true
+        e.player.voiceChannel.enabled = true
+        e.player.voiceChannel.talkingPilots = 4
+        val hud = e.createHudSnapshot().networkHud
+        assertFalse(hud.online)
+        assertFalse(hud.serverClockSynced)
+        assertFalse(hud.webPortalLive)
+        assertFalse(hud.playGamesSignedIn)
+        assertFalse(hud.crossPlayEnabled)
+        assertFalse(hud.voiceActive)
+        assertEquals(0, hud.voiceTalking)
+        assertEquals(0, hud.lowestLatencyMs)
+        assertEquals(0, hud.squadronOnline)
+        assertFalse(hud.scannerShared)
+    }
+
+    @Test fun voiceIsUnavailableAndProbeResultsStayLocal() {
+        val e = engine()
+        e.startWingSession(2)
+        assertTrue(e.toggleProximityVoice(true).contains("unavailable"))
+        assertFalse(e.player.voiceChannel.enabled)
+        assertTrue(e.player.netPilots.none { it.voiceActive })
+        assertTrue(e.deployScoutProbe().contains("local simulation only"))
+        assertTrue(e.pingScoutProbe(e.player.scoutProbes.last().id).contains("local data only"))
+        assertFalse(e.createHudSnapshot().networkHud.scannerShared)
+        assertTrue(e.setSoloMode(false).contains("no connected players"))
+        assertTrue(e.setSoloMode(true, true).contains("preference stored locally only"))
+    }
 }

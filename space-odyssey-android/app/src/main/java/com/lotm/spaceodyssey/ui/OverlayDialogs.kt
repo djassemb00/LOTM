@@ -5596,7 +5596,7 @@ object OverlayDialogs {
 
         fun act(ar: String, en: String, run: () -> String) {
             box.addView(
-                makeButton(ctx, Localization.text(lang, ar, en), 0xFF0E7490.toInt()) {
+                makeButton(ctx, Localization.text(lang, "تجربة محلية: $ar", "Local prototype: $en"), 0xFF0E7490.toInt()) {
                     statusTv.text = run()
                     refreshInfo()
                     onSaved()

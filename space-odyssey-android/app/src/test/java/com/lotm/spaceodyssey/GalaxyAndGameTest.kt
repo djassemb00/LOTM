@@ -3375,7 +3375,7 @@ class GalaxyAndGameTest {
 
         // 19. Proximity voice (#919)
         assertTrue(engine.toggleProximityVoice(true).isNotEmpty())
-        assertTrue(engine.player.voiceChannel.enabled)
+        assertFalse(engine.player.voiceChannel.enabled)
         assertTrue(engine.tuneVoiceChannel(3_000f, 70f).isNotEmpty())
         assertEquals(3_000f, engine.player.voiceChannel.rangeMeters, 0.1f)
         assertTrue(engine.toggleProximityVoice(false).isNotEmpty())

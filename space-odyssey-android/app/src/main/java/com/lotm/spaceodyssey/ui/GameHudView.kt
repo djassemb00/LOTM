@@ -1429,8 +1429,8 @@ class GameHudView(
         canvas.drawText(
             Localization.text(
                 snap.language,
-                "${net.transport.nameAr} · $session · سرب ${net.pilotsInWing}/${net.wingSize} · ${net.lowestLatencyMs}ms",
-                "${net.transport.nameEn} · $session · wing ${net.pilotsInWing}/${net.wingSize} · ${net.lowestLatencyMs}ms"
+                "محاكاة محلية · $session · سرب ${net.pilotsInWing}/${net.wingSize} · لا قياس شبكة",
+                "Local simulation · $session · wing ${net.pilotsInWing}/${net.wingSize} · no network measurement"
             ),
             right, top, subTextPaint
         )
@@ -1440,8 +1440,8 @@ class GameHudView(
             canvas.drawText(
                 Localization.text(
                     snap.language,
-                    "[${net.squadronTag}] ${net.squadronOnline} متصل${if (net.carrierOwned) " · حاملة" else ""}",
-                    "[${net.squadronTag}] ${net.squadronOnline} online${if (net.carrierOwned) " · carrier" else ""}"
+                    "[${net.squadronTag}] أعضاء محليون فقط${if (net.carrierOwned) " · حاملة" else ""}",
+                    "[${net.squadronTag}] local members only${if (net.carrierOwned) " · carrier" else ""}"
                 ),
                 right, y, subTextPaint
             )

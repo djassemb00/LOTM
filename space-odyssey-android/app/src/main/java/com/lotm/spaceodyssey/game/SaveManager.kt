@@ -3882,7 +3882,9 @@ object SaveManager {
         }
         player.notifications.enabled = root.optBoolean("netNotifyEnabled", true)
         player.notifications.quietHours = root.optBoolean("netNotifyQuiet", false)
-        player.voiceChannel.enabled = root.optBoolean("netVoiceEnabled", false)
+        player.voiceChannel.enabled = false
+        player.voiceChannel.talkingPilots = 0
+        player.netPilots.forEach { it.voiceActive = false }
         player.voiceChannel.rangeMeters = root.optDouble("netVoiceRange", 5_000.0).toFloat()
         player.voiceChannel.noiseGatePct = root.optDouble("netVoiceGate", 45.0).toFloat()
         player.webPortal.enabled = false
