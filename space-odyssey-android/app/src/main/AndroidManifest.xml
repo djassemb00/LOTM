@@ -15,9 +15,14 @@
     <!-- (#170) Haptics were described in the UI but this permission was never declared. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- (§8, #738–#740) Backup is scoped to the two save files only: the save
+         is signed and validated on load, so restoring it is safe; everything
+         else (caches, databases, other prefs) is excluded. -->
     <application
         android:name=".SpaceOdysseyApp"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"

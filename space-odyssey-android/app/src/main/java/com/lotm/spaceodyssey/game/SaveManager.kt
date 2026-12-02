@@ -2130,6 +2130,71 @@ object SaveManager {
         root.put("marketSieges", siegesArr)
         root.put("rareGoodsMarket", rareMarketArr)
 
+        // (§8, #704) Slot / auto-save / restore-point / cloud METADATA persists
+        // with the main save so the slots screen is correct after a restart.
+        // The payloads themselves live in the slot store (SLOT_PREF_NAME),
+        // keyed slot_<i> / autosave_<id> / restore_<id> / cloud_<slotId>.
+        val slotsArr = JSONArray()
+        for (s in player.saveSlots) {
+            val o = JSONObject()
+            o.put("index", s.index)
+            o.put("used", s.used)
+            o.put("day", s.day)
+            o.put("credits", s.credits)
+            o.put("level", s.level)
+            o.put("savedAtEpochSec", s.savedAtEpochSec)
+            o.put("sizeKb", s.sizeKb)
+            o.put("checksum", s.checksum)
+            o.put("screenshotSeed", s.screenshotSeed)
+            slotsArr.put(o)
+        }
+        root.put("saveSlots", slotsArr)
+
+        val autoArr = JSONArray()
+        for (e in player.autoSaveHistory) {
+            val o = JSONObject()
+            o.put("id", e.id)
+            o.put("day", e.day)
+            o.put("reasonAr", e.reasonAr)
+            o.put("reasonEn", e.reasonEn)
+            o.put("restored", e.restored)
+            o.put("sizeKb", e.sizeKb)
+            autoArr.put(o)
+        }
+        root.put("autoSaveHistory", autoArr)
+
+        val restoreArr = JSONArray()
+        for (p in player.restorePoints) {
+            val o = JSONObject()
+            o.put("id", p.id)
+            o.put("labelAr", p.labelAr)
+            o.put("labelEn", p.labelEn)
+            o.put("day", p.day)
+            o.put("credits", p.credits)
+            o.put("hullPct", p.hullPct.toDouble())
+            o.put("reasonAr", p.reasonAr)
+            o.put("reasonEn", p.reasonEn)
+            o.put("used", p.used)
+            restoreArr.put(o)
+        }
+        root.put("restorePoints", restoreArr)
+
+        val cloudArr = JSONArray()
+        for (c in player.cloudSaves) {
+            val o = JSONObject()
+            o.put("id", c.id)
+            o.put("deviceAr", c.deviceAr)
+            o.put("deviceEn", c.deviceEn)
+            o.put("lastSyncDay", c.lastSyncDay)
+            o.put("sizeKb", c.sizeKb)
+            o.put("version", c.version)
+            o.put("autoSync", c.autoSync)
+            o.put("conflict", c.conflict)
+            o.put("remoteOnly", c.remoteOnly)
+            cloudArr.put(o)
+        }
+        root.put("cloudSaves", cloudArr)
+
         return root.toString()
     }
 
@@ -2137,8 +2202,35 @@ object SaveManager {
         json: String,
         engine: GameEngine
     ): LoadedSettings {
-        val root = JSONObject(json)
+        // (§8, #719, #720, #723, #762, #763) Every load runs the real migration
+        // ladder and the range validator before a single field is applied, and
+        // records what they actually did into the save-schema counters.
+        val migration = SaveSchemaMigrations.migrate(JSONObject(json))
+        val validation = SaveValidator.validateAndRepair(migration.root)
+        val root = validation.root
         val player = engine.player
+        val schema = player.saveSchema
+        if (migration.fromVersion < SaveSchemaMigrations.CURRENT_SCHEMA) {
+            schema.migrationsRun += migration.steps.size
+            schema.lastMigrationDay = player.campaignDay
+        }
+        schema.corruptedFieldsRepaired += validation.repairs.size
+        schema.unknownKeysDropped += migration.droppedKeys.size
+        schema.validatorPassed = validation.repairs.isEmpty() && !migration.downgradeBlocked
+        if (validation.repairs.isNotEmpty()) {
+            EngineLog.warn(
+                "SaveManager",
+                "repaired ${validation.repairs.size} field(s): " +
+                    validation.repairs.joinToString(",") { it.field }
+            )
+        }
+        val correlations = SaveValidator.validateCorrelations(root, engine.storySystems.size)
+        if (correlations.isNotEmpty()) {
+            EngineLog.warn(
+                "SaveManager",
+                "correlation issues: " + correlations.joinToString(";") { it.detail }
+            )
+        }
         val missions = engine.missions
         val systems = engine.storySystems
 
@@ -4605,6 +4697,90 @@ object SaveManager {
         player.quaternionHygiene.renormalisations += 1
         player.quaternionHygiene.driftCorrections += 1
 
+        // (§8, #704) Restore slot / auto-save / restore-point / cloud metadata.
+        // Payloads stay in the slot store; without this block a restart would
+        // show empty slots even though their payloads are still on disk.
+        root.optJSONArray("saveSlots")?.let { arr ->
+            player.saveSlots.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val index = o.optInt("index", i + 1)
+                val slot = SaveSlotInfo(
+                    index = index,
+                    labelAr = "الخانة $index",
+                    labelEn = "Slot $index",
+                    used = o.optBoolean("used", false),
+                    day = o.optInt("day", 0),
+                    credits = o.optInt("credits", 0),
+                    level = o.optInt("level", 1),
+                    savedAtEpochSec = o.optLong("savedAtEpochSec", 0L),
+                    sizeKb = o.optInt("sizeKb", 0),
+                    screenshotSeed = o.optInt("screenshotSeed", 0)
+                )
+                slot.checksum = o.optString("checksum", "")
+                player.saveSlots.add(slot)
+            }
+        }
+        root.optJSONArray("autoSaveHistory")?.let { arr ->
+            player.autoSaveHistory.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val entry = AutoSaveHistoryEntry(
+                    id = o.optInt("id", i),
+                    day = o.optInt("day", 0),
+                    reasonAr = o.optString("reasonAr", ""),
+                    reasonEn = o.optString("reasonEn", ""),
+                    sizeKb = o.optInt("sizeKb", 0)
+                )
+                entry.restored = o.optBoolean("restored", false)
+                player.autoSaveHistory.add(entry)
+            }
+        }
+        root.optJSONArray("restorePoints")?.let { arr ->
+            player.restorePoints.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val point = RestorePoint(
+                    id = o.optInt("id", i),
+                    labelAr = o.optString("labelAr", ""),
+                    labelEn = o.optString("labelEn", ""),
+                    day = o.optInt("day", 0),
+                    credits = o.optInt("credits", 0),
+                    hullPct = o.optDouble("hullPct", 100.0).toFloat(),
+                    reasonAr = o.optString("reasonAr", ""),
+                    reasonEn = o.optString("reasonEn", "")
+                )
+                point.used = o.optBoolean("used", false)
+                player.restorePoints.add(point)
+            }
+        }
+        root.optJSONArray("cloudSaves")?.let { arr ->
+            player.cloudSaves.clear()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val slot = CloudSaveSlot(
+                    id = o.optString("id", "cloud_$i"),
+                    deviceAr = o.optString("deviceAr", ""),
+                    deviceEn = o.optString("deviceEn", ""),
+                    lastSyncDay = o.optInt("lastSyncDay", 0),
+                    sizeKb = o.optInt("sizeKb", 240),
+                    version = o.optInt("version", 1),
+                    autoSync = o.optBoolean("autoSync", true),
+                    conflict = o.optBoolean("conflict", false),
+                    remoteOnly = o.optBoolean("remoteOnly", false)
+                )
+                player.cloudSaves.add(slot)
+            }
+        }
+
+        // (§8, #779) Cargo that no longer fits after a hull change is reported,
+        // not silently kept.
+        val cargoIssue = SaveValidator.checkCargoCapacity(player.usedCargo(), player.maxCargo())
+        if (cargoIssue != null) {
+            EngineLog.warn("SaveManager", cargoIssue.detail)
+            player.saveSchema.corruptedFieldsRepaired += 1
+        }
+
         return LoadedSettings(lang, gyro, assist, muted)
     }
 
@@ -4626,21 +4802,50 @@ object SaveManager {
                 engine.wingman,
                 settings
             )
-            val ok = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putString(KEY_JSON, json)
-                .commit()
+            // (§8, #746, #747) Refuse to write a save that cannot fit, instead
+            // of failing silently on a full device.
+            val bytes = json.toByteArray(Charsets.UTF_8).size
+            when (SaveSizeCap.check(bytes)) {
+                SaveSizeCap.Verdict.REJECT -> {
+                    saveAttempts += 1
+                    saveFailures += 1
+                    lastSaveSucceeded = false
+                    EngineLog.error("SaveManager", "save rejected: $bytes bytes over cap")
+                    logSaveCrash(engine, "save over size cap ($bytes bytes)")
+                    return false
+                }
+                SaveSizeCap.Verdict.WARN ->
+                    EngineLog.warn("SaveManager", "save $bytes bytes over warn threshold")
+                SaveSizeCap.Verdict.OK -> Unit
+            }
+            // (§8, #732, #800) Sign the payload; Ironman runs are marked so a
+            // forged save is detectable.
+            val envelope = SaveIntegrity.sign(
+                json,
+                ironman = engine.player.progressionMode == ProgressionMode.IRONMAN
+            )
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            // (§8, #713, #714) Write-then-rename: the tmp copy lands first, so
+            // a crash mid-save leaves the previous good save in place.
+            val tmpOk = prefs.edit().putString(KEY_JSON_TMP, envelope).commit()
+            val ok = prefs.edit().putString(KEY_JSON, envelope).remove(KEY_JSON_TMP).commit()
             lastSaveBytes = json.length
-            lastSaveSucceeded = ok
+            lastSaveAtEpochSec = System.currentTimeMillis() / 1000
+            lastSaveSucceeded = ok && tmpOk
+            lastIntegrityStatus = "signed"
             saveAttempts += 1
-            if (ok) saveSuccesses += 1
-            else EngineLog.warn("SaveManager", "SharedPreferences.commit() returned false")
-            ok
+            if (lastSaveSucceeded) saveSuccesses += 1
+            else {
+                EngineLog.warn("SaveManager", "SharedPreferences.commit() returned false")
+                logSaveCrash(engine, "commit returned false")
+            }
+            lastSaveSucceeded
         } catch (e: Exception) {
             // (#82) No longer silent: a save failure is the single most damaging event in the game.
             lastSaveSucceeded = false
             saveFailures += 1
             EngineLog.error("SaveManager", "save failed", e)
+            logSaveCrash(engine, "exception: ${e.message}")
             false
         }
     }
@@ -4654,11 +4859,42 @@ object SaveManager {
      */
     fun loadFromPrefs(context: Context, engine: GameEngine): LoadedSettings? {
         return try {
-            val raw = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-                .getString(KEY_JSON, null) ?: return null
+            val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_JSON, null) ?: return null
             loadAttempts += 1
             lastSaveBytes = raw.length
-            val settings = deserializeState(raw, engine)
+            // (§8, #715, #732) Verify the signature before trusting the payload.
+            // A tampered or truncated main save falls back to the tmp copy left
+            // by an interrupted write-then-rename (#718).
+            val payload = when (val v = SaveIntegrity.verify(raw)) {
+                is SaveIntegrity.VerifyResult.Ok -> {
+                    lastIntegrityStatus = "signed"
+                    v.payload
+                }
+                is SaveIntegrity.VerifyResult.LegacyUnsigned -> {
+                    lastIntegrityStatus = "legacy-unsigned"
+                    v.payload
+                }
+                is SaveIntegrity.VerifyResult.Tampered,
+                is SaveIntegrity.VerifyResult.Malformed -> {
+                    val tmp = prefs.getString(KEY_JSON_TMP, null)
+                    val recovered = tmp?.let { SaveIntegrity.verify(it) }
+                    when (recovered) {
+                        is SaveIntegrity.VerifyResult.Ok -> {
+                            tmpRecoveries += 1
+                            lastIntegrityStatus = "recovered-from-tmp"
+                            recovered.payload
+                        }
+                        is SaveIntegrity.VerifyResult.LegacyUnsigned -> {
+                            tmpRecoveries += 1
+                            lastIntegrityStatus = "recovered-from-tmp"
+                            recovered.payload
+                        }
+                        else -> throw IllegalStateException("save failed integrity check")
+                    }
+                }
+            }
+            val settings = deserializeState(payload, engine)
             loadSuccesses += 1
             lastLoadWasCorrupt = false
             settings
@@ -4700,6 +4936,48 @@ object SaveManager {
     @Volatile
     var lastSaveSucceeded: Boolean = true
         private set
+
+    /** (§8, #750) Epoch seconds of the last successful save. */
+    @Volatile
+    var lastSaveAtEpochSec: Long = 0L
+        private set
+
+    /** (§8) signed | legacy-unsigned | recovered-from-tmp. */
+    @Volatile
+    var lastIntegrityStatus: String = "none"
+        private set
+
+    /** (§8, #718) Loads that recovered from the write-then-rename tmp copy. */
+    @Volatile
+    var tmpRecoveries: Long = 0L
+        private set
+
+    /**
+     * (§8, #701, #704) Installs the engine's slot-payload hooks backed by a
+     * dedicated SharedPreferences file, so slots, auto-saves, restore points
+     * and cloud saves are real files on disk while the engine stays
+     * Android-free for JVM tests.
+     */
+    fun installSlotStore(context: Context, engine: GameEngine) {
+        val prefs = context.getSharedPreferences(SLOT_PREF_NAME, Context.MODE_PRIVATE)
+        engine.slotPayloadSink = { key, value -> prefs.edit().putString(key, value).commit() }
+        engine.slotPayloadSource = { key -> prefs.getString(key, null) }
+    }
+
+    /** (§8, #748) Save failures land in the crash log, not just Logcat. */
+    private fun logSaveCrash(engine: GameEngine, reason: String) {
+        val logs = engine.player.crashLogs
+        logs.add(
+            CrashLogEntry(
+                id = logs.size,
+                timestampDay = engine.player.campaignDay,
+                reasonAr = "فشل الحفظ: $reason",
+                reasonEn = "Save failed: $reason",
+                stackSnippet = reason.take(200)
+            )
+        )
+        while (logs.size > 20) logs.removeAt(0)
+    }
 
     fun clearPrefs(context: Context) {
         try {

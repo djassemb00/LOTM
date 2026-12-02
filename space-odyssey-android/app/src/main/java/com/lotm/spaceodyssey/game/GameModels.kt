@@ -7146,7 +7146,9 @@ class SaveSlotInfo(
     var level: Int = 1,
     var savedAtEpochSec: Long = 0L,
     var sizeKb: Int = 0,
-    var screenshotSeed: Int = 0
+    var screenshotSeed: Int = 0,
+    /** (§8) First 12 hex chars of the payload's SHA-256, for slot integrity. */
+    var checksum: String = ""
 )
 
 class AutoSaveHistoryEntry(

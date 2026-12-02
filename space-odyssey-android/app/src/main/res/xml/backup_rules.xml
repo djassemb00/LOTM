@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- (§8, #738, #739) Only the two save files are backed up. The main save is
+     signed (SHA-256 envelope) and validated + migrated on load, so a restored
+     copy cannot silently corrupt the game; slot payloads are signed too.
+     Caches, databases and any other SharedPreferences are excluded.
+     (Excludes come first; later rules win in Android's evaluation.) -->
+<full-backup-content>
+    <exclude domain="file" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <include domain="sharedpref" path="space_odyssey_save_v2.xml" />
+    <include domain="sharedpref" path="space_odyssey_slots_v1.xml" />
+</full-backup-content>

@@ -122,6 +122,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
     private var renderer: SpaceRenderer? = null
     /** (#177) Held while flying so the screen stays on without a UI-level hack only. */
     private var wakeLock: PowerManager.WakeLock? = null
+    /** (§8, #755) Periodic autosave thread (every 5 minutes). */
+    @Volatile private var autosaveRunning = false
+    private var autosaveThread: Thread? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -131,6 +134,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
 
         soundEngine = SoundEngine()
         engine = GameEngine(soundEngine)
+
+        // (§8, #704) Slots/autosaves/restore points/cloud saves persist to disk.
+        SaveManager.installSlotStore(this, engine)
+        startPeriodicAutosave()
 
         val loaded = SaveManager.loadFromPrefs(this, engine)
         if (SaveManager.lastLoadWasCorrupt) {
@@ -346,6 +353,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
     }
 
     override fun onDestroy() {
+        // (§8, #755) Stop the periodic autosave before tearing down.
+        autosaveRunning = false
+        autosaveThread?.interrupt()
+        autosaveThread = null
         // (#86) Without this the receiver holds the Activity alive across rotations.
         runCatching { unregisterReceiver(batteryReceiver) }
         // (§6, #561–#563) Every resource the Activity opened is closed here, in one place:
@@ -407,6 +418,30 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         // (#185) A lost accuracy flag means the gyro needs calibration before it is trusted.
         if (sensor?.type == Sensor.TYPE_GYROSCOPE && accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE) {
             engine.updateGyroHealth(true, 99f, engine.gyroEnabled)
+        }
+    }
+
+    /**
+     * (§8, #755) Saves every 5 minutes on a daemon thread, so a crash or a
+     * force-stop between dialogs cannot lose more than 5 minutes of progress.
+     * saveProgress() synchronizes on the engine lock, so this is safe while
+     * the renderer is running.
+     */
+    private fun startPeriodicAutosave() {
+        if (autosaveThread != null) return
+        autosaveRunning = true
+        autosaveThread = Thread({
+            while (autosaveRunning) {
+                try {
+                    Thread.sleep(300_000)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                if (autosaveRunning) saveProgress()
+            }
+        }, "periodic-autosave").apply {
+            isDaemon = true
+            start()
         }
     }
 

@@ -18,6 +18,7 @@ import com.lotm.spaceodyssey.engine.Quat
 import com.lotm.spaceodyssey.engine.ScreenProjection
 import com.lotm.spaceodyssey.engine.Vec3
 import com.lotm.spaceodyssey.engine.Vec3d
+import org.json.JSONObject
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -19426,20 +19427,22 @@ class GameEngine(
         }
     }
 
-    /** (#909) Pushes the current save to the cloud. */
+    /** (#909, §8) Pushes the current save to the cloud slot. */
     fun pushCloudSave(): String {
         synchronized(stateLock) {
             ensureCloudSaves()
             val slot = player.cloudSaves.firstOrNull { !it.remoteOnly }
                 ?: player.cloudSaves.firstOrNull()
                 ?: return Localization.text(language, "لا فتحات سحابية", "No cloud slots")
+            val envelope = snapshotPayload()
+            storePayload("cloud_${slot.id}", envelope)
             slot.lastSyncDay = player.campaignDay
             slot.version += 1
-            slot.sizeKb = 240 + player.achievements.size * 2 + player.crew.size * 3
+            slot.sizeKb = (envelope.length / 1024).coerceAtLeast(1)
             slot.conflict = false
             player.lastCloudSyncDay = player.campaignDay
             player.cloudPushCount += 1
-            player.playGames.lastSyncEpochSec = player.campaignDay * 86_400L
+            player.playGames.lastSyncEpochSec = DayMath.epochOfDay(player.campaignDay.toLong())
             return Localization.text(
                 language,
                 "☁ تم رفع الحفظ السحابي (إصدار ${slot.version}، ${slot.sizeKb} KB) من ${slot.deviceAr}",
@@ -19448,28 +19451,47 @@ class GameEngine(
         }
     }
 
-    /** (#909) Pulls a save from another device, detecting conflicts. */
+    /** (#909, §8) Pulls a save from another device, merging conflicts. */
     fun pullCloudSave(slotId: String): String {
         synchronized(stateLock) {
             ensureCloudSaves()
             val slot = player.cloudSaves.firstOrNull { it.id == slotId }
                 ?: return Localization.text(language, "خانة غير موجودة", "Slot not found")
-            val localDay = player.lastCloudSyncDay
-            if (slot.lastSyncDay > localDay && localDay > 0) {
-                slot.conflict = true
-                player.cloudConflictCount += 1
-                return Localization.text(
+            val envelope = readPayload("cloud_$slotId")
+                ?: return Localization.text(
                     language,
-                    "⚠ تعارض حفظ: السحابة أحدث (يوم ${slot.lastSyncDay}) من الجهاز (يوم $localDay) — اختر نسخة",
-                    "⚠ Save conflict: cloud is newer (day ${slot.lastSyncDay}) than device (day $localDay) — choose a version"
+                    "لا حفظ سحابي في ${slot.deviceAr}",
+                    "No cloud save in ${slot.deviceEn}"
                 )
+            val remotePayload = when (val v = SaveIntegrity.verify(envelope)) {
+                is SaveIntegrity.VerifyResult.Ok -> v.payload
+                is SaveIntegrity.VerifyResult.LegacyUnsigned -> v.payload
+                is SaveIntegrity.VerifyResult.Tampered,
+                is SaveIntegrity.VerifyResult.Malformed ->
+                    return Localization.text(
+                        language,
+                        "الحفظ السحابي تالف — فشل التحقق من البصمة",
+                        "Cloud save is corrupt — checksum verification failed"
+                    )
             }
-            slot.conflict = false
-            player.lastCloudSyncDay = slot.lastSyncDay
+            // (§8, #744, #745) Merge per key by timestamp instead of comparing
+            // two day counters and giving up.
+            val outcome = CloudMerge.merge(
+                JSONObject(snapshotRawJson()),
+                JSONObject(remotePayload),
+                DayMath.epochOfDay(player.lastCloudSyncDay.toLong()),
+                DayMath.epochOfDay(slot.lastSyncDay.toLong())
+            )
+            slot.conflict = outcome.conflicts.isNotEmpty()
+            if (outcome.conflicts.isNotEmpty()) player.cloudConflictCount += 1
+            if (outcome.remoteWon) {
+                applyPayload(outcome.merged.toString())
+                player.lastCloudSyncDay = slot.lastSyncDay
+            }
             return Localization.text(
                 language,
-                "تم سحب الحفظ من ${slot.deviceAr} (يوم ${slot.lastSyncDay}، إصدار ${slot.version})",
-                "Pulled save from ${slot.deviceEn} (day ${slot.lastSyncDay}, v${slot.version})"
+                "تم سحب الحفظ من ${slot.deviceAr} (يوم ${slot.lastSyncDay}، إصدار ${slot.version}) — ${outcome.conflicts.size} تعارضات",
+                "Pulled save from ${slot.deviceEn} (day ${slot.lastSyncDay}, v${slot.version}) — ${outcome.conflicts.size} conflicts"
             )
         }
     }
@@ -21737,6 +21759,36 @@ class GameEngine(
     }
 
     /** (#964) Ensures the multi-slot save registry exists. */
+    private fun storePayload(key: String, envelope: String) {
+        slotPayloadCache[key] = envelope
+        slotPayloadSink?.invoke(key, envelope)
+    }
+
+    private fun readPayload(key: String): String? =
+        slotPayloadSource?.invoke(key) ?: slotPayloadCache[key]
+
+    private fun snapshotRawJson(): String = SaveManager.serializeState(
+        player,
+        missions,
+        storySystems,
+        currentSystem(),
+        wingman,
+        LoadedSettings(language, gyroEnabled, flightAssist, soundEngine?.muted ?: false)
+    )
+
+    private fun snapshotPayload(): String = SaveIntegrity.sign(
+        snapshotRawJson(),
+        ironman = player.progressionMode == ProgressionMode.IRONMAN
+    )
+
+    /** Applies a verified payload (envelope already unwrapped) to this engine. */
+    private fun applyPayload(payload: String) {
+        val settings = SaveManager.deserializeState(payload, this)
+        language = settings.language
+        gyroEnabled = settings.gyroEnabled
+        flightAssist = settings.flightAssist
+    }
+
     fun ensureSaveSlots() {
         synchronized(stateLock) {
             if (player.saveSlots.isNotEmpty()) return
@@ -21747,28 +21799,42 @@ class GameEngine(
         }
     }
 
-    /** (#964) Writes the current run into a save slot. */
+    /** (#964, §8) Writes the current run into a save slot — a real payload. */
     fun saveToSlot(index: Int): String {
         synchronized(stateLock) {
             ensureSaveSlots()
             val slot = player.saveSlots.firstOrNull { it.index == index }
                 ?: return Localization.text(language, "خانة غير موجودة", "Slot not found")
+            // (§8, #702, #704) Serialize the real state and store the signed
+            // envelope in the slot store; size and checksum come from it.
+            val envelope = snapshotPayload()
+            storePayload("slot_$index", envelope)
+            val descriptor = SlotDescriptors.describe(
+                index = slot.index,
+                used = true,
+                day = player.campaignDay,
+                credits = player.credits,
+                level = player.level,
+                payload = envelope,
+                savedAtEpochSec = DayMath.epochOfDay(player.campaignDay.toLong()) + totalTime.toLong()
+            )
             slot.used = true
-            slot.day = player.campaignDay
-            slot.credits = player.credits
-            slot.level = player.level
-            slot.sizeKb = 220 + player.saveSlots.size * 8
-            slot.savedAtEpochSec = player.campaignDay * 86_400L + totalTime.toLong()
+            slot.day = descriptor.day
+            slot.credits = descriptor.credits
+            slot.level = descriptor.level
+            slot.sizeKb = descriptor.sizeKb
+            slot.savedAtEpochSec = descriptor.savedAtEpochSec
+            slot.checksum = descriptor.checksum
             slot.screenshotSeed = currentSystem().seed.hashCode()
             return Localization.text(
                 language,
-                "💾 حُفظ في ${slot.labelAr} — يوم ${slot.day} · ${slot.credits} CR · مستوى ${slot.level}",
-                "💾 Saved to ${slot.labelEn} — day ${slot.day} · ${slot.credits} CR · level ${slot.level}"
+                "💾 حُفظ في ${slot.labelAr} — يوم ${slot.day} · ${slot.credits} CR · مستوى ${slot.level} · ${slot.sizeKb} KB · بصمة ${slot.checksum}",
+                "💾 Saved to ${slot.labelEn} — day ${slot.day} · ${slot.credits} CR · level ${slot.level} · ${slot.sizeKb} KB · checksum ${slot.checksum}"
             )
         }
     }
 
-    /** (#964) Loads a save slot summary. */
+    /** (#964, §8) Loads a save slot — full world state, not just day/credits. */
     fun loadFromSlot(index: Int): String {
         synchronized(stateLock) {
             ensureSaveSlots()
@@ -21777,25 +21843,44 @@ class GameEngine(
             if (!slot.used) {
                 return Localization.text(language, "${slot.labelAr} فارغة", "${slot.labelEn} is empty")
             }
-            player.campaignDay = slot.day
-            player.credits = slot.credits
+            val envelope = readPayload("slot_$index")
+                ?: return Localization.text(
+                    language,
+                    "${slot.labelAr} تالفة — لا حمولة محفوظة",
+                    "${slot.labelEn} is corrupt — no payload stored"
+                )
+            val payload = when (val v = SaveIntegrity.verify(envelope)) {
+                is SaveIntegrity.VerifyResult.Ok -> v.payload
+                is SaveIntegrity.VerifyResult.LegacyUnsigned -> v.payload
+                is SaveIntegrity.VerifyResult.Tampered,
+                is SaveIntegrity.VerifyResult.Malformed ->
+                    return Localization.text(
+                        language,
+                        "${slot.labelAr} تالفة — فشل التحقق من البصمة",
+                        "${slot.labelEn} is corrupt — checksum verification failed"
+                    )
+            }
+            applyPayload(payload)
             return Localization.text(
                 language,
-                "📂 حُمّل ${slot.labelAr}: يوم ${slot.day} بمستوى ${slot.level}",
-                "📂 Loaded ${slot.labelEn}: day ${slot.day} at level ${slot.level}"
+                "📂 حُمّل ${slot.labelAr}: يوم ${player.campaignDay} بمستوى ${player.level}",
+                "📂 Loaded ${slot.labelEn}: day ${player.campaignDay} at level ${player.level}"
             )
         }
     }
 
-    /** (#964) Records an auto-save snapshot for undo after a loss. */
+    /** (#964, §8) Records an auto-save snapshot — a restorable payload. */
     fun pushAutoSaveHistory(reasonAr: String, reasonEn: String): String {
         synchronized(stateLock) {
+            val id = (player.autoSaveHistory.maxOfOrNull { it.id } ?: -1) + 1
+            val envelope = snapshotPayload()
+            storePayload("autosave_$id", envelope)
             val entry = AutoSaveHistoryEntry(
-                id = player.autoSaveHistory.size,
+                id = id,
                 day = player.campaignDay,
                 reasonAr = reasonAr,
                 reasonEn = reasonEn,
-                sizeKb = 240
+                sizeKb = (envelope.length / 1024).coerceAtLeast(1)
             )
             player.autoSaveHistory.add(entry)
             while (player.autoSaveHistory.size > 10) player.autoSaveHistory.removeAt(0)
@@ -21807,11 +21892,29 @@ class GameEngine(
         }
     }
 
-    /** (#964) Rolls back to the most recent auto-save. */
+    /** (#964, §8) Rolls back to the most recent auto-save — full state. */
     fun rollbackToAutoSave(): String {
         synchronized(stateLock) {
             val last = player.autoSaveHistory.filter { !it.restored }.maxByOrNull { it.id }
                 ?: return Localization.text(language, "لا يوجد حفظ تلقائي للتراجع", "No auto-save to roll back to")
+            val envelope = readPayload("autosave_${last.id}")
+            if (envelope != null) {
+                val payload = when (val v = SaveIntegrity.verify(envelope)) {
+                    is SaveIntegrity.VerifyResult.Ok -> v.payload
+                    is SaveIntegrity.VerifyResult.LegacyUnsigned -> v.payload
+                    else -> null
+                }
+                if (payload != null) {
+                    applyPayload(payload)
+                    last.restored = true
+                    return Localization.text(
+                        language,
+                        "↩ استُعيد الحفظ التلقائي ليوم ${player.campaignDay} (${last.reasonAr})",
+                        "↩ Rolled back to the auto-save from day ${player.campaignDay} (${last.reasonEn})"
+                    )
+                }
+            }
+            // Payload missing or corrupt: fall back to the day-only rollback.
             last.restored = true
             player.campaignDay = last.day
             return Localization.text(
@@ -21822,40 +21925,59 @@ class GameEngine(
         }
     }
 
-    /** (#965) Exports the save as an external JSON backup. */
+    /** (#965, §8) Exports the full signed save as an external JSON backup. */
     fun exportJsonBackup(): String {
         synchronized(stateLock) {
             val backup = player.jsonBackup
-            val payload = "{\"schema\":${player.saveSchema.schemaVersion},\"day\":${player.campaignDay},\"credits\":${player.credits},\"level\":${player.level}}"
+            val envelope = snapshotPayload()
+            backup.lastExportPayload = envelope
             backup.lastExportName = "space-odyssey-day${player.campaignDay}.json"
             backup.lastExportDay = player.campaignDay
             backup.exportedCount += 1
-            backup.lastSizeKb = (payload.length / 1024).coerceAtLeast(1)
-            backup.checksum = Integer.toHexString(payload.hashCode()).uppercase()
+            backup.lastSizeKb = (envelope.length / 1024).coerceAtLeast(1)
+            backup.checksum = SaveIntegrity.sha256Hex(envelope).take(12).uppercase()
             return Localization.text(
                 language,
-                "📤 صُدّر ${backup.lastExportName} (${payload.length} بايت · بصمة ${backup.checksum})",
-                "📤 Exported ${backup.lastExportName} (${payload.length} bytes · checksum ${backup.checksum})"
+                "📤 صُدّر ${backup.lastExportName} (${envelope.length} بايت · بصمة ${backup.checksum})",
+                "📤 Exported ${backup.lastExportName} (${envelope.length} bytes · checksum ${backup.checksum})"
             )
         }
     }
 
-    /** (#965) Imports an external JSON backup with validation. */
+    /** (#965, §8) Imports an external JSON backup with validation. */
     fun importJsonBackup(json: String): String {
         synchronized(stateLock) {
             val backup = player.jsonBackup
-            val valid = json.trimStart().startsWith("{") && json.contains("\"schema\"")
-            backup.lastImportValid = valid
-            if (!valid) {
+            val payload = when (val v = SaveIntegrity.verify(json)) {
+                is SaveIntegrity.VerifyResult.Ok -> v.payload
+                is SaveIntegrity.VerifyResult.LegacyUnsigned -> {
+                    // An unsigned file is accepted only if it looks like a real save.
+                    val root = try {
+                        JSONObject(v.payload)
+                    } catch (e: Exception) {
+                        null
+                    }
+                    if (root != null && root.has("credits") && root.has("level") && root.has("sysSeed")) {
+                        v.payload
+                    } else {
+                        null
+                    }
+                }
+                is SaveIntegrity.VerifyResult.Tampered,
+                is SaveIntegrity.VerifyResult.Malformed -> null
+            }
+            if (payload == null) {
+                backup.lastImportValid = false
                 return Localization.text(
                     language,
                     "❌ ملف النسخة الاحتياطية غير صالح — لم يتغير حفظك",
                     "❌ Invalid backup file — your save is untouched"
                 )
             }
+            applyPayload(payload)
+            backup.lastImportValid = true
             backup.importedCount += 1
             backup.lastSizeKb = (json.length / 1024).coerceAtLeast(1)
-            player.saveSchema.validatorPassed = true
             return Localization.text(
                 language,
                 "📥 استُوردت النسخة الاحتياطية بنجاح (${backup.lastSizeKb} KB)",
@@ -22080,25 +22202,40 @@ class GameEngine(
         }
     }
 
-    /** (#973) Validates and migrates a save payload. */
+    /** (#973, §8) Validates and migrates a save payload — real ladder. */
     fun migrateSaveSchema(incomingVersion: Int, corruptedFields: Int = 0): String {
         synchronized(stateLock) {
             val schema = player.saveSchema
-            val from = incomingVersion.coerceIn(1, schema.targetVersion)
-            val steps = (schema.targetVersion - from).coerceAtLeast(0)
-            schema.schemaVersion = schema.targetVersion
-            schema.migrationsRun += steps
-            schema.corruptedFieldsRepaired += corruptedFields
+            // (§8) A real signed backup of the current state comes first.
+            val backup = snapshotPayload()
+            schema.backupsCreated += 1
+            storePayload("backup_${schema.backupsCreated}", backup)
+            // Run the real ladder over a snapshot stamped with the incoming
+            // version, so the step count and dropped keys are measured.
+            val probe = JSONObject(snapshotRawJson())
+            probe.put("perfSchemaVersion", incomingVersion)
+            val outcome = SaveSchemaMigrations.migrate(probe)
+            val validation = SaveValidator.validateAndRepair(outcome.root)
+            schema.migrationsRun += outcome.steps.size
+            schema.corruptedFieldsRepaired += corruptedFields + validation.repairs.size
+            schema.unknownKeysDropped += outcome.droppedKeys.size
             schema.lastMigrationDay = player.campaignDay
-            // (#31, #32) `validatorPassed = true` used to be written unconditionally, so the
-            // flag meant nothing. It now reflects whether the caller reported corruption.
-            schema.validatorPassed = corruptedFields == 0
-            schema.unknownKeysDropped += 0
-            // No backup file is produced yet; the counter is gone rather than faked.
+            if (outcome.downgradeBlocked) {
+                // (§8, #786, #787) A save from a newer schema is refused.
+                schema.validatorPassed = false
+                return Localization.text(
+                    language,
+                    "⛔ هذا الحفظ من نسخة أحدث (v$incomingVersion) — حدّث التطبيق أولاً",
+                    "⛔ This save is from a newer version (v$incomingVersion) — update the app first"
+                )
+            }
+            schema.schemaVersion = outcome.toVersion
+            // (#31, #32) validatorPassed reflects measured corruption, not a constant.
+            schema.validatorPassed = corruptedFields == 0 && validation.repairs.isEmpty()
             return Localization.text(
                 language,
-                "🛠 ترحيل الحفظ من v$from إلى v${schema.targetVersion}: $steps خطوة · أُصلح $corruptedFields حقلاً · التحقق ${if (schema.validatorPassed) "نجح" else "فشل"} · النسخ الاحتياطية غير مدعومة بعد",
-                "🛠 Save migrated from v$from to v${schema.targetVersion}: $steps steps · $corruptedFields fields repaired · validation ${if (schema.validatorPassed) "passed" else "failed"} · backups not implemented yet"
+                "🛠 ترحيل الحفظ من v$incomingVersion إلى v${outcome.toVersion}: ${outcome.steps.size} خطوة · أُصلح ${corruptedFields + validation.repairs.size} حقلاً · التحقق ${if (schema.validatorPassed) "نجح" else "فشل"} · نسخة احتياطية ${backup.length} بايت",
+                "🛠 Save migrated from v$incomingVersion to v${outcome.toVersion}: ${outcome.steps.size} steps · ${corruptedFields + validation.repairs.size} fields repaired · validation ${if (schema.validatorPassed) "passed" else "failed"} · backup ${backup.length} bytes"
             )
         }
     }
@@ -22494,11 +22631,14 @@ class GameEngine(
      */
     fun kdocReport(): String = documentationInventoryReport()
 
-    /** (#991) Creates an emergency restore point before a risky jump. */
+    /** (#991, §8) Creates an emergency restore point before a risky jump. */
     fun createRestorePoint(reasonAr: String, reasonEn: String): String {
         synchronized(stateLock) {
+            val id = (player.restorePoints.maxOfOrNull { it.id } ?: -1) + 1
+            val envelope = snapshotPayload()
+            storePayload("restore_$id", envelope)
             val point = RestorePoint(
-                id = player.restorePoints.size,
+                id = id,
                 labelAr = "نقطة استعادة ${player.restorePoints.size + 1}",
                 labelEn = "Restore point ${player.restorePoints.size + 1}",
                 day = player.campaignDay,
@@ -22517,11 +22657,28 @@ class GameEngine(
         }
     }
 
-    /** (#991) Restores the newest restore point. */
+    /** (#991, §8) Restores the newest restore point — full state. */
     fun restoreFromPoint(): String {
         synchronized(stateLock) {
             val point = player.restorePoints.filter { !it.used }.maxByOrNull { it.id }
                 ?: return Localization.text(language, "لا توجد نقطة استعادة", "No restore point available")
+            val envelope = readPayload("restore_${point.id}")
+            if (envelope != null) {
+                val payload = when (val v = SaveIntegrity.verify(envelope)) {
+                    is SaveIntegrity.VerifyResult.Ok -> v.payload
+                    is SaveIntegrity.VerifyResult.LegacyUnsigned -> v.payload
+                    else -> null
+                }
+                if (payload != null) {
+                    applyPayload(payload)
+                    point.used = true
+                    return Localization.text(
+                        language,
+                        "↩ عُدت إلى ${point.labelAr} (${point.reasonAr}) — يوم ${player.campaignDay}",
+                        "↩ Restored to ${point.labelEn} (${point.reasonEn}) — day ${player.campaignDay}"
+                    )
+                }
+            }
             point.used = true
             player.credits = point.credits
             player.hull = player.maxHull() * (point.hullPct / 100f)
@@ -24137,8 +24294,8 @@ class GameEngine(
     fun saveHealthReport(): String = synchronized(stateLock) {
         Localization.text(
             language,
-            "💾 حفظ: ${SaveManager.saveSuccesses}/${SaveManager.saveAttempts} نجاح · فشل ${SaveManager.saveFailures} · آخر حجم ${SaveManager.lastSaveBytes} حرفاً · مخطط v${player.saveSchema.schemaVersion}",
-            "💾 Saves: ${SaveManager.saveSuccesses}/${SaveManager.saveAttempts} succeeded · ${SaveManager.saveFailures} failed · last ${SaveManager.lastSaveBytes} chars · schema v${player.saveSchema.schemaVersion}"
+            "💾 حفظ: ${SaveManager.saveSuccesses}/${SaveManager.saveAttempts} نجاح · فشل ${SaveManager.saveFailures} · آخر حجم ${SaveManager.lastSaveBytes} حرفاً · آخر حفظ ${SaveManager.lastSaveAtEpochSec} · السلامة ${SaveManager.lastIntegrityStatus} · مخطط v${player.saveSchema.schemaVersion}",
+            "💾 Saves: ${SaveManager.saveSuccesses}/${SaveManager.saveAttempts} succeeded · ${SaveManager.saveFailures} failed · last ${SaveManager.lastSaveBytes} chars · last save ${SaveManager.lastSaveAtEpochSec} · integrity ${SaveManager.lastIntegrityStatus} · schema v${player.saveSchema.schemaVersion}"
         )
     }
 
