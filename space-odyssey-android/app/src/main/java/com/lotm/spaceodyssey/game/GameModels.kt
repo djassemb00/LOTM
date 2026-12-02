@@ -7168,7 +7168,9 @@ class JsonBackupState(
     var importedCount: Int = 0,
     var lastImportValid: Boolean = true,
     var lastSizeKb: Int = 0,
-    var checksum: String = ""
+    var checksum: String = "",
+    /** (§8) Exact signed payload returned to callers for a real export. */
+    var lastExportPayload: String = ""
 )
 
 /** (#966) EGL context preservation / resilience. */

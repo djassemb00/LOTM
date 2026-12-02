@@ -62,6 +62,8 @@ object SaveManager {
 
     private const val PREF_NAME = "space_odyssey_save_v2"
     private const val KEY_JSON = "game_state_json"
+    private const val KEY_JSON_TMP = "game_state_json_tmp"
+    private const val SLOT_PREF_NAME = "space_odyssey_slots_v1"
 
     fun serializeState(
         player: PlayerState,

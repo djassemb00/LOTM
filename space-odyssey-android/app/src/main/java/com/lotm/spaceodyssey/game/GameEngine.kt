@@ -39,6 +39,11 @@ class GameEngine(
      */
     var hapticSink: ((Int, Long) -> Unit)? = null
 
+    /** (§8) Android-free storage hooks for persistent slot/backup payloads. */
+    var slotPayloadSink: ((String, String) -> Unit)? = null
+    var slotPayloadSource: ((String) -> String?)? = null
+    private val slotPayloadCache = mutableMapOf<String, String>()
+
     /**
      * (#177) Set when a device-derived pause fires. The Activity acts on it; calling it
      * from inside [update] would permanently stop a JVM-hosted engine under test.
