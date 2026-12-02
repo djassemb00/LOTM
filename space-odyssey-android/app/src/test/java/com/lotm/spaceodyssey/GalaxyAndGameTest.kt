@@ -3833,9 +3833,10 @@ class GalaxyAndGameTest {
         assertEquals(0, engine.player.accessibility.contrastFailures)
 
         // 23. Schema migration (#973)
+        val migrationsBefore = engine.player.saveSchema.migrationsRun
         assertTrue(engine.migrateSaveSchema(14, 3).isNotEmpty())
         assertEquals(20, engine.player.saveSchema.schemaVersion)
-        assertEquals(6, engine.player.saveSchema.migrationsRun)
+        assertEquals(migrationsBefore + 6, engine.player.saveSchema.migrationsRun)
         assertEquals(3, engine.player.saveSchema.corruptedFieldsRepaired)
         // (#31) validatorPassed now reflects the reported corruption instead of being
         // written as `true` unconditionally.
