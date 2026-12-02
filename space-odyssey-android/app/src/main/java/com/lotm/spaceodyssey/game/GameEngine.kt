@@ -23915,7 +23915,7 @@ class GameEngine(
                     if (language == Language.AR) it.titleAr else it.titleEn
                 },
                 wingMissionPct = player.wingMissions.lastOrNull { !it.completed }?.progressPct ?: 0f,
-                cloudSaveSynced = false // No remote acknowledgement exists.,
+                cloudSaveSynced = false, // No remote acknowledgement exists.
                 leaderboardRank = player.leaderboardRank,
                 leaderboardBoard = player.leaderboard.filter { it.isPlayer }.maxByOrNull { it.score }?.let {
                     if (language == Language.AR) it.displayAr else it.displayEn
