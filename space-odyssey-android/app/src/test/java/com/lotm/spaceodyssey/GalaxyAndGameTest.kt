@@ -3385,14 +3385,19 @@ class GalaxyAndGameTest {
         assertTrue(engine.requestDuel("NOVA-1", 3).isNotEmpty())
         val duel = engine.player.duelRequests.last()
         assertTrue(duel.safeMode)
+        engine.player.combatRankIndex = 6
+        duel.opponentSkill = 0.3f
         engine.resolveDuelRound(duel.id, true)
+        assertEquals("one round is resolved per call", 1, duel.roundsWon + duel.roundsLost)
         // (§5, #483) Rounds are spaced out, so the inter-round timer must elapse between
         // them instead of the whole duel resolving inside one frame.
         engine.tickDuelRoundCooldowns(30f)
         engine.resolveDuelRound(duel.id, true)
-        assertTrue(duel.finished)
-        assertEquals(2, duel.roundsWon)
-        assertEquals(1, engine.player.duelsWon)
+        assertEquals(2, duel.roundsWon + duel.roundsLost)
+        // (§5, #482) The winner is adjudicated from skill, hull and heat, so the score —
+        // not the caller's claim — decides whether the duel is over.
+        assertEquals(duel.roundsWon > 1 || duel.roundsLost > 1, duel.finished)
+        assertEquals(if (duel.finished && duel.roundsWon > duel.roundsLost) 1 else 0, engine.player.duelsWon)
 
         // 21. Custom scenarios (#921)
         assertTrue(engine.createCustomScenario("Nebula Ambush", "Nebula Ambush", 3).isNotEmpty())
