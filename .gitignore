@@ -27,3 +27,7 @@ lotm-assets/**/*.ogg
 
 # Maps (generated)
 maps/
+
+# Python verification-script caches
+__pycache__/
+*.py[cod]
