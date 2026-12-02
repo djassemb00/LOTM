@@ -4701,7 +4701,13 @@ object SaveManager {
         // hand-edited, produced a subtly wrong camera basis after loading. Position and
         // velocity are also validated so a corrupted save cannot teleport the ship to
         // infinity or NaN (which made every subsequent physics step NaN as well).
-        player.orientation = player.orientation.normalized()
+        val orientationBeforeHygiene = player.orientation
+        val normalizedOrientation = orientationBeforeHygiene.normalized()
+        if (normalizedOrientation != orientationBeforeHygiene) {
+            player.quaternionHygiene.renormalisations += 1
+            player.quaternionHygiene.driftCorrections += 1
+        }
+        player.orientation = normalizedOrientation
         if (!player.pos.x.isFinite() || !player.pos.y.isFinite() || !player.pos.z.isFinite()) {
             player.pos = engine.initialSpawnPos(engine.currentSystem())
         }
@@ -4710,8 +4716,6 @@ object SaveManager {
         }
         if (!player.hull.isFinite() || player.hull <= 0f) player.hull = player.maxHull() * 0.5f
         if (!player.fuel.isFinite() || player.fuel < 0f) player.fuel = 0f
-        player.quaternionHygiene.renormalisations += 1
-        player.quaternionHygiene.driftCorrections += 1
 
         // (§8, #704) Restore slot / auto-save / restore-point / cloud metadata.
         // Payloads stay in the slot store; without this block a restart would
