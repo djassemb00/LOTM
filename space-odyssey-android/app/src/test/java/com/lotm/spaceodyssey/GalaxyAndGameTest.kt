@@ -4051,7 +4051,7 @@ class GalaxyAndGameTest {
         assertEquals(engine.player.gyroCalibration.calibrated, restored.player.gyroCalibration.calibrated)
         assertEquals(engine.player.restorePoints.size, restored.player.restorePoints.size)
         assertEquals(engine.player.lodTiers.size, restored.player.lodTiers.size)
-        assertEquals(engine.player.debugConsole.enabled, restored.player.debugConsole.enabled)
+        assertFalse(restored.player.debugConsole.enabled)
         assertEquals(engine.player.thermalMonitor.statusLevel, restored.player.thermalMonitor.statusLevel)
         assertEquals(engine.player.stressTest.completedRuns, restored.player.stressTest.completedRuns)
         assertEquals(engine.player.settingsHub.appVersion, restored.player.settingsHub.appVersion)
