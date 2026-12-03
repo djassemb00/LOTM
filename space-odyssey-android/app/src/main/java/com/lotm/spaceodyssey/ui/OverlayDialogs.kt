@@ -5912,8 +5912,8 @@ object OverlayDialogs {
         }
         act("بوابة الويب العامة (#950)", "PUBLISH WEB PORTAL (#950)") { engine.publishWebPortal(true) }
 
-        section("الإشعارات والسلوك", "NOTIFICATIONS & CONDUCT")
-        act("تفعيل الإشعارات (#933)", "ENABLE NOTIFICATIONS (#933)") {
+        section("أحداث محلية والسلوك", "LOCAL EVENTS & CONDUCT")
+        act("تفضيلات أحداث محلية — لا إشعارات Android", "LOCAL EVENT PREFERENCES — NO ANDROID NOTIFICATIONS") {
             engine.configureNotifications(true, false)
         }
         act("تنبيه هجوم على القاعدة (#933)", "BASE ATTACK ALERT (#933)") { engine.notifyEvent("BASE_ATTACK") }

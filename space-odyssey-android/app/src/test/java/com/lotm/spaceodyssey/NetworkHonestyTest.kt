@@ -354,4 +354,22 @@ class NetworkHonestyTest {
         assertTrue(e.setSoloMode(false).contains("no connected players"))
         assertTrue(e.setSoloMode(true, true).contains("preference stored locally only"))
     }
+
+    @Test fun localEventsNeverClaimAndroidDelivery() {
+        val e = engine()
+        for ((enabled, quiet) in listOf(true to false, true to true, false to false)) {
+            assertTrue(e.configureNotifications(enabled, quiet).contains("Android notifications unavailable"))
+            val result = e.pushNotification("TEST", "اختبار", "Test", "نص", "Body")
+            assertTrue(result.contains("no Android notification sent"))
+            assertFalse(e.player.notifications.queue.last().delivered)
+            assertEquals(!enabled || quiet, e.player.notifications.queue.last().muted)
+        }
+    }
+
+    @Test fun localEventQueueRemainsBoundedWithoutDeliveryReceipts() {
+        val e = engine()
+        repeat(55) { e.notifyEvent("CONVOY") }
+        assertEquals(40, e.player.notifications.queue.size)
+        assertTrue(e.player.notifications.queue.none { it.delivered })
+    }
 }

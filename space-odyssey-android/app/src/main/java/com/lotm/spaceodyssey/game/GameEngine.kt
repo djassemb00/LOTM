@@ -20488,7 +20488,7 @@ class GameEngine(
         }
     }
 
-    /** (#933) Registers a push notification preference set. */
+    /** (#933) Local event-list preferences only; no Android notification backend. */
     fun configureNotifications(enabled: Boolean, quietHours: Boolean): String {
         synchronized(stateLock) {
             val n = player.notifications
@@ -20496,8 +20496,8 @@ class GameEngine(
             n.quietHours = quietHours
             return Localization.text(
                 language,
-                "🔔 الإشعارات ${if (enabled) "مفعّلة" else "مغلقة"}${if (quietHours) " · ساعات هادئة ${n.quietStartHour}:00-${n.quietEndHour}:00" else ""}",
-                "🔔 Notifications ${if (enabled) "on" else "off"}${if (quietHours) " · quiet hours ${n.quietStartHour}:00-${n.quietEndHour}:00" else ""}"
+                "تفضيلات قائمة الأحداث المحلية محفوظة؛ إشعارات Android غير متاحة",
+                "Local event-list preferences saved; Android notifications unavailable"
             )
         }
     }
@@ -20517,11 +20517,12 @@ class GameEngine(
             )
             player.notifications.queue.add(entry)
             while (player.notifications.queue.size > 40) player.notifications.queue.removeAt(0)
-            if (!entry.muted) entry.delivered = true
+            // A local queue insertion is not Android delivery.
+            entry.delivered = false
             return Localization.text(
                 language,
-                if (entry.delivered) "🔔 إشعار: ${entry.titleAr}" else "🌙 إشعار مؤجل (ساعات هادئة): ${entry.titleAr}",
-                if (entry.delivered) "🔔 ${entry.titleEn}" else "🌙 Queued for quiet hours: ${entry.titleEn}"
+                "حدث محلي فقط؛ لم يُرسل إشعار Android: ${entry.titleAr}",
+                "Local event only; no Android notification sent: ${entry.titleEn}"
             )
         }
     }
@@ -21136,11 +21137,11 @@ class GameEngine(
             player.voiceChannel.radioInterferencePct =
                 ((player.netPilots.maxOfOrNull { it.latencyMs } ?: 40) / 6f + (dt * 0f)).coerceIn(0f, 100f)
         }
-        // Delayed notifications become delivered once quiet hours pass (#933)
+        // Heartbeats cannot acknowledge Android notification delivery (#933)
         if (s19HeartbeatSec >= 5f) {
             s19HeartbeatSec = 0f
             for (n in player.notifications.queue) {
-                if (!n.delivered && !n.muted) n.delivered = true
+                n.delivered = false // No OS delivery backend, even for stale flags.
             }
             // Traffic cells decay when idle (#941)
             for (cell in player.trafficCells) {

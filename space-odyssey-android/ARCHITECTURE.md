@@ -700,3 +700,14 @@ releaseRuntimeClasspath report, asset byte hashes/sizes, credits and review ledg
 SpaceOdyssey3D-provenance-review. This is a review aid, not an SBOM, license bundle,
 vulnerability scan or distribution approval. Upstream revision/license evidence and
 required in-app notices remain open, especially the recorded CC-BY satellite attribution.
+
+### §12 ninth pass: local event queue is not OS notification delivery
+
+Notification preference and insertion responses, and the dialog entry, now explicitly
+say local-only / Android notifications unavailable. Insertion never sets delivered;
+the network heartbeat also clears stale receipt flags rather than manufacturing them.
+The legacy field remains for compatibility, not an acknowledgement. Two additional
+NetworkHonestyTest cases cover preference combinations and the pushNotification path's
+40-entry cap. Rescue insertion is separate and not covered by that capacity contract.
+No notification permission, channel, push backend, background scheduler or quiet-hours
+replay is implemented; absence of those features is now explicit rather than hidden.

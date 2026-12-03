@@ -6630,6 +6630,7 @@ class NotificationEntry(
     val bodyAr: String,
     val bodyEn: String,
     val kind: String,
+    // Legacy field; local queue insertion is not evidence of OS delivery.
     var delivered: Boolean = false,
     var muted: Boolean = false,
     val day: Int = 1
