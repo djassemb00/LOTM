@@ -678,3 +678,15 @@ Three LogPrivacyTest cases cover the pure policy, and a second SecurityReleaseTe
 exercises the actual EngineLog ring with the generated release BuildConfig. This is not
 device logcat verification or control over Android/OEM/third-party logging. The existing
 in-app disclosure is limited to app-owned diagnostic controls, not full data erasure.
+
+### §12 seventh pass: launcher-only external entry contract
+
+MainActivity discards the retained external Intent on creation and supplies only a fresh
+explicit Intent to the superclass on singleTop re-entry. It does not read the incoming
+payload, import saves, route URLs, or accept consent/debug commands. Exported launcher
+status still permits explicit launches; this is neither caller authentication nor a
+revocation of URI grants already handled by Android. No INTERNET permission is added.
+
+Four mutation-based Python tests freeze the source manifest's launcher-only filter,
+single component and permission list. CI runs all script tests. Merged dependency
+manifests and real malicious Parcel/lifecycle/device tests remain unverified.

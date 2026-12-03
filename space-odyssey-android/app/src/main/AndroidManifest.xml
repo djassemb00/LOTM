@@ -15,9 +15,9 @@
     <!-- (#170) Haptics were described in the UI but this permission was never declared. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- (§8, #738–#740) Backup is scoped to the two save files only: the save
-         is signed and validated on load, so restoring it is safe; everything
-         else (caches, databases, other prefs) is excluded. -->
+    <!-- Backup allowlists only the two progress stores. Unkeyed checksums detect
+         accidental corruption, not hostile edits; restored progress is untrusted.
+         Privacy consent and fatal records are excluded by the include-only rules. -->
     <application
         android:name=".SpaceOdysseyApp"
         android:allowBackup="true"

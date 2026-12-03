@@ -37,6 +37,16 @@ import com.lotm.spaceodyssey.ui.OverlayDialogs
 
 class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
 
+    /** Launcher only: never interpret external extras, data, ClipData or URI grants.
+     * Do not inspect/unparcel the incoming payload. Android still permits explicit
+     * launches of this exported Activity; this is not caller authentication.
+     */
+    override fun onNewIntent(intent: Intent) {
+        val clean = Intent(this, MainActivity::class.java)
+        super.onNewIntent(clean)
+        setIntent(clean)
+    }
+
     private lateinit var glSurfaceView: GLSurfaceView
     private lateinit var hudView: GameHudView
     private lateinit var soundEngine: SoundEngine
@@ -129,6 +139,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setIntent(Intent(this, MainActivity::class.java))
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
