@@ -66,6 +66,7 @@ jobs:
             XML_ERR=$(python3 scripts/print_test_failures.py)
             ERR=$(grep -E "^(e: |> Task |FAILURE:|ERROR:|AAPT|.*No tests found|.*What went wrong|.*Execution failed|.*tests completed)" /tmp/release.log | tail -n 25 | tr '\n' ' ')
             echo "::error::Release verification failed: $XML_ERR :: $ERR"
+            python3 -c 'import pathlib,xml.etree.ElementTree as E; [print("::error::Lint " + str(i.attrib) + " " + str([x.attrib for x in i.findall("location")])) for p in pathlib.Path("app/build/reports").glob("lint-results*.xml") for i in E.parse(p).getroot().findall("issue")]' 
             exit 1
           fi
 
