@@ -643,3 +643,9 @@ proof. No cryptographic authentication, encryption or server authority was added
 
 SECURITY_AND_DATA.md provides bilingual user guidance and explicit deletion/backup/privacy
 limits. It is not legal, child-safety, Google Play or third-party license certification.
+
+Release lint exposed an existing §8 backup-rule defect: parent-dot excludes conflicted
+with the named includes. Both pre-12 and Android 12+ rules now use include-only allowlists
+for the two save preferences. Earlier “later rules win” language was incorrect; rule order
+is not an override mechanism. This also fixes the fatal FullBackupContent lint findings
+without disabling lint. Actual cloud/device-transfer restoration still needs device tests.
