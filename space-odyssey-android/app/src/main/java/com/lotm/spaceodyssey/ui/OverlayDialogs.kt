@@ -2600,6 +2600,9 @@ object OverlayDialogs {
             val nearby = ProceduralGalaxy.findStarsNear(clickedLy, sectorRadius = 2, maxCount = 14)
             populateStars((nearby + storySummaries).distinctBy { it.seed })
         }
+        galaxyCanvas.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        galaxyCanvas.contentDescription = com.lotm.spaceodyssey.game.HudAccessibility.mapOverview(
+            lang, if (lang == Language.AR) engine.currentSystem().nameAr else engine.currentSystem().nameEn)
         galaxyCanvas.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.85f).apply {
             marginEnd = 12
         }

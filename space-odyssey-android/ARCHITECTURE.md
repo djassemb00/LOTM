@@ -563,3 +563,19 @@ LOCALIZATION_POLICY.md defines an initial contextual glossary and policy for Lat
 units, punctuation and human acceptance. It does not claim exhaustive adoption, resource
 migration or native-speaker review. Existing inline strings and bilingual enums remain
 technical debt requiring contextual rather than blind replacement.
+
+### §11 ledger disposition and limited galaxy-map description
+
+All fifty ledger entries 901–950 now have an explicit disposition, not blanket acceptance.
+The galaxy canvas exposes a localized overview naming the current system and directing
+users to the existing native text system list. It explicitly does not expose canvas sector
+dragging to a screen reader or describe the whole galaxy. One additional HudAccessibilityTest
+checks this bounded claim in both languages. Device focus/list selection is still untested.
+
+Historical issue counts (9012 strings, 596 lines) are not current measurements. The claim
+that strings.xml does not exist is also too broad: an app-name resource exists, but the
+translation catalog is not resource-based. These distinctions are recorded in the ledger
+rather than silently certifying completeness. The section remains unaccepted for release:
+TalkBack, physical keyboard, RTL/tablet rotation, maximum font layouts, full contrast and
+colorblind evaluation, and human Arabic review are outstanding. A disposition of corrected
+claim or documented policy does not mean a missing accessibility feature was implemented.

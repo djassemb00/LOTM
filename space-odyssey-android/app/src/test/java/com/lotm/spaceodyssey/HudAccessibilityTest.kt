@@ -42,4 +42,13 @@ class HudAccessibilityTest {
         assertTrue(text.contains("Shield 0%"))
         assertTrue(text.contains("Fuel 100%"))
     }
+    @Test fun mapOverviewPointsToExistingTextListWithoutClaimingFullMapAccess() {
+        val en = HudAccessibility.mapOverview(Language.EN, "Test system")
+        assertTrue(en.contains("Test system"))
+        assertTrue(en.contains("adjacent text system list"))
+        assertTrue(en.contains("not exposed"))
+        val ar = HudAccessibility.mapOverview(Language.AR, "نظام تجريبي")
+        assertTrue(ar.contains("نظام تجريبي"))
+        assertTrue(ar.contains("قائمة الأنظمة النصية"))
+    }
 }
