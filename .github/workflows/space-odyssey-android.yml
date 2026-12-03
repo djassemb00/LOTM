@@ -72,6 +72,25 @@ jobs:
             exit 1
           fi
 
+      - name: Record release dependency and asset inventory
+        run: |
+          mkdir -p app/build/reports/provenance
+          gradle :app:dependencies --configuration releaseRuntimeClasspath --no-daemon --console=plain > app/build/reports/provenance/release-runtime-dependencies.txt
+          python3 - <<'PYREPORT'
+          import hashlib, json, pathlib
+          root = pathlib.Path("app/src/main/assets")
+          rows = [{"path": str(p.relative_to(root)), "sha256": hashlib.sha256(p.read_bytes()).hexdigest(), "bytes": p.stat().st_size} for p in sorted(root.rglob("*")) if p.is_file()]
+          pathlib.Path("app/build/reports/provenance/assets.json").write_text(json.dumps(rows, indent=2) + "\n")
+          PYREPORT
+          cp THIRD_PARTY_REVIEW.md app/src/main/assets/models/CREDITS.md app/build/reports/provenance/
+
+      - name: Upload license-review inventory (not legal approval)
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpaceOdyssey3D-provenance-review
+          path: space-odyssey-android/app/build/reports/provenance/
+          if-no-files-found: error
+
       - name: Build Debug APK
         run: |
           set -o pipefail

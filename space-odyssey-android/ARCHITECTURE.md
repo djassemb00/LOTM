@@ -690,3 +690,13 @@ revocation of URI grants already handled by Android. No INTERNET permission is a
 Four mutation-based Python tests freeze the source manifest's launcher-only filter,
 single component and permission list. CI runs all script tests. Merged dependency
 manifests and real malicious Parcel/lifecycle/device tests remain unverified.
+
+### §12 eighth pass: provenance review evidence
+
+THIRD_PARTY_REVIEW.md separates declared direct Gradle dependencies, repository MIT
+coverage, and unverified model credit/license claims. Four source tests enforce one
+nonempty attribution row per shipped GLB, not legal accuracy. CI uploads the resolved
+releaseRuntimeClasspath report, asset byte hashes/sizes, credits and review ledger as
+SpaceOdyssey3D-provenance-review. This is a review aid, not an SBOM, license bundle,
+vulnerability scan or distribution approval. Upstream revision/license evidence and
+required in-app notices remain open, especially the recorded CC-BY satellite attribution.

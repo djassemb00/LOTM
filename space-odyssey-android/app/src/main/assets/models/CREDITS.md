@@ -1,6 +1,10 @@
 # 3D Model Assets & Licenses (`Space Odyssey 3D`)
 
-All **54 ready-made 3D models** in `app/src/main/assets/models/` are open-licensed `.glb` (glTF 2.0) assets sourced from public repositories and optimized for mobile OpenGL ES 3.0 rendering (uncompressed standard GLB buffers + optimized PNG textures).
+This is the repository's attribution inventory for the 54 shipped GLB models.
+The source and license labels below are **recorded claims, not independently verified
+license grants**. See `THIRD_PARTY_REVIEW.md` in the Android project for remaining
+provenance/notice work. In particular, an intermediary repository or a NASA/JAXA label
+alone does not establish redistribution rights for every embedded texture or model.
 
 ## Playable Starships (12)
 | Asset File | Original Model | Author / Source | License |
