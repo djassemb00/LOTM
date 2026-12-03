@@ -26,3 +26,11 @@
 
 - قائمة الأحداث وتفضيلاتها محلية، وليست إشعارات Android أو خدمة push. لا تؤكد خانة delivered تسليم نظام تشغيل؛ لا يوجد مجدول لإرسال ما فات في الساعات الهادئة.
 - Event-list preferences and entries are local, not Android notifications or a push service. No OS delivery is acknowledged and no quiet-hours replay scheduler is implemented. Do not rely on these events for off-app alerts.
+
+## حدود أسباب التشخيص / Diagnostic reason bounds
+
+كل سبب محرك محدود إلى256 نقطة ترميز لكل لغة؛ استبدال المحارف الضابطة ليس تنقيحاً للأسماء أو الأسرار. لا حزمة تصدير؛ حقل الحجم القديم صفر بمعنى غير مقاس، لا قياس حجم ذاكرة.
+
+Each engine reason is capped at 256 Unicode code points per language. Control-character
+replacement does not redact names or secrets. No export bundle exists; the legacy size
+field is zero as an unmeasured placeholder, not an actual memory-size measurement.

@@ -35,4 +35,15 @@ class CrashPrivacyTest {
         assertTrue(CrashPrivacy.validStoredCategory("RuntimeException"))
         assertTrue(CrashPrivacy.validStoredCategory("Exception"))
     }
+
+    @Test fun localReasonBoundPreservesSupplementaryCharactersAndArabic() {
+        val reason = "🚀".repeat(300)
+        val bounded = CrashPrivacy.boundedReason(reason)
+        assertEquals(256, bounded.codePointCount(0, bounded.length))
+        assertEquals("سبب عربي", CrashPrivacy.boundedReason("سبب عربي"))
+        assertEquals("a b c", CrashPrivacy.boundedReason("a\nb\u0000c"))
+        assertEquals("", CrashPrivacy.boundedReason(""))
+        // Bounding is deliberately not advertised as personal-data redaction.
+        assertEquals("secret@example.invalid", CrashPrivacy.boundedReason("secret@example.invalid"))
+    }
 }

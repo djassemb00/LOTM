@@ -22232,7 +22232,7 @@ class GameEngine(
         }
     }
 
-    /** (#979) Logs a local crash entry for optional sharing. */
+    /** (#979) Session-local opt-in diagnostic; no export implementation. */
     fun logCrash(reasonAr: String, reasonEn: String, fatal: Boolean = false): String {
         synchronized(stateLock) {
             if (!player.crashReporting.enabled) return Localization.text(language,
@@ -22240,20 +22240,20 @@ class GameEngine(
             val crash = CrashLogEntry(
                 id = player.crashLogs.size,
                 timestampDay = player.campaignDay,
-                reasonAr = reasonAr,
-                reasonEn = reasonEn,
+                reasonAr = CrashPrivacy.boundedReason(reasonAr),
+                reasonEn = CrashPrivacy.boundedReason(reasonEn),
                 stackSnippet = "", // No real stack was supplied; do not fabricate one.
                 fatal = fatal
             )
             player.crashLogs.add(crash)
             player.crashReporting.crashCount += 1
             player.crashReporting.lastCrashDay = player.campaignDay
-            player.crashReporting.totalReportsSizeKb += 12
+            player.crashReporting.totalReportsSizeKb = 0 // No bundle exists; size is not measured.
             while (player.crashLogs.size > 20) player.crashLogs.removeAt(0)
             return Localization.text(
                 language,
-                "🧾 سُجّل عطل محلي (${player.crashLogs.size} سجل) — يمكنك تصديره يدوياً فقط",
-                "🧾 Local crash logged (${player.crashLogs.size} entries) — exported only when you choose"
+                "🧾 سُجّل عطل محلي (${player.crashLogs.size} سجل) — التصدير غير متاح",
+                "🧾 Local crash logged (${player.crashLogs.size} entries) — export unavailable"
             )
         }
     }

@@ -88,4 +88,17 @@ class SecurityBoundaryTest {
         assertEquals(0, e.player.crashReporting.logsExported)
         assertFalse(e.player.crashReporting.enabled)
     }
+
+    @Test fun engineDiagnosticsAreBoundedAndNeverInventBundleSize() {
+        val e = GameEngine(soundEngine = null)
+        e.language = com.lotm.spaceodyssey.game.Language.EN
+        e.player.crashReporting.enabled = true
+        repeat(25) {
+            assertTrue(e.logCrash("ع".repeat(500), "x".repeat(500)).contains("export unavailable"))
+        }
+        assertEquals(20, e.player.crashLogs.size)
+        assertTrue(e.player.crashLogs.all { it.reasonAr.length == 256 && it.reasonEn.length == 256 })
+        assertEquals(0, e.player.crashReporting.totalReportsSizeKb)
+        assertEquals(0, e.player.crashReporting.logsExported)
+    }
 }

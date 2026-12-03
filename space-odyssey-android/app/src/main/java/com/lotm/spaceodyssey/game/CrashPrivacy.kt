@@ -2,6 +2,14 @@ package com.lotm.spaceodyssey.game
 
 /** Retention uses real UTC milliseconds, not campaign days. */
 object CrashPrivacy {
+    const val MAX_REASON_CODE_POINTS = 256
+
+    /** Resource/display bound only, NOT removal of names, secrets or personal data. */
+    fun boundedReason(value: String): String {
+        val end = value.offsetByCodePoints(0, minOf(value.codePointCount(0, value.length), MAX_REASON_CODE_POINTS))
+        return value.substring(0, end).map { if (it.isISOControl()) ' ' else it }.joinToString("")
+    }
+
     const val RETENTION_MS = 14L * 24 * 60 * 60 * 1000
 
     fun expired(recordedAt: Long, now: Long): Boolean =

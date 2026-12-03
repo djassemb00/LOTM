@@ -711,3 +711,13 @@ NetworkHonestyTest cases cover preference combinations and the pushNotification 
 40-entry cap. Rescue insertion is separate and not covered by that capacity contract.
 No notification permission, channel, push backend, background scheduler or quiet-hours
 replay is implemented; absence of those features is now explicit rather than hidden.
+
+### §12 tenth pass: bounded reasons and no invented report size
+
+Engine diagnostic reasons are capped at 256 Unicode code points per language with ISO
+controls replaced by spaces; supplementary characters are not split. This is a resource
+bound, not secret/PII redaction. logCrash explicitly reports export unavailable. The legacy
+totalReportsSizeKb stays zero (unmeasured/no bundle), not a fabricated 12KB increment;
+zero is not a memory-usage measurement. Added pure-policy and engine integration tests
+cover Arabic, supplementary characters, controls, the 20-entry cap and export/size claims.
+The privacy dialog now discloses session lifetime and release/debug logging differences.
