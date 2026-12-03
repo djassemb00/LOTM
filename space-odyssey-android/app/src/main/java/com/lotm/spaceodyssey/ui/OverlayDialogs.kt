@@ -2701,6 +2701,28 @@ object OverlayDialogs {
         dialog.window?.setLayout(dlgW, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
+    private fun showLocalPrivacy(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
+        val lang = engine.language
+        AlertDialog.Builder(ctx)
+            .setTitle(Localization.text(lang, "الخصوصية والتشخيصات المحلية", "Privacy & local diagnostics"))
+            .setMessage(Localization.text(lang,
+                "لا خدمة تحليلات أو رفع أعطال مهيأة. عند التفعيل يحفظ التطبيق فئة آخر عطل وتوقيته لمدة 14 يوماً، وتُحذف عند البدء أو القراءة. سجل المحرك المنفصل قد يحوي أسباب أعطال محلية بحد 20 سجلاً دون احتفاظ زمني بعد. قد يسجل Android أعطاله مستقلاً. تعطيل التشخيصات يحذف سجلاتها الحالية ولا يحذف الحفظ أو نسخ النظام. حذف سجلات التشخيص وحده ليس حذف كل بياناتك.",
+                "No analytics or crash-upload service is configured. Opting in stores the last fatal category and time for 14 days, purged at launch/read. Separate engine diagnostics may contain local reasons, capped at 20 entries without time-based expiry yet. Android may log crashes independently. Disabling deletes current diagnostic records, not saves or system backups. Clearing diagnostics is not full data erasure."))
+            .setPositiveButton(Localization.text(lang, "تفعيل محلي", "Enable locally")) { _, _ ->
+                com.lotm.spaceodyssey.SpaceOdysseyApp.setDiagnosticsEnabled(ctx, true)
+                engine.player.crashReporting.enabled = true
+                onSaved()
+            }
+            .setNegativeButton(Localization.text(lang, "تعطيل وحذف السجلات", "Disable & clear records")) { _, _ ->
+                com.lotm.spaceodyssey.SpaceOdysseyApp.setDiagnosticsEnabled(ctx, false)
+                engine.player.crashReporting.enabled = false
+                engine.clearLocalDiagnosticEntries()
+                onSaved()
+            }
+            .setNeutralButton(Localization.close(lang), null)
+            .show()
+    }
+
     fun showPauseMenu(
         ctx: Context,
         engine: GameEngine,
@@ -2764,6 +2786,9 @@ object OverlayDialogs {
             addMenuBtn(Localization.tabShipyardEngineering(lang), 0xFF0E7490.toInt()) {
                 dialog.dismiss()
                 showEngineeringDialog(ctx, engine, onSaved)
+            }
+            addMenuBtn(Localization.text(lang, "الخصوصية والتشخيصات المحلية", "Privacy & local diagnostics"), 0xFF334155.toInt()) {
+                showLocalPrivacy(ctx, engine, onSaved)
             }
             addMenuBtn(Localization.toggleLang(lang), 0xFF4F46E5.toInt()) {
                 engine.switchLanguage(if (engine.language == Language.AR) Language.EN else Language.AR)

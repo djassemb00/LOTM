@@ -610,3 +610,19 @@ the app is closed. Four CrashPrivacyTest cases cover pure time/category rules; A
 preferences and actual crash delegation remain device-test work. The separate engine
 crashLogs list still stores local reasons and has only a count cap, not implemented
 wall-clock autoPurgeDays. Consent, disclosure and full data erasure remain open.
+
+### §12 third pass: opt-in local diagnostic storage
+
+Pause menu now opens a bilingual privacy/local-diagnostics disclosure. A dedicated
+lotm_privacy preference (local_diagnostics_v1) defaults off and is not derived from an
+imported save. Fatal preference writes require it. MainActivity applies it after save
+load, clearing loaded engine diagnostic entries when disabled. GameEngine.logCrash
+independently respects its runtime enabled flag; the serializer no longer grants consent.
+
+The explicit disable action clears the fatal preference record plus engine entries and
+counters, then requests the normal save path. This is not full data erasure: previous
+save slots/backups, OS logs and Android backup copies are not deleted. The independent
+privacy preference is outside the existing backup allowlist. No remote consent/analytics
+service, legal approval or Play compliance is asserted. Engine reason data remains local
+and count-capped, without wall-clock expiry. SecurityBoundaryTest now has five tests;
+Android consent UI, process crash, persistence failure and erase flows need device tests.

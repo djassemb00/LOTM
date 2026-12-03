@@ -64,6 +64,7 @@ class SpaceOdysseyApp : Application() {
     }
 
     private fun recordFatal(error: Throwable) {
+        if (!diagnosticsEnabled(this)) return
         // This private preference is separate from engine.crashLogs. Do not serialize
         // Throwable messages/stacks or arbitrary thread names into app-owned storage.
         getSharedPreferences(CRASH_PREFS, Context.MODE_PRIVATE)
@@ -75,6 +76,22 @@ class SpaceOdysseyApp : Application() {
     }
 
     companion object {
+        private const val PRIVACY_PREFS = "lotm_privacy"
+        private const val CONSENT_KEY = "local_diagnostics_v1"
+
+        fun diagnosticsEnabled(ctx: Context): Boolean = ctx.getSharedPreferences(
+            PRIVACY_PREFS, Context.MODE_PRIVATE).getBoolean(CONSENT_KEY, false)
+
+        fun setDiagnosticsEnabled(ctx: Context, enabled: Boolean) {
+            ctx.getSharedPreferences(PRIVACY_PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(CONSENT_KEY, enabled).commit()
+            if (!enabled) clearFatalRecord(ctx)
+        }
+
+        fun clearFatalRecord(ctx: Context) {
+            ctx.getSharedPreferences(CRASH_PREFS, Context.MODE_PRIVATE).edit().clear().commit()
+        }
+
         const val CRASH_PREFS = "lotm_crash"
         const val KEY_LAST_CRASH = "last_stack"
         const val KEY_LAST_CRASH_AT = "last_at"
@@ -82,6 +99,10 @@ class SpaceOdysseyApp : Application() {
 
         /** Delete legacy raw stacks too; a valid record is one bounded category only. */
         fun purgeExpiredCrash(ctx: Context, now: Long = System.currentTimeMillis()) {
+            if (!diagnosticsEnabled(ctx)) {
+                clearFatalRecord(ctx)
+                return
+            }
             val prefs = ctx.getSharedPreferences(CRASH_PREFS, Context.MODE_PRIVATE)
             if (!prefs.contains(KEY_LAST_CRASH)) return
             val valid = try {

@@ -29,6 +29,7 @@ class SecurityBoundaryTest {
     @Test fun unavailableExportDoesNotClaimDeliveryOrDiscloseRawDetails() {
         val e = GameEngine(soundEngine = null)
         e.language = Language.EN
+        e.player.crashReporting.enabled = true
         e.logCrash("private@example.invalid", "private@example.invalid /private/path")
         val count = e.player.crashReporting.logsExported
         repeat(2) {
@@ -40,5 +41,28 @@ class SecurityBoundaryTest {
         assertEquals(count, e.player.crashReporting.logsExported)
         assertTrue(e.player.crashLogs.none { it.exported || it.shared })
         assertTrue(e.player.crashLogs.single().stackSnippet.isEmpty())
+    }
+
+    @Test fun diagnosticsAreOptInAndImportedSavesCannotGrantConsent() {
+        val e = GameEngine(soundEngine = null)
+        e.language = Language.EN
+        assertFalse(e.player.crashReporting.enabled)
+        assertTrue(e.logCrash("test", "test").contains("disabled"))
+        assertTrue(e.player.crashLogs.isEmpty())
+        SaveManager.deserializeState("""{"cr":100,"lvl":1,"day":1,"perfCrashReporting":true}""", e)
+        assertFalse(e.player.crashReporting.enabled)
+    }
+
+    @Test fun clearingDiagnosticsRemovesEntriesAndCountersButNotProgress() {
+        val e = GameEngine(soundEngine = null)
+        e.player.crashReporting.enabled = true
+        val credits = e.player.credits
+        e.logCrash("test", "test")
+        assertEquals(1, e.player.crashLogs.size)
+        repeat(2) { e.clearLocalDiagnosticEntries() }
+        assertTrue(e.player.crashLogs.isEmpty())
+        assertEquals(0, e.player.crashReporting.crashCount)
+        assertEquals(0, e.player.crashReporting.totalReportsSizeKb)
+        assertEquals(credits, e.player.credits)
     }
 }

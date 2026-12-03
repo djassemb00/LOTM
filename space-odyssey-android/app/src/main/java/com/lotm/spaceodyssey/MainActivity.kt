@@ -160,6 +160,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
             soundEngine.muted = loaded.muted
         }
 
+        engine.player.crashReporting.enabled = SpaceOdysseyApp.diagnosticsEnabled(this)
+        if (!engine.player.crashReporting.enabled) engine.clearLocalDiagnosticEntries()
+
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         gyroSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
         accelSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)

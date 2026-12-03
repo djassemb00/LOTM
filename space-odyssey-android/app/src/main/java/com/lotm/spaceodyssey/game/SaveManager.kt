@@ -3302,7 +3302,7 @@ object SaveManager {
         player.packaging.r8FullMode = root.optBoolean("perfR8Full", true)
         player.packaging.signedRelease = root.optBoolean("perfSignedRelease", false)
         player.packaging.keystoreAlias = root.optString("perfKeystoreAlias", "")
-        player.crashReporting.enabled = root.optBoolean("perfCrashReporting", true)
+        player.crashReporting.enabled = false // Consent comes from local privacy settings, never imported saves.
         player.crashReporting.crashCount = root.optInt("perfCrashCount", 0)
         player.crashReporting.logsExported = root.optInt("perfCrashExported", 0)
         player.assetStreaming.currentUsageMb = root.optDouble("perfStreamUsageMb", 120.0).toFloat()

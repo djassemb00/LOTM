@@ -22220,9 +22220,22 @@ class GameEngine(
         }
     }
 
+    /** Local diagnostics only: not save deletion, logcat cleanup or a remote deletion request. */
+    fun clearLocalDiagnosticEntries() {
+        synchronized(stateLock) {
+            player.crashLogs.clear()
+            player.crashReporting.crashCount = 0
+            player.crashReporting.lastCrashDay = 0
+            player.crashReporting.logsExported = 0
+            player.crashReporting.totalReportsSizeKb = 0
+        }
+    }
+
     /** (#979) Logs a local crash entry for optional sharing. */
     fun logCrash(reasonAr: String, reasonEn: String, fatal: Boolean = false): String {
         synchronized(stateLock) {
+            if (!player.crashReporting.enabled) return Localization.text(language,
+                "التشخيصات المحلية معطلة؛ لم يُحفظ سجل", "Local diagnostics disabled; no record stored")
             val crash = CrashLogEntry(
                 id = player.crashLogs.size,
                 timestampDay = player.campaignDay,

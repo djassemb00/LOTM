@@ -3866,6 +3866,7 @@ class GalaxyAndGameTest {
         assertTrue(engine.player.assetValidations.any { !it.hasLod })
 
         // 27. Crash logging (#979)
+        engine.player.crashReporting.enabled = true
         assertTrue(engine.logCrash("Null", "Null").isNotEmpty())
         assertEquals(1, engine.player.crashReporting.crashCount)
         assertTrue(engine.exportCrashLogs().isNotEmpty())

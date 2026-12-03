@@ -7329,7 +7329,7 @@ class CrashLogEntry(
 )
 
 class CrashReportingState(
-    var enabled: Boolean = true,
+    var enabled: Boolean = false,
     var crashCount: Int = 0,
     var lastCrashDay: Int = 0,
     var logsExported: Int = 0,
