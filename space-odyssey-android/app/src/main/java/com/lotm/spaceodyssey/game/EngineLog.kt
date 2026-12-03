@@ -22,28 +22,30 @@ object EngineLog {
     private const val MAX_BUFFERED = 64
     private val buffer = ArrayDeque<String>(MAX_BUFFERED)
 
-    fun debug(area: String, message: String) {
-        if (verbose) Log.d(TAG, "[$area] $message")
-        append("D/$area", message)
-    }
+    /** Release opt-in permits fixed severity markers only, never raw caller data. */
+    @Volatile
+    var diagnosticsEnabled: Boolean = false
+        set(value) {
+            field = value
+            if (!value) clear()
+        }
 
-    fun info(area: String, message: String) {
-        Log.i(TAG, "[$area] $message")
-        append("I/$area", message)
-    }
+    fun debug(area: String, message: String) = write("D", area, message, null)
+    fun info(area: String, message: String) = write("I", area, message, null)
+    fun warn(area: String, message: String, error: Throwable? = null) = write("W", area, message, error)
+    fun error(area: String, message: String, error: Throwable? = null) = write("E", area, message, error)
 
-    /**
-     * A recoverable failure. Always logged: a swallowed exception is how the
-     * save path silently lost data before v1.0.
-     */
-    fun warn(area: String, message: String, error: Throwable? = null) {
-        Log.w(TAG, "[$area] $message", error)
-        append("W/$area", message)
-    }
-
-    fun error(area: String, message: String, error: Throwable? = null) {
-        Log.e(TAG, "[$area] $message", error)
-        append("E/$area", message)
+    private fun write(level: String, area: String, message: String, error: Throwable?) {
+        val line = LogPrivacy.line(com.lotm.spaceodyssey.BuildConfig.DEBUG,
+            diagnosticsEnabled, level, area, message) ?: return
+        val detail = if (com.lotm.spaceodyssey.BuildConfig.DEBUG) error else null
+        when (level) {
+            "D" -> if (verbose) Log.d(TAG, line)
+            "I" -> Log.i(TAG, line)
+            "W" -> Log.w(TAG, line, detail)
+            else -> Log.e(TAG, line, detail)
+        }
+        append(level, line)
     }
 
     /** Snapshot of the recent log lines, newest last. */

@@ -664,3 +664,17 @@ not backup payload. Previous copies already on disk or in OS backups are not rem
 removed. Fatal-category storage remains separate with its opt-in/14-day policy. Existing
 in-memory reason strings remain capped at 20, not sanitized free text; they disappear on
 progress load or process loss and are not a durable diagnostic archive.
+
+### §12 sixth pass: release EngineLog minimization
+
+EngineLog now gates all release output on local diagnostic opt-in, initialized by the
+Application and updated by the privacy control. Opt-out clears its in-memory ring. Even
+with release opt-in, only fixed warning/error markers are emitted: caller area/message
+and Throwable are not passed to Android Log or retained. Info/debug are suppressed in
+release. Debug builds keep bounded detailed development lines, independently of consent;
+do not use development APK logs as a promise about release privacy.
+
+Three LogPrivacyTest cases cover the pure policy, and a second SecurityReleaseTest case
+exercises the actual EngineLog ring with the generated release BuildConfig. This is not
+device logcat verification or control over Android/OEM/third-party logging. The existing
+in-app disclosure is limited to app-owned diagnostic controls, not full data erasure.

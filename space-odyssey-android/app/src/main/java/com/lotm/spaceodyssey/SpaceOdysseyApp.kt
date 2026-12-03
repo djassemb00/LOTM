@@ -43,6 +43,7 @@ class SpaceOdysseyApp : Application() {
             )
         }
 
+        EngineLog.diagnosticsEnabled = diagnosticsEnabled(this)
         purgeExpiredCrash(this)
         installCrashHandler()
         EngineLog.verbose = BuildConfig.DEBUG
@@ -83,6 +84,7 @@ class SpaceOdysseyApp : Application() {
             PRIVACY_PREFS, Context.MODE_PRIVATE).getBoolean(CONSENT_KEY, false)
 
         fun setDiagnosticsEnabled(ctx: Context, enabled: Boolean) {
+            EngineLog.diagnosticsEnabled = enabled
             ctx.getSharedPreferences(PRIVACY_PREFS, Context.MODE_PRIVATE).edit()
                 .putBoolean(CONSENT_KEY, enabled).commit()
             if (!enabled) clearFatalRecord(ctx)
