@@ -7462,8 +7462,8 @@ class GyroCalibrationState(
 
 /** (#989) Multi-touch gesture map. */
 class MultiTouchConfig(
-    var maxPointers: Int = 10,
-    var supportedPointers: Int = 4,
+    var maxPointers: Int = 0, // Unknown: no hardware-capacity measurement.
+    var supportedPointers: Int = 0, // Unknown, not inferred from configured slots.
     var aimFingerIndex: Int = 0,
     var fireFingerIndex: Int = 1,
     var boostFingerIndex: Int = 2,

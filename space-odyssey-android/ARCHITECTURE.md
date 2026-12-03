@@ -549,3 +549,17 @@ coverage. Ten Python tests exercise the narrowed scope and failure cases. This r
 bounded lexical check, not a Kotlin/interpolation parser or proof that every btn method
 is fully bilingual. All files outside the selected input and language quality remain
 outside its claim. CI runs the revised checker and its tests.
+
+### §11 eighth pass: input capability is not configuration
+
+MultiTouchConfig capacity fields default to zero (unknown), not fabricated ten/four.
+Save loading cannot restore device capacity. configureMultiTouch validates four distinct
+slot values in 0..31 but explicitly describes a prototype configuration, registers no
+Android gestures and does not clear dropped-event history. These slots are not evidence
+of hardware limits or a live MotionEvent binding. Two additional AccessibilityHonestyTest
+cases cover the boundary; real-device multi-touch measurement remains missing.
+
+LOCALIZATION_POLICY.md defines an initial contextual glossary and policy for Latin names,
+units, punctuation and human acceptance. It does not claim exhaustive adoption, resource
+migration or native-speaker review. Existing inline strings and bilingual enums remain
+technical debt requiring contextual rather than blind replacement.

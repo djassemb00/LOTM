@@ -3935,7 +3935,7 @@ class GalaxyAndGameTest {
         assertTrue(engine.configureMultiTouch(0, 1, 2, 3).isNotEmpty())
         assertFalse(engine.player.multiTouch.conflictDetected)
         assertEquals(3, engine.player.multiTouch.steerFingerIndex)
-        assertTrue(engine.configureMultiTouch(0, 0, 2, 3).contains("Conflict"))
+        assertTrue(engine.configureMultiTouch(0, 0, 2, 3).contains("Invalid configuration"))
 
         // 38. KDoc coverage (#990)
         assertTrue(engine.kdocReport().isNotEmpty())

@@ -44,4 +44,26 @@ class AccessibilityHonestyTest {
         assertFalse(e.player.localisationAudit.single().verified)
         assertEquals("imaginary", e.player.localisationAudit.single().key)
     }
+
+    @Test fun configuredTouchSlotsDoNotCertifyDeviceCapacity() {
+        val e = engine()
+        e.player.multiTouch.maxPointers = 10
+        e.player.multiTouch.supportedPointers = 4
+        e.player.multiTouch.droppedPointerEvents = 7
+        assertTrue(e.configureMultiTouch(0, 1, 2, 3).contains("unmeasured"))
+        assertEquals(0, e.player.multiTouch.maxPointers)
+        assertEquals(0, e.player.multiTouch.supportedPointers)
+        assertEquals(0, e.player.multiTouch.gesturesRegistered)
+        assertEquals(7, e.player.multiTouch.droppedPointerEvents)
+    }
+
+    @Test fun invalidTouchSlotsDoNotReplaceStoredConfiguration() {
+        val e = engine()
+        for (indices in listOf(listOf(-1, 1, 2, 3), listOf(0, 1, 2, 32), listOf(0, 0, 2, 3))) {
+            assertTrue(e.configureMultiTouch(indices[0], indices[1], indices[2], indices[3])
+                .contains("Invalid configuration"))
+            assertEquals(0, e.player.multiTouch.aimFingerIndex)
+            assertEquals(1, e.player.multiTouch.fireFingerIndex)
+        }
+    }
 }

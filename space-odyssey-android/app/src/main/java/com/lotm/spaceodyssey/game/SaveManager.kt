@@ -3323,7 +3323,8 @@ object SaveManager {
         player.leakAudit.leaksFixed = root.optInt("perfLeakFixed", 0)
         player.gyroCalibration.calibrated = root.optBoolean("perfGyroCalibrated", false)
         player.gyroCalibration.driftDegPerSec = root.optDouble("perfGyroDrift", 0.0).toFloat()
-        player.multiTouch.maxPointers = root.optInt("perfMultiTouchMax", 10)
+        player.multiTouch.maxPointers = 0 // Saved configuration cannot establish device capacity.
+        player.multiTouch.supportedPointers = 0
         player.kdocCoverage.documentedSymbols = root.optInt("perfKdocCoverage", 0)
         player.lowMemoryGuard.deviceRamGb = root.optDouble("perfLowRam", 4.0).toFloat()
         player.lowMemoryGuard.downgradeActive = root.optBoolean("perfLowRamDowngrade", false)

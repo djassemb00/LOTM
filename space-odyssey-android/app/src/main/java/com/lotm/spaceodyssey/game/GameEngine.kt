@@ -22491,25 +22491,26 @@ class GameEngine(
         synchronized(stateLock) {
             val m = player.multiTouch
             val indices = listOf(aim, fire, boost, steer)
-            m.conflictDetected = indices.distinct().size != 4
+            m.conflictDetected = indices.distinct().size != 4 || indices.any { it !in 0..31 }
             if (m.conflictDetected) {
                 return Localization.text(
                     language,
-                    "⚠ تعارض: كل إصبع يحتاج رقماً مختلفاً (التصويب/الإطلاق/التوربو/التوجيه)",
-                    "⚠ Conflict: each finger needs a distinct index (aim/fire/boost/steer)"
+                    "إعداد غير صالح: أربعة أرقام مختلفة بين 0 و31 مطلوبة (التصويب/الإطلاق/التوربو/التوجيه)",
+                    "Invalid configuration: four distinct indices in 0..31 required (aim/fire/boost/steer)"
                 )
             }
             m.aimFingerIndex = aim
             m.fireFingerIndex = fire
             m.boostFingerIndex = boost
             m.steerFingerIndex = steer
-            m.gesturesRegistered = 4
-            m.supportedPointers = maxOf(m.supportedPointers, 4)
-            m.droppedPointerEvents = 0
+            // These are stored prototype slots, not a registration with Android input.
+            m.gesturesRegistered = 0
+            m.supportedPointers = 0
+            m.maxPointers = 0
             return Localization.text(
                 language,
-                "🖐 دعم أربعة أصابع: تصويب #$aim · إطلاق #$fire · توربو #$boost · توجيه #$steer (بلا تعارض)",
-                "🖐 Four-finger support: aim #$aim · fire #$fire · boost #$boost · steer #$steer (no conflicts)"
+                "إعداد تجريبي محلي؛ قدرة الجهاز غير مقاسة: تصويب #$aim · إطلاق #$fire · توربو #$boost · توجيه #$steer (بلا تعارض)",
+                "Prototype slot configuration; device capacity unmeasured: aim #$aim · fire #$fire · boost #$boost · steer #$steer (no conflicts)"
             )
         }
     }
