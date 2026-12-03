@@ -22228,7 +22228,7 @@ class GameEngine(
                 timestampDay = player.campaignDay,
                 reasonAr = reasonAr,
                 reasonEn = reasonEn,
-                stackSnippet = "" // No real stack was supplied; do not fabricate one.,
+                stackSnippet = "", // No real stack was supplied; do not fabricate one.
                 fatal = fatal
             )
             player.crashLogs.add(crash)
