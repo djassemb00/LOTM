@@ -59,6 +59,10 @@ jobs:
             exit 1
           fi
 
+      - name: Verify release developer-tool boundary and build unsigned release
+        run: |
+          gradle testReleaseUnitTest --tests 'com.lotm.spaceodyssey.SecurityReleaseTest' assembleRelease --no-daemon --console=plain --stacktrace
+
       - name: Build Debug APK
         run: |
           set -o pipefail

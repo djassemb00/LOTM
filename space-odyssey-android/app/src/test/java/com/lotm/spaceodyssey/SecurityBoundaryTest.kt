@@ -65,4 +65,14 @@ class SecurityBoundaryTest {
         assertEquals(0, e.player.crashReporting.totalReportsSizeKb)
         assertEquals(credits, e.player.credits)
     }
+
+    @Test fun unkeyedSaveEnvelopeDoesNotAuthenticateAnEditorsPayload() {
+        val forged = """{"cr":999999,"lvl":1,"day":1}"""
+        val envelope = com.lotm.spaceodyssey.game.SaveIntegrity.sign(forged, ironman = true)
+        val result = com.lotm.spaceodyssey.game.SaveIntegrity.verify(envelope)
+        assertTrue(result is com.lotm.spaceodyssey.game.SaveIntegrity.VerifyResult.Ok)
+        // A malicious editor can call the same public checksum algorithm. This acceptance
+        // must never be described as authenticated player progress or anti-cheat proof.
+        assertEquals(forged, (result as com.lotm.spaceodyssey.game.SaveIntegrity.VerifyResult.Ok).payload)
+    }
 }

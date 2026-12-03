@@ -25,10 +25,11 @@ import java.util.zip.Inflater
  * A save payload wrapped in a signed envelope:
  * `{"v":1,"sha256":"…","crc32":…,"ironman":bool,"payload":"…"}`.
  *
- * The signature is tamper-evidence, not encryption (#734 stays an explicit
- * non-goal): anyone can read the save, but any edit breaks the checksum and
- * the load path rejects it. Ironman runs are signed with `ironman=true` so a
- * forged save is detectable in competitive modes (#800).
+ * Historical API names say "sign", but SHA-256 and CRC32 here are UNKEYED checksums.
+ * They detect corruption or edits only when the envelope is not recomputed. Anyone
+ * able to rewrite the file can recompute both, and legacy raw JSON is accepted.
+ * This is neither authentication nor encryption nor an anti-cheat boundary. The
+ * ironman flag is metadata, not a server-verified competitive integrity guarantee.
  */
 object SaveIntegrity {
 
@@ -46,7 +47,7 @@ object SaveIntegrity {
         return crc.value
     }
 
-    /** Wraps [payload] in a signed envelope. */
+    /** Wraps [payload] with unkeyed checksums; legacy method name retained for compatibility. */
     fun sign(payload: String, ironman: Boolean = false): String {
         val env = JSONObject()
         env.put("v", ENVELOPE_SCHEMA)

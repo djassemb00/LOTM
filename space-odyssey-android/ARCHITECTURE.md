@@ -626,3 +626,20 @@ privacy preference is outside the existing backup allowlist. No remote consent/a
 service, legal approval or Play compliance is asserted. Engine reason data remains local
 and count-capped, without wall-clock expiry. SecurityBoundaryTest now has five tests;
 Android consent UI, process crash, persistence failure and erase flows need device tests.
+
+### §12 fourth pass: actual release variant and checksum threat model
+
+CI now runs a release-only SecurityReleaseTest (BuildConfig.DEBUG must be false), attempting
+both explicit tool enablement and a stale flag before a command. It also assembles an
+unsigned release APK; the debug suite/artifact remain separate. Release signing, store
+acceptance and a broader penetration test are not implied.
+
+Security correction to earlier §8 wording: SaveIntegrity.sign is a compatibility name for
+an UNKEYED SHA-256/CRC32 envelope. It detects corruption or edits without recomputation,
+not an adversary who can rewrite and rehash the file. Legacy raw JSON acceptance further
+precludes authenticity claims. A negative-security test explicitly demonstrates that a
+rehashed edited payload verifies. Ironman metadata is not authenticated competition
+proof. No cryptographic authentication, encryption or server authority was added.
+
+SECURITY_AND_DATA.md provides bilingual user guidance and explicit deletion/backup/privacy
+limits. It is not legal, child-safety, Google Play or third-party license certification.
