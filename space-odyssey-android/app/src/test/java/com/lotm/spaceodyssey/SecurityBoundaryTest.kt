@@ -75,4 +75,17 @@ class SecurityBoundaryTest {
         // must never be described as authenticated player progress or anti-cheat proof.
         assertEquals(forged, (result as com.lotm.spaceodyssey.game.SaveIntegrity.VerifyResult.Ok).payload)
     }
+
+    @Test fun importedDiagnosticsCannotResurrectPrivateReasonsOrCounters() {
+        val e = GameEngine(soundEngine = null)
+        e.player.crashReporting.enabled = true
+        e.logCrash("old", "old")
+        val json = """{"cr":100,"lvl":1,"day":1,"perfCrashReporting":true,
+            "perfCrashLogs":[{"id":1,"reasonEn":"private@example.invalid","stack":"private/path","exported":true}]}"""
+        SaveManager.deserializeState(json, e)
+        assertTrue(e.player.crashLogs.isEmpty())
+        assertEquals(0, e.player.crashReporting.crashCount)
+        assertEquals(0, e.player.crashReporting.logsExported)
+        assertFalse(e.player.crashReporting.enabled)
+    }
 }

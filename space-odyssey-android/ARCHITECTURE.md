@@ -649,3 +649,18 @@ with the named includes. Both pre-12 and Android 12+ rules now use include-only 
 for the two save preferences. Earlier “later rules win” language was incorrect; rule order
 is not an override mechanism. This also fixes the fatal FullBackupContent lint findings
 without disabling lint. Actual cloud/device-transfer restoration still needs device tests.
+
+### §12 fifth pass: diagnostics must not travel in progress saves
+
+SaveManager's failure path previously bypassed diagnostic consent and copied storage
+exception messages into CrashLogEntry. It now calls the consent-gated engine log API
+with a generic local-save failure reason, without storage paths/messages. This does not
+redact unrelated EngineLog/logcat output.
+
+Progress serialization now emits an empty perfCrashLogs compatibility array. Loading
+always clears diagnostic entries/counters and ignores imported crash records/export flags,
+including when a reused engine had entries already. Engine diagnostics are session-local,
+not backup payload. Previous copies already on disk or in OS backups are not remotely
+removed. Fatal-category storage remains separate with its opt-in/14-day policy. Existing
+in-memory reason strings remain capped at 20, not sanitized free text; they disappear on
+progress load or process loss and are not a durable diagnostic archive.

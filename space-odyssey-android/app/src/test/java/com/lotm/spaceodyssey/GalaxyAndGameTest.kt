@@ -4047,7 +4047,7 @@ class GalaxyAndGameTest {
         assertEquals(engine.player.packaging.signedRelease, restored.player.packaging.signedRelease)
         assertEquals(engine.player.testSuites.size, restored.player.testSuites.size)
         assertEquals(engine.player.assetValidations.size, restored.player.assetValidations.size)
-        assertEquals(engine.player.crashReporting.crashCount, restored.player.crashReporting.crashCount)
+        assertEquals(0, restored.player.crashReporting.crashCount)
         assertEquals(engine.player.assetPacks.size, restored.player.assetPacks.size)
         assertEquals(engine.player.gyroCalibration.calibrated, restored.player.gyroCalibration.calibrated)
         assertEquals(engine.player.restorePoints.size, restored.player.restorePoints.size)

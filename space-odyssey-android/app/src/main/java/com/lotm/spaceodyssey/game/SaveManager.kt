@@ -1038,19 +1038,9 @@ object SaveManager {
         }
         root.put("perfRestorePoints", perfRestoreArr)
 
-        val perfCrashArr = JSONArray()
-        for (c in player.crashLogs) {
-            perfCrashArr.put(JSONObject().apply {
-                put("id", c.id)
-                put("day", c.timestampDay)
-                put("reasonAr", c.reasonAr)
-                put("reasonEn", c.reasonEn)
-                put("stack", c.stackSnippet)
-                put("fatal", c.fatal)
-                put("exported", c.exported)
-            })
-        }
-        root.put("perfCrashLogs", perfCrashArr)
+        // Diagnostics are session-local, never copied into progress saves/backups.
+        // Keep the historical key with an empty array for schema compatibility.
+        root.put("perfCrashLogs", JSONArray())
 
         val perfPacksArr = JSONArray()
         for (p in player.assetPacks) {
@@ -3412,23 +3402,8 @@ object SaveManager {
                 )
             }
         }
-        root.optJSONArray("perfCrashLogs")?.let { arr ->
-            player.crashLogs.clear()
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                player.crashLogs.add(
-                    CrashLogEntry(
-                        id = o.optInt("id", i),
-                        timestampDay = o.optInt("day", 1),
-                        reasonAr = o.optString("reasonAr"),
-                        reasonEn = o.optString("reasonEn"),
-                        stackSnippet = o.optString("stack"),
-                        fatal = o.optBoolean("fatal", false),
-                        exported = o.optBoolean("exported", false)
-                    )
-                )
-            }
-        }
+        // A progress import must not resurrect private diagnostics or export claims.
+        engine.clearLocalDiagnosticEntries()
         root.optJSONArray("perfAssetPacks")?.let { arr ->
             player.assetPacks.clear()
             for (i in 0 until arr.length()) {
@@ -4841,7 +4816,7 @@ object SaveManager {
                     saveFailures += 1
                     lastSaveSucceeded = false
                     EngineLog.error("SaveManager", "save rejected: $bytes bytes over cap")
-                    logSaveCrash(engine, "save over size cap ($bytes bytes)")
+                    logSaveCrash(engine)
                     return false
                 }
                 SaveSizeCap.Verdict.WARN ->
@@ -4867,7 +4842,7 @@ object SaveManager {
             if (lastSaveSucceeded) saveSuccesses += 1
             else {
                 EngineLog.warn("SaveManager", "SharedPreferences.commit() returned false")
-                logSaveCrash(engine, "commit returned false")
+                logSaveCrash(engine)
             }
             lastSaveSucceeded
         } catch (e: Exception) {
@@ -4875,7 +4850,7 @@ object SaveManager {
             lastSaveSucceeded = false
             saveFailures += 1
             EngineLog.error("SaveManager", "save failed", e)
-            logSaveCrash(engine, "exception: ${e.message}")
+            logSaveCrash(engine)
             false
         }
     }
@@ -4995,18 +4970,10 @@ object SaveManager {
     }
 
     /** (§8, #748) Save failures land in the crash log, not just Logcat. */
-    private fun logSaveCrash(engine: GameEngine, reason: String) {
-        val logs = engine.player.crashLogs
-        logs.add(
-            CrashLogEntry(
-                id = logs.size,
-                timestampDay = engine.player.campaignDay,
-                reasonAr = "فشل الحفظ: $reason",
-                reasonEn = "Save failed: $reason",
-                stackSnippet = reason.take(200)
-            )
-        )
-        while (logs.size > 20) logs.removeAt(0)
+    private fun logSaveCrash(engine: GameEngine) {
+        // Use the same opt-in gate as other engine diagnostics. Do not persist the
+        // exception message/path via the reason passed by the storage layer.
+        engine.logCrash("فشل عملية حفظ محلية", "Local save operation failed")
     }
 
     fun clearPrefs(context: Context) {
