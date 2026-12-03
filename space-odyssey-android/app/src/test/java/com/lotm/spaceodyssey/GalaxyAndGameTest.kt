@@ -3869,7 +3869,7 @@ class GalaxyAndGameTest {
         assertTrue(engine.logCrash("Null", "Null").isNotEmpty())
         assertEquals(1, engine.player.crashReporting.crashCount)
         assertTrue(engine.exportCrashLogs().isNotEmpty())
-        assertTrue(engine.player.crashLogs.all { it.exported })
+        assertTrue(engine.player.crashLogs.none { it.exported || it.shared })
 
         // 28. Asset streaming (#980)
         assertTrue(engine.streamAssets(20, 0).isNotEmpty())

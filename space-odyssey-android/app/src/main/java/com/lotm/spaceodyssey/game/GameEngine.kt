@@ -29,7 +29,8 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 class GameEngine(
-    val soundEngine: SoundEngine? = null
+    val soundEngine: SoundEngine? = null,
+    private val debugToolsRequested: Boolean = com.lotm.spaceodyssey.BuildConfig.DEBUG
 ) {
     val stateLock = Any()
 
@@ -22227,7 +22228,7 @@ class GameEngine(
                 timestampDay = player.campaignDay,
                 reasonAr = reasonAr,
                 reasonEn = reasonEn,
-                stackSnippet = "at com.lotm.spaceodyssey.engine.SpaceRenderer.onDrawFrame",
+                stackSnippet = "" // No real stack was supplied; do not fabricate one.,
                 fatal = fatal
             )
             player.crashLogs.add(crash)
@@ -22246,17 +22247,10 @@ class GameEngine(
     /** (#979) Exports the local crash log bundle. */
     fun exportCrashLogs(): String {
         synchronized(stateLock) {
-            val reporting = player.crashReporting
-            for (log in player.crashLogs) {
-                log.exported = true
-                log.shared = true
-            }
-            reporting.logsExported += player.crashLogs.size
-            return Localization.text(
-                language,
-                "📤 صُدّر ${player.crashLogs.size} سجلاً (${reporting.totalReportsSizeKb} KB) — شاركه فقط إن أردت",
-                "📤 Exported ${player.crashLogs.size} entries (${reporting.totalReportsSizeKb} KB) — shared only if you want"
-            )
+            // No file/share backend exists; never mark delivery or reveal raw reasons/stacks.
+            return Localization.text(language,
+                "تصدير السجلات غير متاح؛ لم يُنشأ ملف أو تُشارك بيانات",
+                "Log export unavailable; no file created or data shared")
         }
     }
 
@@ -22655,6 +22649,11 @@ class GameEngine(
     /** (#994) Opens the developer debug console. */
     fun toggleDebugConsole(enabled: Boolean): String {
         synchronized(stateLock) {
+            if (!com.lotm.spaceodyssey.BuildConfig.DEBUG || !debugToolsRequested) {
+                player.debugConsole.enabled = false
+                return Localization.text(language,
+                    "أدوات التصحيح غير متاحة في هذا الإصدار", "Debug tools unavailable in this build")
+            }
             player.debugConsole.enabled = enabled
             return Localization.text(
                 language,
@@ -22669,6 +22668,11 @@ class GameEngine(
     /** (#994) Sandbox spawner command. */
     fun debugSpawn(command: String): String {
         synchronized(stateLock) {
+            if (!com.lotm.spaceodyssey.BuildConfig.DEBUG || !debugToolsRequested) {
+                player.debugConsole.enabled = false
+                return Localization.text(language,
+                    "أدوات التصحيح غير متاحة في هذا الإصدار", "Debug tools unavailable in this build")
+            }
             val console = player.debugConsole
             if (!console.enabled) {
                 return Localization.text(language, "فعّل وحدة التحكم أولاً", "Enable the debug console first")

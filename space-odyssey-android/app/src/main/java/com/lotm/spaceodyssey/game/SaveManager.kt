@@ -3329,7 +3329,7 @@ object SaveManager {
         player.lowMemoryGuard.deviceRamGb = root.optDouble("perfLowRam", 4.0).toFloat()
         player.lowMemoryGuard.downgradeActive = root.optBoolean("perfLowRamDowngrade", false)
         player.thumbnailCache.registered = root.optInt("perfThumbnails", 0)
-        player.debugConsole.enabled = root.optBoolean("perfDebugConsole", false)
+        player.debugConsole.enabled = false // Session-only; never enable developer tools from a save.
         player.floatingOrigin.shiftsPerformed = root.optInt("perfFloatingShifts", 0)
         player.rtlAudit.layoutsChecked = root.optInt("perfRtlChecks", 0)
         player.thermalMonitor.statusLevel = root.optInt("perfThermalLevel", 0)

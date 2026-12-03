@@ -579,3 +579,18 @@ rather than silently certifying completeness. The section remains unaccepted for
 TalkBack, physical keyboard, RTL/tablet rotation, maximum font layouts, full contrast and
 colorblind evaluation, and human Arabic review are outstanding. A disposition of corrected
 claim or documented policy does not mean a missing accessibility feature was implemented.
+
+## §12 first pass: developer tooling and log-export boundaries
+
+GameEngine's debug-console toggle and command entry both require BuildConfig.DEBUG and
+a constructor policy (which can only further disable tools). A stale enabled flag is
+cleared on denial; save loading never enables the console. Three SecurityBoundaryTest
+cases exercise denial, stale-save state and export claims. These are debug JVM contracts,
+not a release-build penetration test or an audit of every developer action.
+
+exportCrashLogs has no file/share backend and now returns unavailable without marking
+entries exported/shared or incrementing export counts. logCrash no longer fabricates a
+renderer stack frame. This does not sanitize all stored reasons: engine log entries and
+the separate SpaceOdysseyApp fatal preference store remain local diagnostic data requiring
+retention, consent/disclosure and deletion review. No privacy compliance certification,
+encryption, remote reporting, redacted export or user-data erasure is asserted here.
