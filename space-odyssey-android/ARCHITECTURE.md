@@ -594,3 +594,19 @@ renderer stack frame. This does not sanitize all stored reasons: engine log entr
 the separate SpaceOdysseyApp fatal preference store remain local diagnostic data requiring
 retention, consent/disclosure and deletion review. No privacy compliance certification,
 encryption, remote reporting, redacted export or user-data erasure is asserted here.
+
+### §12 second pass: minimal fatal preference and wall-clock retention
+
+SpaceOdysseyApp's separate lotm_crash preferences now retain only an allowlisted error
+category and UTC wall-clock timestamp, replacing raw stack/message/thread data. Custom
+exception classes map to a generic category. The handler no longer copies recent log
+breadcrumbs or explicitly logs the fatal Throwable; Android's previous handler is still
+invoked and can produce its own OS diagnostics. This is not a guarantee about logcat,
+EngineLog elsewhere, OEM reporting or system crash collection.
+
+At startup and summary reads, expired records (14 real days), invalid/future timestamps,
+legacy raw stacks and thread-bearing records are cleared. No background purge runs while
+the app is closed. Four CrashPrivacyTest cases cover pure time/category rules; Android
+preferences and actual crash delegation remain device-test work. The separate engine
+crashLogs list still stores local reasons and has only a count cap, not implemented
+wall-clock autoPurgeDays. Consent, disclosure and full data erasure remain open.
