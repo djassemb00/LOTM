@@ -61,7 +61,13 @@ jobs:
 
       - name: Verify release developer-tool boundary and build unsigned release
         run: |
-          gradle testReleaseUnitTest --tests 'com.lotm.spaceodyssey.SecurityReleaseTest' assembleRelease --no-daemon --console=plain --stacktrace
+          set -o pipefail
+          if ! gradle testReleaseUnitTest --tests 'com.lotm.spaceodyssey.SecurityReleaseTest' assembleRelease --no-daemon --console=plain --stacktrace 2>&1 | tee /tmp/release.log; then
+            XML_ERR=$(python3 scripts/print_test_failures.py)
+            ERR=$(grep -E "^(e: |> Task |FAILURE:|ERROR:|AAPT|.*No tests found|.*What went wrong|.*Execution failed|.*tests completed)" /tmp/release.log | tail -n 25 | tr '\n' ' ')
+            echo "::error::Release verification failed: $XML_ERR :: $ERR"
+            exit 1
+          fi
 
       - name: Build Debug APK
         run: |
