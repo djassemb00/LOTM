@@ -7394,15 +7394,30 @@ class GameEngine(
         }
     }
 
+    /** A representable positive whole-credit quote; never Float.toInt saturation/NaN. */
+    private fun shareQuote(price: Float, shares: Int): Int? {
+        if (!price.isFinite() || price <= 0f || shares <= 0) return null
+        val amount = price.toDouble() * shares.toDouble()
+        if (!amount.isFinite() || amount < 1.0 || amount > Int.MAX_VALUE.toDouble()) return null
+        return amount.toInt() // Historical whole-credit truncation, after bounds validation.
+    }
+
     fun buyShares(sector: StockSector, shares: Int): Boolean = synchronized(stateLock) {
         val listing = stockListings().first { it.sector == sector }
-        val cost = (listing.price * shares).toInt()
-        if (shares <= 0 || player.credits < cost) return false
+        val cost = shareQuote(listing.price, shares) ?: return false
+        if (player.credits < cost) return false
+        val existing = player.stockHoldings[sector]
+        val oldShares = existing?.shares ?: 0
+        val oldAverage = existing?.avgPrice ?: 0f
+        if (oldShares < 0 || !oldAverage.isFinite() || oldAverage < 0f) return false
+        val totalShares = oldShares.toLong() + shares.toLong()
+        if (totalShares > Int.MAX_VALUE.toLong()) return false
+        val average = ((oldAverage.toDouble() * oldShares) + listing.price.toDouble() * shares) / totalShares
+        if (!average.isFinite() || average > Float.MAX_VALUE.toDouble()) return false
+        val holding = existing ?: StockHolding().also { player.stockHoldings[sector] = it }
         player.credits -= cost
-        val holding = player.stockHoldings.getOrPut(sector) { StockHolding() }
-        val totalShares = holding.shares + shares
-        holding.avgPrice = ((holding.avgPrice * holding.shares) + listing.price * shares) / totalShares.coerceAtLeast(1)
-        holding.shares = totalShares
+        holding.avgPrice = average.toFloat()
+        holding.shares = totalShares.toInt()
         ledgerExpense(cost, "شراء $shares سهم ${sector.nameAr}", "Bought $shares ${sector.nameEn} shares")
         soundEngine?.playClick()
         true
@@ -7410,12 +7425,18 @@ class GameEngine(
 
     fun sellShares(sector: StockSector, shares: Int): Int = synchronized(stateLock) {
         val holding = player.stockHoldings[sector] ?: return 0
-        if (shares <= 0 || holding.shares < shares) return 0
+        if (shares <= 0 || holding.shares < shares || !holding.avgPrice.isFinite() || holding.avgPrice < 0f) return 0
         val listing = stockListings().first { it.sector == sector }
-        val payout = (listing.price * shares).toInt()
+        val payout = shareQuote(listing.price, shares) ?: return 0
+        val balance = player.credits.toLong() + payout.toLong()
+        if (player.credits < 0 || balance > Int.MAX_VALUE.toLong()) return 0
+        val basis = holding.avgPrice.toDouble() * shares.toDouble()
+        if (!basis.isFinite() || basis > Int.MAX_VALUE.toDouble()) return 0
+        val profit = player.totalTradeProfit.toLong() + payout.toLong() - basis.toLong()
+        if (profit !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) return 0
         holding.shares -= shares
-        player.credits += payout
-        player.totalTradeProfit += (payout - (holding.avgPrice * shares).toInt())
+        player.credits = balance.toInt()
+        player.totalTradeProfit = profit.toInt()
         ledgerIncome(payout, "بيع $shares سهم ${sector.nameAr}", "Sold $shares ${sector.nameEn} shares")
         soundEngine?.playPickup()
         payout

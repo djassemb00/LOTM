@@ -810,3 +810,14 @@ Int.MIN_VALUE, insufficient funds, overflow, exact debit/credit conservation, an
 250000 founder threshold awarded once. Previously negative donations could mint credits.
 This is one transaction path, not all-economy boundary coverage or a migration of stored
 currency/counters to Long. Other counters and hostile imported state require further review.
+
+### §13 sixth pass: bounded stock transactions
+
+buyShares/sellShares validate finite positive price/quantity and a Double intermediate
+quote before conversion to Int, rejecting sub-credit and over-limit totals. Whole-credit
+truncation is retained deliberately. Purchases check holding overflow and average-cost
+validity before creating/mutating a holding. Sales validate wallet, basis and profit
+representability before debit/credit of shares/funds. Four StockBoundaryTest cases cover
+invalid quotes, quantity/holding/wallet/profit bounds and exact simple valid trades.
+This is not decimal accounting, a currency-wide Long migration or a review of the shared
+P&L ledger's own accumulated Int counters; that overflow surface remains separate debt.
