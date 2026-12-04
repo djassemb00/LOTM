@@ -754,3 +754,16 @@ failure, merged-manifest, restore, deletion, input, legal and license gates. Thr
 backup contract tests freeze the two-store include-only policy in legacy/cloud/transfer
 rules and reject privacy/fatal preference additions and parent excludes. These guard
 configuration drift, not Android backup execution, secure erasure or OEM behavior.
+
+### §13 first pass: test reports must reflect actual execution
+
+runAutomatedTests is not a runner: it clears historical rows rather than generating
+12/5/42 suite sizes or presenting zero metrics as measured success. Its bilingual result
+states that device tests/startup/frame/black-screen checks were not executed/measured,
+and directs users to CI for JVM reports only. runStressTest records only a finite bounded
+target (1–10h, default10 for nonfinite input), resets fabricated hours/frames/completions,
+and marks drift/memory/leaks unmeasured (-1). It never claims success or runs a workload.
+Progress serialization emits empty test rows and zero soak history, and loading ignores
+old execution claims/resetting soak state. Four QualityHonestyTest cases cover stale
+claims, repeated requests, invalid durations and imported evidence. Real instrumentation,
+goldens, macrobenchmark and soak execution remain separate open requirements.

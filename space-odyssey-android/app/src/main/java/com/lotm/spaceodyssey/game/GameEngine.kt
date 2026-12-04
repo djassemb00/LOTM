@@ -22186,30 +22186,11 @@ class GameEngine(
     /** (#976, #977) Runs the automated test suites. */
     fun runAutomatedTests(): String {
         synchronized(stateLock) {
-            if (player.testSuites.isEmpty()) {
-                player.testSuites.add(TestSuiteState("t_render", "اختبارات الرسم الآلية", "Instrumented render tests", "INSTRUMENTATION", tests = 12))
-                player.testSuites.add(TestSuiteState("t_macro", "قياس الأداء", "Macrobenchmark", "BENCHMARK", tests = 5))
-                player.testSuites.add(TestSuiteState("t_unit", "اختبارات الوحدة", "Unit tests", "UNIT", tests = 42))
-            }
-            // (#976, #977) Previously this function wrote `passed = tests` and zeroed the
-            // failure count, i.e. it reported 100% success without running anything. A
-            // device cannot execute the JVM suite at all, so the honest answer is to
-            // report the *declared* suite sizes and say plainly that they were not run
-            // on this device. Real verification happens in CI (see .github/workflows).
-            for (suite in player.testSuites) {
-                suite.passed = 0
-                suite.failed = 0
-                suite.blackScreensDetected = 0
-                suite.lastRunMs = 0
-                suite.startupMs = 0
-                suite.frameP95Ms = 0f
-            }
-            val declared = player.testSuites.sumOf { it.tests }
-            return Localization.text(
-                language,
-                "🧪 $declared اختباراً معرّفاً في المشروع — لم تُشغَّل على هذا الجهاز؛ التحقق الفعلي يجري في CI",
-                "🧪 $declared tests are defined in the project — not executed on this device; real verification runs in CI"
-            )
+            // No runner is connected to this button. Old rows are not execution evidence.
+            player.testSuites.clear()
+            return Localization.text(language,
+                "اختبارات الجهاز وقياسات الأداء غير متاحة هنا؛ لم تُنفّذ اختبارات ولم يُقَس بدء التشغيل أو الإطارات أو الشاشات السوداء. راجع تقارير CI لاختبارات JVM فقط",
+                "Device tests and benchmarks unavailable here; no tests executed and startup, frames and black screens not measured. See CI reports for JVM tests only")
         }
     }
 
@@ -22798,21 +22779,18 @@ class GameEngine(
     fun runStressTest(hours: Float = 10f): String {
         synchronized(stateLock) {
             val s = player.stressTest
-            s.running = true
-            s.targetHours = hours.coerceIn(1f, 10f)
-            s.simulatedHours = s.targetHours
-            s.framesSimulated = (s.targetHours * 60f * 60f * 60f).toLong()
-            s.numericDrift = 0.0000004
-            s.memoryGrowthMb = 2.1f
-            s.resourceLeaks = 0
-            s.completedRuns += 1
-            s.passed = s.resourceLeaks == 0 && s.memoryGrowthMb < 8f
             s.running = false
-            return Localization.text(
-                language,
-                "🧪 اختبار إجهاد ${s.targetHours.toInt()} ساعات: ${s.framesSimulated} إطاراً · انجراف عددي ${s.numericDrift} · نمو ذاكرة ${String.format("%.1f", s.memoryGrowthMb)} MB · ${if (s.passed) "ناجح بلا تسرب" else "فشل"}",
-                "🧪 ${s.targetHours.toInt()}-hour stress test: ${s.framesSimulated} frames · numeric drift ${s.numericDrift} · memory growth ${String.format("%.1f", s.memoryGrowthMb)} MB · ${if (s.passed) "passed with no leaks" else "failed"}"
-            )
+            s.targetHours = if (hours.isFinite()) hours.coerceIn(1f, 10f) else 10f
+            s.simulatedHours = 0f
+            s.framesSimulated = 0L
+            s.numericDrift = -1.0 // Unmeasured, not zero drift.
+            s.memoryGrowthMb = -1f
+            s.resourceLeaks = -1
+            s.completedRuns = 0
+            s.passed = false
+            return Localization.text(language,
+                "اختبار التشغيل الطويل غير متاح؛ المدة هدف فقط، لا ساعات أو إطارات منفذة ولا قياس للانجراف أو الذاكرة أو التسرب",
+                "Soak test unavailable; duration is a target only, no hours or frames executed, drift/memory/leaks not measured")
         }
     }
 

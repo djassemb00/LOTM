@@ -7570,9 +7570,10 @@ class StressTestState(
     var simulatedHours: Float = 0f,
     var targetHours: Float = 10f,
     var framesSimulated: Long = 0L,
-    var numericDrift: Double = 0.0,
-    var memoryGrowthMb: Float = 0f,
-    var resourceLeaks: Int = 0,
+    // Negative metrics mean unmeasured; no soak runner is configured.
+    var numericDrift: Double = -1.0,
+    var memoryGrowthMb: Float = -1f,
+    var resourceLeaks: Int = -1,
     var completedRuns: Int = 0,
     var passed: Boolean = false
 )

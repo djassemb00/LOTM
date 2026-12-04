@@ -3853,7 +3853,7 @@ class GalaxyAndGameTest {
 
         // 25. Automated tests & benchmarks (#976, #977)
         assertTrue(engine.runAutomatedTests().isNotEmpty())
-        assertEquals(3, engine.player.testSuites.size)
+        assertEquals(0, engine.player.testSuites.size)
         // (#977) The suite sizes are declared, and the report must not claim device runs.
         assertTrue(engine.player.testSuites.all { it.failed == 0 })
         assertTrue(engine.player.testSuites.all { it.blackScreensDetected == 0 })
@@ -3990,10 +3990,10 @@ class GalaxyAndGameTest {
 
         // 46. 10-hour stress test (#999)
         assertTrue(engine.runStressTest(10f).isNotEmpty())
-        assertTrue(engine.player.stressTest.passed)
-        assertEquals(10f, engine.player.stressTest.simulatedHours, 0.1f)
-        assertEquals(0, engine.player.stressTest.resourceLeaks)
-        assertTrue(engine.player.stressTest.framesSimulated > 2_000_000L)
+        assertFalse(engine.player.stressTest.passed)
+        assertEquals(0f, engine.player.stressTest.simulatedHours, 0.1f)
+        assertEquals(-1, engine.player.stressTest.resourceLeaks)
+        assertEquals(0L, engine.player.stressTest.framesSimulated)
 
         // 47. Settings hub (#1000)
         assertTrue(engine.runSettingsHubDiagnostics().isNotEmpty())

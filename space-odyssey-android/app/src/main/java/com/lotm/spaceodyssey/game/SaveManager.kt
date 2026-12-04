@@ -969,8 +969,8 @@ object SaveManager {
         root.put("perfRtlChecks", player.rtlAudit.layoutsChecked)
         root.put("perfThermalLevel", player.thermalMonitor.statusLevel)
         root.put("perfThermalTemp", player.thermalMonitor.temperatureC.toDouble())
-        root.put("perfStressRuns", player.stressTest.completedRuns)
-        root.put("perfStressHours", player.stressTest.simulatedHours.toDouble())
+        root.put("perfStressRuns", 0) // Progress is not test evidence.
+        root.put("perfStressHours", 0.0)
         root.put("perfAppVersion", player.settingsHub.appVersion)
         root.put("perfUpdateChannel", player.settingsHub.updateChannel)
         root.put("perfDiagnosticsRuns", player.settingsHub.diagnosticsRuns)
@@ -1057,19 +1057,7 @@ object SaveManager {
         }
         root.put("perfAssetPacks", perfPacksArr)
 
-        val perfTestsArr = JSONArray()
-        for (t in player.testSuites) {
-            perfTestsArr.put(JSONObject().apply {
-                put("id", t.id)
-                put("nameAr", t.nameAr)
-                put("nameEn", t.nameEn)
-                put("kind", t.kind)
-                put("tests", t.tests)
-                put("passed", t.passed)
-                put("failed", t.failed)
-            })
-        }
-        root.put("perfTestSuites", perfTestsArr)
+        root.put("perfTestSuites", JSONArray()) // Never persist claimed CI/device results.
 
         val perfAssetsArr = JSONArray()
         for (a in player.assetValidations) {
@@ -3324,8 +3312,7 @@ object SaveManager {
         player.rtlAudit.layoutsChecked = root.optInt("perfRtlChecks", 0)
         player.thermalMonitor.statusLevel = root.optInt("perfThermalLevel", 0)
         player.thermalMonitor.temperatureC = root.optDouble("perfThermalTemp", 38.0).toFloat()
-        player.stressTest.completedRuns = root.optInt("perfStressRuns", 0)
-        player.stressTest.simulatedHours = root.optDouble("perfStressHours", 0.0).toFloat()
+        player.stressTest = StressTestState() // Ignore historical fabricated soak results.
         player.settingsHub.appVersion = root.optString("perfAppVersion", "1.0.0")
         player.settingsHub.updateChannel = root.optString("perfUpdateChannel", "STABLE")
         player.settingsHub.diagnosticsRuns = root.optInt("perfDiagnosticsRuns", 0)
@@ -3422,23 +3409,7 @@ object SaveManager {
                 )
             }
         }
-        root.optJSONArray("perfTestSuites")?.let { arr ->
-            player.testSuites.clear()
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                player.testSuites.add(
-                    TestSuiteState(
-                        id = o.optString("id"),
-                        nameAr = o.optString("nameAr"),
-                        nameEn = o.optString("nameEn"),
-                        kind = o.optString("kind"),
-                        tests = o.optInt("tests", 0),
-                        passed = o.optInt("passed", 0),
-                        failed = o.optInt("failed", 0)
-                    )
-                )
-            }
-        }
+        player.testSuites.clear() // Imported progress cannot attest test execution.
         root.optJSONArray("perfAssetValidations")?.let { arr ->
             player.assetValidations.clear()
             for (i in 0 until arr.length()) {
