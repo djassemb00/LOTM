@@ -49,10 +49,10 @@ class RecoveryWriteFailureTest {
         assertTrue(e.createRestorePoint("قبل", "Before").contains("Restore point saved"))
         assertEquals(setOf("autosave_0", "restore_0"), storage.keys)
         e.player.credits = 1
-        e.rollbackToAutoSave()
+        e.restoreFromPoint()
         assertEquals(4321, e.player.credits)
         e.player.credits = 2
-        e.restoreFromPoint()
+        e.rollbackToAutoSave()
         assertEquals(4321, e.player.credits)
     }
 }
