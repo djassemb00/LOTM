@@ -800,3 +800,13 @@ idempotence and blocked downgrade preserving unknown future data. Fixture README
 provenance and expected values. This tests SaveSchemaMigrations, not complete engine
 loads, all schema keys, device I/O or historical APK compatibility. No real player/device
 export or release migration evidence is implied; production migration code is unchanged.
+
+### §13 fifth pass: donation boundary regression
+
+donateToStation rejects nonpositive donations, negative existing funding counters and
+Int funding overflow before debit. Accumulation uses a temporary Long and rejects rather
+than truncating/saturating paid funds. Five JVM tests cover invalid amounts including
+Int.MIN_VALUE, insufficient funds, overflow, exact debit/credit conservation, and the
+250000 founder threshold awarded once. Previously negative donations could mint credits.
+This is one transaction path, not all-economy boundary coverage or a migration of stored
+currency/counters to Long. Other counters and hostile imported state require further review.

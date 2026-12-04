@@ -18075,11 +18075,19 @@ class GameEngine(
     /** (#882) Donate to frontier station construction. */
     fun donateToStation(credits: Int): String {
         synchronized(stateLock) {
+            if (credits <= 0) return Localization.text(language,
+                "يجب أن يكون التبرع موجباً", "Donation must be positive")
+            val total = player.stationFunding.creditsDonated.toLong() + credits.toLong()
+            if (player.stationFunding.creditsDonated < 0 || total > Int.MAX_VALUE.toLong()) {
+                return Localization.text(language,
+                    "عداد التبرعات غير صالح أو بلغ الحد؛ لم يُخصم رصيد",
+                    "Donation counter invalid or at capacity; no credits deducted")
+            }
             if (player.credits < credits) {
                 return Localization.text(language, "رصيد غير كافٍ", "Not enough credits")
             }
             player.credits -= credits
-            player.stationFunding.creditsDonated += credits
+            player.stationFunding.creditsDonated = total.toInt()
             if (player.stationFunding.creditsDonated >= 250_000 && !player.stationFunding.founderTitleEarned) {
                 player.stationFunding.founderTitleEarned = true
                 player.stationFunding.stationsFunded += 1
