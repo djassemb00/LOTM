@@ -721,3 +721,15 @@ totalReportsSizeKb stays zero (unmeasured/no bundle), not a fabricated 12KB incr
 zero is not a memory-usage measurement. Added pure-policy and engine integration tests
 cover Arabic, supplementary characters, controls, the 20-entry cap and export/size claims.
 The privacy dialog now discloses session lifetime and release/debug logging differences.
+
+### §12 eleventh pass: ship registration input boundary
+
+RegistrationInput validates both setShipRegistration arguments before mutation. Ship
+names allow 48 Unicode code points; plates allow up to 16 raw ASCII letters/digits,
+spaces or hyphens. Raw controls, Unicode FORMAT (including bidi overrides/ZWJ), line/
+paragraph separators and unpaired surrogates are rejected before trimming. Ordinary
+Arabic/combining marks and standalone supplementary emoji remain valid names; ZWJ
+sequences are deliberately not accepted. Blank fields retain prior values for compatibility.
+Four JVM tests cover the alphabet, boundaries, Unicode and atomic rejection/counter state.
+This is one local metadata path, not global input validation or sanitization of old saves;
+there is no identity/authentication claim or proof of painted-hull rendering.

@@ -18054,9 +18054,14 @@ class GameEngine(
     /** (#881) Ship name and registration plate. */
     fun setShipRegistration(name: String, registration: String): String {
         synchronized(stateLock) {
+            val cleanName = RegistrationInput.shipName(name)
+            val cleanPlate = RegistrationInput.plate(registration)
+            if (cleanName == null || cleanPlate == null) return Localization.text(language,
+                "مدخل غير صالح: اسم حتى 48 نقطة ترميز بلا محارف تحكم أو تنسيق خفية؛ تسجيل حتى 16 حرفاً لاتينياً/رقماً أو مسافة أو شرطة",
+                "Invalid input: name up to 48 code points without controls/hidden formatting; plate up to 16 ASCII letters/digits, spaces or hyphens")
             val reg = player.shipRegistration
-            reg.shipName = name.ifBlank { reg.shipName }
-            reg.registrationId = registration.ifBlank { reg.registrationId }
+            reg.shipName = cleanName.ifBlank { reg.shipName }
+            reg.registrationId = cleanPlate.ifBlank { reg.registrationId }
             reg.renameCount += 1
             reg.showOnHull = true
             return Localization.text(
