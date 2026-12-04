@@ -59,11 +59,14 @@ jobs:
             exit 1
           fi
 
+      - name: Summarize actual Debug JVM execution
+        run: python3 scripts/summarize_junit.py app/build/test-results/testDebugUnitTest --label "Debug JVM" --summary "$GITHUB_STEP_SUMMARY"
+
       - name: Verify release developer-tool boundary and build unsigned release
         run: |
           set -o pipefail
           if ! gradle testReleaseUnitTest --tests 'com.lotm.spaceodyssey.SecurityReleaseTest' assembleRelease --no-daemon --console=plain --stacktrace 2>&1 | tee /tmp/release.log; then
-            XML_ERR=$(python3 scripts/print_test_failures.py)
+            XML_ERR=$(python3 scripts/print_test_failures.py app/build/test-results/testReleaseUnitTest)
             ERR=$(grep -E "^(e: |> Task |FAILURE:|ERROR:|AAPT|.*No tests found|.*What went wrong|.*Execution failed|.*tests completed)" /tmp/release.log | tail -n 25 | tr '\n' ' ')
             echo "::error::Release verification failed: $XML_ERR :: $ERR"
             python3 -c 'import pathlib,xml.etree.ElementTree as E; [print("::error::Lint " + str(i.attrib) + " " + str([x.attrib for x in i.findall("location")])) for p in pathlib.Path("app/build/reports").glob("lint-results*.xml") for i in E.parse(p).getroot().findall("issue")]'
@@ -71,6 +74,20 @@ jobs:
             find app/build -type f -iname '*lint*.txt' -exec head -100 {} \; | sed 's/^/::error::Lint report /'
             exit 1
           fi
+
+      - name: Summarize release security-boundary execution
+        run: python3 scripts/summarize_junit.py app/build/test-results/testReleaseUnitTest --label "Release security filter only" --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Preserve JVM and lint evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpaceOdyssey3D-test-evidence
+          if-no-files-found: warn
+          path: |
+            space-odyssey-android/app/build/test-results/
+            space-odyssey-android/app/build/reports/tests/
+            space-odyssey-android/app/build/reports/lint-results*
 
       - name: Record release dependency and asset inventory
         run: |

@@ -767,3 +767,14 @@ Progress serialization emits empty test rows and zero soak history, and loading 
 old execution claims/resetting soak state. Four QualityHonestyTest cases cover stale
 claims, repeated requests, invalid durations and imported evidence. Real instrumentation,
 goldens, macrobenchmark and soak execution remain separate open requirements.
+
+### §13 second pass: preserve measured JVM execution evidence
+
+summarize_junit.py totals Gradle TEST-*.xml testcase records, cross-checks root counters,
+and rejects missing/empty/all-skipped reports. Failures/errors remain nonzero exit status.
+Five Python tests exercise aggregation, skips, failures and invalid evidence. CI summaries
+separate the full Debug JVM run from the release security-only filter; neither is device
+coverage. An always-run artifact step preserves raw XML/HTML/lint reports when available,
+including after failure. Release failure annotations now read release XML rather than the
+Debug directory. No coverage percentage, coverage regression gate or device test is added.
+GitHub artifact retention is finite; archive evidence separately when needed for release.
