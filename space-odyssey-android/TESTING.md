@@ -40,3 +40,26 @@ threshold solely to make the build green. Any source-scope change must be review
 
 لا تعني نسبة تغطية الأسطر اكتمال الميزات أو جودة التأكيدات. التقرير خاص باختبارات
 Debug JVM؛ اختبارات الجهاز والأداء والقبول وبوابة انخفاض التغطية ما زالت عملاً منفصلاً.
+
+## Android foundation instrumentation (R02)
+
+`app/src/androidTest/.../AndroidFoundationTest.kt` contains three AndroidJUnit4 tests:
+real SharedPreferences opt-in/disable cleanup, slot persistence across fresh engines
+(no shared engine cache), and ActivityScenario pause/resume/recreation. They operate on
+isolated test app data and clear privacy/slot prefs; never run them against valued saves.
+The emulator CI job uses API29 google_apis x86_64/Pixel2 with software graphics and KVM,
+then requires at least three executed non-skipped test cases and retains XML/HTML reports.
+
+With an Android device/emulator attached and the SDK/toolchain installed:
+
+```sh
+gradle :app:connectedDebugAndroidTest --no-daemon --console=plain
+```
+
+Adding/building these tests is not proof they executed: inspect the emulator job and its
+SpaceOdyssey3D-android-foundation-api29 artifact for the exact commit. The JVM/build job
+is separate and can succeed before instrumentation fails; the existing Debug download
+release is not a QA-approved distribution. No screenshot/black-screen, performance,
+process-death, failed Android commit, malicious Intent, touch dispatch or physical-GPU
+acceptance is supplied by these three tests. Consent preference reads in one process
+are not a proof of process restart/OS backup behavior.
