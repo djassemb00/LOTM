@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Run from the Android project root. Preserve the actual Gradle status.
+set -uo pipefail
+mkdir -p app/build/reports/android-foundation
+log=app/build/reports/android-foundation/gradle.log
+gradle :app:connectedDebugAndroidTest --no-daemon --console=plain --stacktrace > "$log" 2>&1
+result=$?
+tail -90 "$log"
+if [ "$result" -ne 0 ]; then
+  grep -E '(^e: |What went wrong|Execution failed|FAILED|Exception|Caused by:|> .*)' "$log" | tail -25 | sed 's/^/::error::Android Gradle /' || true
+  python3 - <<'PY'
+import pathlib, xml.etree.ElementTree as E
+for p in pathlib.Path('app/build/outputs/androidTest-results').rglob('*.xml'):
+    try:
+        root = E.parse(p).getroot()
+    except (E.ParseError, OSError):
+        continue
+    for c in root.iter('testcase'):
+        for tag in ('failure', 'error'):
+            e = c.find(tag)
+            if e is not None:
+                text = (str(c.attrib) + ' ' + e.get('message', '') + ' ' + (e.text or ''))[:1600]
+                text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                print('::error::Android test ' + text)
+PY
+fi
+exit "$result"

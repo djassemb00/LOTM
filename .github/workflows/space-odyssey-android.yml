@@ -179,7 +179,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           working-directory: space-odyssey-android
-          script: gradle :app:connectedDebugAndroidTest --no-daemon --console=plain --stacktrace
+          script: bash scripts/run_android_foundation.sh
       - name: Verify actual instrumentation evidence
         working-directory: space-odyssey-android
         run: |
@@ -202,3 +202,4 @@ jobs:
           path: |
             space-odyssey-android/app/build/outputs/androidTest-results/
             space-odyssey-android/app/build/reports/androidTests/
+            space-odyssey-android/app/build/reports/android-foundation/
