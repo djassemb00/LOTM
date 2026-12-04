@@ -32,7 +32,7 @@ Section13's 25 findings are classified: 1 fixed, 6 claim corrections, 9 partial,
   donation/stocks, including shared P&L accumulation and imported counters. Current
   currency and several counters remain Int; no blanket overflow safety is claimed.
 - [ ] **Save failure/restore (#990/#991):** real Android commit failure, process death,
-  partial external writes, autosave/schema/restore-point write recovery, failures during
+  partial external writes, device-level autosave/restore-point and schema write recovery, failures during
   deserializeState, and representative anonymized real-release fixtures. Injected map/
   sink tests and synthetic migration fixtures do not substitute for device evidence.
 - [ ] **Generation (#997/#998):** define larger reproducible seed/property campaigns,

@@ -883,3 +883,12 @@ verify_project.py's description and success output now explicitly identify heuri
 source checks, not type checking, symbol resolution, compilation or rendered validation.
 The code checks themselves are unchanged. TESTING.md retains actual Gradle requirements;
 there is no local Gradle/kotlinc-on-PATH or complete wrapper claim in this environment.
+
+### Post-classification QA debt: recovery snapshot write failures (#990)
+
+pushAutoSaveHistory/createRestorePoint now catch snapshot/sink exceptions and return
+explicit failure without catalogue addition or capacity eviction. Three additional
+RecoveryWriteFailureTest cases cover first failure, failure at the 10/6 entry limits
+and retries yielding restorable snapshots. Cache updates still follow external writes.
+No rollback of partially completed external writes or Android failure execution is
+claimed; schema/cloud callers and failures mid-deserialization remain separate work.

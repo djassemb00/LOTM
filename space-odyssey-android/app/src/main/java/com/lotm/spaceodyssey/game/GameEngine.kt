@@ -21832,8 +21832,13 @@ class GameEngine(
     fun pushAutoSaveHistory(reasonAr: String, reasonEn: String): String {
         synchronized(stateLock) {
             val id = (player.autoSaveHistory.maxOfOrNull { it.id } ?: -1) + 1
-            val envelope = snapshotPayload()
-            storePayload("autosave_$id", envelope)
+            val envelope = try {
+                snapshotPayload().also { storePayload("autosave_$id", it) }
+            } catch (_: Exception) {
+                return Localization.text(language,
+                    "فشلت كتابة الحفظ التلقائي؛ لم يُحدّث السجل",
+                    "Auto-save write failed; history unchanged")
+            }
             val entry = AutoSaveHistoryEntry(
                 id = id,
                 day = player.campaignDay,
@@ -22560,8 +22565,13 @@ class GameEngine(
     fun createRestorePoint(reasonAr: String, reasonEn: String): String {
         synchronized(stateLock) {
             val id = (player.restorePoints.maxOfOrNull { it.id } ?: -1) + 1
-            val envelope = snapshotPayload()
-            storePayload("restore_$id", envelope)
+            try {
+                snapshotPayload().also { storePayload("restore_$id", it) }
+            } catch (_: Exception) {
+                return Localization.text(language,
+                    "فشلت كتابة نقطة الاستعادة؛ لم يُحدّث السجل",
+                    "Restore-point write failed; catalogue unchanged")
+            }
             val point = RestorePoint(
                 id = id,
                 labelAr = "نقطة استعادة ${player.restorePoints.size + 1}",
