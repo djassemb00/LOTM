@@ -261,6 +261,17 @@ object AtomicSaveStore {
  * schema is refused rather than silently mangled (#786).
  */
 /** Explicit pre-mutation refusal, distinct from a failure during deserialization. */
+class MalformedSavePayloadException : IllegalArgumentException("Save payload is not a JSON object")
+
+/** Structural parse only; no authenticity, all-field validation or mutation rollback. */
+object SavePayloadInput {
+    fun parseObject(payload: String): JSONObject = try {
+        JSONObject(payload)
+    } catch (_: org.json.JSONException) {
+        throw MalformedSavePayloadException()
+    }
+}
+
 class UnsupportedSaveSchemaException : IllegalArgumentException("Save schema is newer than this app")
 
 object SaveSchemaMigrations {

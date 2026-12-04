@@ -931,3 +931,14 @@ validity flag false. Prototype-copy merge preflights the remote schema before co
 metadata updates. Four FutureSaveRejectionTest cases cover direct loading and all those
 entry paths. This is not general exception swallowing/rollback during deserialization,
 a complete JSON type/schema validator or real historical-release compatibility evidence.
+
+### Post-classification QA debt: checksum-valid malformed inner payloads
+
+SavePayloadInput.parseObject translates org.json parse rejection into a dedicated
+MalformedSavePayloadException before mutation. The engine application helper now returns
+a nullable rejection message for malformed/future-schema preflight only; successful loads
+return null. Slot/recovery/import/prototype entry paths report the correct rejection,
+and prototype parses before merge metadata changes. Three MalformedPayloadRejectionTest
+cases cover five invalid inner strings even in checksum-valid envelopes. This does not
+validate every field/type, enforce strict JSON syntax/size/depth, or roll back exceptions
+later in deserialization. org.json's accepted syntax remains the parser contract.

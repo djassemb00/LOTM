@@ -19544,21 +19544,26 @@ class GameEngine(
                     )
             }
             // Reject future payloads before merge/conflict metadata changes.
-            if (SaveSchemaMigrations.migrate(JSONObject(remotePayload)).downgradeBlocked) {
+            val remoteRoot = try {
+                SavePayloadInput.parseObject(remotePayload)
+            } catch (_: MalformedSavePayloadException) {
+                return malformedSaveRejected()
+            }
+            if (SaveSchemaMigrations.migrate(remoteRoot).downgradeBlocked) {
                 return newerSaveRejected()
             }
             // (§8, #744, #745) Merge per key by timestamp instead of comparing
             // two day counters and giving up.
             val outcome = CloudMerge.merge(
                 JSONObject(snapshotRawJson()),
-                JSONObject(remotePayload),
+                remoteRoot,
                 DayMath.epochOfDay(player.lastCloudSyncDay.toLong()),
                 DayMath.epochOfDay(slot.lastSyncDay.toLong())
             )
             slot.conflict = outcome.conflicts.isNotEmpty()
             if (outcome.conflicts.isNotEmpty()) player.cloudConflictCount += 1
             if (outcome.remoteWon) {
-                if (!applyPayload(outcome.merged.toString())) return newerSaveRejected()
+                applyPayload(outcome.merged.toString())?.let { return it }
                 player.lastCloudSyncDay = slot.lastSyncDay
             }
             return Localization.text(
@@ -21750,17 +21755,23 @@ class GameEngine(
     )
 
     /** Applies a verified payload (envelope already unwrapped) to this engine. */
-    private fun applyPayload(payload: String): Boolean {
+    private fun applyPayload(payload: String): String? {
         val settings = try {
             SaveManager.deserializeState(payload, this)
         } catch (_: UnsupportedSaveSchemaException) {
-            return false // Rejected before mutation, not a general transaction rollback.
+            return newerSaveRejected()
+        } catch (_: MalformedSavePayloadException) {
+            return malformedSaveRejected()
         }
         language = settings.language
         gyroEnabled = settings.gyroEnabled
         flightAssist = settings.flightAssist
-        return true
+        return null // Applied; only known pre-mutation rejections are translated above.
     }
+
+    private fun malformedSaveRejected(): String = Localization.text(language,
+        "رُفض الحفظ: الحمولة ليست كائن JSON قابلاً للقراءة؛ لم تُطبّق الحالة",
+        "Save rejected: malformed JSON object payload; state not applied")
 
     private fun newerSaveRejected(): String = Localization.text(language,
         "رُفض الحفظ: إصدار أحدث؛ حدّث التطبيق أولاً، لم تُطبّق الحمولة",
@@ -21852,7 +21863,7 @@ class GameEngine(
             // catalogue itself; keep current slot descriptors available even
             // when the embedded snapshot predates this slot write.
             val slotCatalogue = player.saveSlots.toList()
-            if (!applyPayload(payload)) return newerSaveRejected()
+            applyPayload(payload)?.let { return it }
             player.saveSlots.clear()
             player.saveSlots.addAll(slotCatalogue)
             return Localization.text(
@@ -21907,7 +21918,7 @@ class GameEngine(
                     // The snapshot predates its own history entry. Preserve
                     // the live history and mark the restored item afterwards.
                     val history = player.autoSaveHistory.toList()
-                    if (!applyPayload(payload)) return newerSaveRejected()
+                    applyPayload(payload)?.let { return it }
                     player.autoSaveHistory.clear()
                     player.autoSaveHistory.addAll(history)
                     player.autoSaveHistory.firstOrNull { it.id == last.id }?.restored = true
@@ -21973,9 +21984,9 @@ class GameEngine(
                     "❌ Invalid backup file — your save is untouched"
                 )
             }
-            if (!applyPayload(payload)) {
+            applyPayload(payload)?.let { rejection ->
                 backup.lastImportValid = false
-                return newerSaveRejected()
+                return rejection
             }
             backup.lastImportValid = true
             backup.importedCount += 1
@@ -22658,7 +22669,7 @@ class GameEngine(
                     // Like auto-save history, this catalogue entry is created
                     // after the payload snapshot and must survive restoration.
                     val catalogue = player.restorePoints.toList()
-                    if (!applyPayload(payload)) return newerSaveRejected()
+                    applyPayload(payload)?.let { return it }
                     player.restorePoints.clear()
                     player.restorePoints.addAll(catalogue)
                     player.restorePoints.firstOrNull { it.id == point.id }?.used = true

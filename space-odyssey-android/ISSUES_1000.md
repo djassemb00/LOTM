@@ -1711,6 +1711,12 @@
 - **#990 و#991 (توسيع جزئي):** deserializeState كان يسجلdowngradeBlocked لكنه يواصل تطبيقالحقول؛ أصبحيرميUnsupportedSaveSchemaException قبلvalidation/أيعدادأوحقللعب. مساراتslot/autosave/restore/import تترجمرفضهإلىرسالةواضحةدوننجاحأواستهلاكوصف، ونسخةprototype تفحصالإصدارقبلالدمجوتعديلconflict.
 - أربعة FutureSaveRejectionTest تغطيالمحملالمباشروالخانةوالاستعادةوالاستيرادوالدمج؛ لازيادةimportedCount ويرصدlastImportValid=false عندرفضالاستيراد. ليسcatch عاماًيخفيخطأبعدبدءالتطبيق، ولاrollbackعاملكلdeserialize أوفحصكلنوع/مخططJSON. اختباراتfutureالمصطنعةلا تثبتتوافقكلالإصدارات.
 
+### متابعة الديون — checksum صالح لا يثبت JSON داخلياً صالحاً
+
+- **#990 (توسيع جزئي):** SavePayloadInput يرفض النص الداخلي غير القابل للقراءة كـJSONObject باستثناءمحدد قبلتعديلحالةاللعب؛ المحملومساراتslot/recovery/import/prototype تعيدرفضاًواضحاً. prototype يقرأالحمولةقبلالدمج؛ الاستيرادلايزيدنجاحاًويعلمvalid=false.
+- ثلاثة MalformedPayloadRejectionTest تشملnonsense/array/null/truncated/numeric، وتثبتأنenvelopeذاتchecksumsصحيحةقدتحتوينصاًغيرصالحوأنرفضهلايستهلكنقطةاستعادةأويزيدعداداستيراد/تعارض.
+- ليسvalidatorصارماًلكلالحقولأوالأنواع، ولاحدأحجام/عمقJSON ولاrollbackلخطأبعدبدءdeserialize. مكتبةJSONObjectقدتقبلصياغاتمتسامحة؛ parseObjectيثبتقابليةقراءتهابالمكتبةفقط، لامطابقةJSONقياسيةأومصادقة.
+
 ### حصيلة التصنيف — 25بنداً مصنفاً لا اعتماد جودة إصدار
 
 - **1 مُصلح، 6 مُصلح الادعاء، 9 جزئي، 3 موثق، 6 دين.** اكتمال التصنيف ليس اكتمال الاختبارات أو جاهزية النشر.
