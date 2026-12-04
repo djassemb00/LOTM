@@ -790,3 +790,13 @@ outside-galaxy sectors are distinguished from a built system missing a valid sta
 The older broad galaxy test remains. These are selected-field same-runtime comparisons,
 not a cross-version golden, exhaustive seed/collision proof, physical orbit-intersection
 check, all-field determinism contract, or renderer test. No generation code is changed.
+
+### §13 fourth pass: synthetic save migration fixture matrix
+
+SaveMigrationFixtureTest adds five JVM cases using the existing v1 resource plus five
+new minimal synthetic JSON inputs for v2, v3, conflicting aliases, current v20 and future
+v99. Contracts cover rewrite boundaries, canonical-value precedence, no input mutation,
+idempotence and blocked downgrade preserving unknown future data. Fixture README states
+provenance and expected values. This tests SaveSchemaMigrations, not complete engine
+loads, all schema keys, device I/O or historical APK compatibility. No real player/device
+export or release migration evidence is implied; production migration code is unchanged.
