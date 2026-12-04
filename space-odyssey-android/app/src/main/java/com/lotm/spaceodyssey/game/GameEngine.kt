@@ -21706,8 +21706,9 @@ class GameEngine(
 
     /** (#964) Ensures the multi-slot save registry exists. */
     private fun storePayload(key: String, envelope: String) {
-        slotPayloadCache[key] = envelope
+        // A failed external write must not replace the last readable cache value.
         slotPayloadSink?.invoke(key, envelope)
+        slotPayloadCache[key] = envelope
     }
 
     private fun readPayload(key: String): String? =
@@ -21754,7 +21755,13 @@ class GameEngine(
             // (§8, #702, #704) Serialize the real state and store the signed
             // envelope in the slot store; size and checksum come from it.
             val envelope = snapshotPayload()
-            storePayload("slot_$index", envelope)
+            try {
+                storePayload("slot_$index", envelope)
+            } catch (_: Exception) {
+                return Localization.text(language,
+                    "فشل حفظ الخانة؛ لم يُحدّث وصفها أو ذاكرتها المؤقتة",
+                    "Slot save failed; descriptor and cache not updated")
+            }
             val descriptor = SlotDescriptors.describe(
                 index = slot.index,
                 used = true,

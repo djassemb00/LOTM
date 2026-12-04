@@ -821,3 +821,15 @@ representability before debit/credit of shares/funds. Four StockBoundaryTest cas
 invalid quotes, quantity/holding/wallet/profit bounds and exact simple valid trades.
 This is not decimal accounting, a currency-wide Long migration or a review of the shared
 P&L ledger's own accumulated Int counters; that overflow surface remains separate debt.
+
+### §13 seventh pass: slot-write failure injection
+
+storePayload invokes the external sink before changing its cache. The Android slot
+adapter checks SharedPreferences.commit and throws on false. saveToSlot catches write
+exceptions and leaves descriptors/cache unchanged instead of claiming a successful save.
+Three SlotWriteFailureTest cases cover first failure, failed overwrite retaining the old
+loadable cached payload and descriptor, and successful retry through injected storage.
+Live gameplay is not rolled back. No disk rollback is possible if a sink partly writes
+then throws, and this is not multi-file atomicity/device I/O verification. Other shared
+storePayload callers (autosave/restore/schema) still need their own recovery/UI review;
+they may propagate failures, rather than silently treating a false commit as success.

@@ -4936,7 +4936,9 @@ object SaveManager {
      */
     fun installSlotStore(context: Context, engine: GameEngine) {
         val prefs = context.getSharedPreferences(SLOT_PREF_NAME, Context.MODE_PRIVATE)
-        engine.slotPayloadSink = { key, value -> prefs.edit().putString(key, value).commit() }
+        engine.slotPayloadSink = { key, value ->
+            check(prefs.edit().putString(key, value).commit()) { "Slot preference commit failed" }
+        }
         engine.slotPayloadSource = { key -> prefs.getString(key, null) }
     }
 
