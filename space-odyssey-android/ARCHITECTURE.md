@@ -873,3 +873,13 @@ and LINE/INSTRUCTION counter checks. Missing, duplicate, negative, zero-total or
 executed metrics fail; the actual line ratio and scope warning go into the CI summary.
 Five Python tests exercise evidence validation. This remains a report sanity guard, not
 a minimum percentage, cross-commit ratchet, assertion quality or device-coverage gate.
+
+### §13 classification checkpoint, not QA sign-off
+
+All 25 QA findings have explicit status: 1 fixed, 6 claim corrections, 9 partial,
+3 documented and 6 debt. QA_RELEASE_REVIEW.md records unchecked device/render/performance/
+soak/regression/acceptance gates and the distinction between source/JVM and device evidence.
+verify_project.py's description and success output now explicitly identify heuristic
+source checks, not type checking, symbol resolution, compilation or rendered validation.
+The code checks themselves are unchanged. TESTING.md retains actual Gradle requirements;
+there is no local Gradle/kotlinc-on-PATH or complete wrapper claim in this environment.

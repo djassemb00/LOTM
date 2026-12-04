@@ -1,0 +1,65 @@
+# QA release review — unchecked evidence gates
+
+## Status / الحالة
+
+Section13's 25 findings are classified: 1 fixed, 6 claim corrections, 9 partial,
+3 documented and 6 outstanding debts. This is not release acceptance. The original
+1000-item list is a finding/feature ledger, not a demonstrated UI acceptance suite.
+
+اكتمال تصنيف السجل لا يعني أن كل ميزة متاحة أو مختبرة. نجاحCI يثبت الخطوات
+المعلنة فيه فقط، وليس تشغيل جهاز أو اعتماد أداء أو سلامة حفظ تحت كل ظروف الفشل.
+
+## Required independent evidence
+
+- [ ] **Device instrumentation (#976):** runnable androidTest sources/dependencies,
+  emulator/device matrix, CI execution and retained results. Declaring a test runner
+  alone is insufficient. Include lifecycle/pause/resume and independent consent prefs.
+- [ ] **Rendered output (#978/#979):** define deterministic scene/camera/assets,
+  black-screen detection and golden comparisons with documented tolerances across
+  target GPUs/resolutions. Source shader checks and generated geometry are not pixels.
+- [ ] **Performance (#980/#981):** actual startup/frame benchmarks on identified
+  hardware/build/flavor with warmup, sample counts and methodology, not in-game labels.
+- [ ] **Soak (#982–#985):** execute representative workloads for actual measured hours,
+  track elapsed monotonic time, frames, numeric invariants, memory, resources, thermal
+  conditions and interruptions. Target duration is not elapsed work or leak evidence.
+- [ ] **Coverage regression (#992):** preserve a reviewed baseline from the report's
+  exact scope, agree a meaningful no-regression policy and review denominator/exclusion
+  changes. Current JaCoCo evidence sanity checks are not a percentage threshold.
+- [ ] **Behavioral matrix (#986–#988):** enumerate subsystems and high-risk contracts,
+  map assertions to behaviors, identify untested paths and replace call-only checks.
+  Neither method counts nor line coverage establish quality or feature completeness.
+- [ ] **All transaction boundaries (#989):** extend invalid/overflow tests beyond
+  donation/stocks, including shared P&L accumulation and imported counters. Current
+  currency and several counters remain Int; no blanket overflow safety is claimed.
+- [ ] **Save failure/restore (#990/#991):** real Android commit failure, process death,
+  partial external writes, autosave/schema/restore-point write recovery, failures during
+  deserializeState, and representative anonymized real-release fixtures. Injected map/
+  sink tests and synthetic migration fixtures do not substitute for device evidence.
+- [ ] **Generation (#997/#998):** define larger reproducible seed/property campaigns,
+  collision expectations, orbit validity and any cross-version compatibility promises.
+  Existing selected-field determinism tests are a bounded sample on the same runtime.
+- [ ] **Touch dispatch (#999):** send actual multi-pointer MotionEvents through HUD hit
+  regions, reorder IDs/indices, cancel/focus loss/detach and same-button multi-finger
+  sequences. Tracker and engine reset JVM tests are not Android dispatch validation.
+- [ ] **Acceptance (#1000):** agree supported features, navigation paths, expected
+  behavior and accessible/AR/EN flows; execute and retain results. Do not assume every
+  item in the original 1000-item ledger is implemented or reachable.
+
+For each gate record exact commit/build SHA, commands, environment/device/OS, expected
+and observed results, report locations and limitations. Keep gates unchecked without
+those artifacts. No device execution is claimed by this document.
+
+## Existing repeatable evidence
+
+See TESTING.md for JVM/coverage/Python commands. CI executes Debug JVM tests and a
+release security-only test filter, assembles unsigned release with lint, builds Debug,
+and uploads test evidence/provenance artifacts with finite retention. XML summaries
+count actual cases; JaCoCo summaries report actual covered/total lines for Debug main
+classes. verify_project.py is a source heuristic checker, not a Kotlin type checker.
+
+This workspace has no Gradle/kotlinc executable on PATH and lacks a complete runnable
+Gradle wrapper; compilation here is not established. Do not infer compile success from
+Python checks. Local SDK/toolchain setup is separate from repository test coverage.
+
+Security/privacy/legal gates remain in SECURITY_RELEASE_REVIEW.md and
+THIRD_PARTY_REVIEW.md; passing QA checks does not close those reviews.

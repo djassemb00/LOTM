@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
 """
-Static & Integrity Verifier for Space Odyssey 3D (Android Kotlin + OpenGL ES 3.0).
-Checks:
-1. All required Gradle, Manifest, and Android XML resource references exist.
-2. All GLSL ES 3.00 shaders start cleanly with #version 300 es, declare precision,
-   have balanced braces, and every Kotlin uniform string matches a shader uniform.
-3. All Kotlin files have balanced braces/parens, valid package declarations,
-   and all referenced classes/methods/resources exist.
-4. Simulates the 3D math (Quat rotation, Mat4 projection) and procedural meshes
-   consistency checks.
+Source-level heuristic checks for Space Odyssey 3D (Android Kotlin + OpenGL ES 3.0).
+Checks file/resource presence, XML parsing, selected source structure, shader declarations
+and selected numeric/mesh invariants. Kotlin token/regex scans are not a Kotlin parser or
+compiler: they do not resolve types, overloads, all symbols, resource merging or bytecode.
+Passing is not build correctness, test execution, rendered output or release approval.
+Use Gradle compilation/JVM tests and separate device tests for those boundaries.
 """
 
 import os
@@ -362,7 +359,7 @@ def main():
         for e in errors:
             print(f"  [ERR] {e}")
         sys.exit(1)
-    print("ALL STATIC & INTEGRITY CHECKS PASSED!")
+    print("SOURCE HEURISTIC CHECKS PASSED (not Kotlin type-checking, compilation or device validation).")
 
 
 if __name__ == "__main__":
