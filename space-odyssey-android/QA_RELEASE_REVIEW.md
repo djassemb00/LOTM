@@ -1,5 +1,9 @@
 # QA release review — unchecked evidence gates
 
+Priorities, cross-review grouping and closure criteria are consolidated in
+[RELEASE_FINISH_PLAN.md](RELEASE_FINISH_PLAN.md). This checklist remains evidence detail,
+not an additional independent count of remaining tasks.
+
 ## Status / الحالة
 
 Section13's 25 findings are classified: 1 fixed, 6 claim corrections, 9 partial,

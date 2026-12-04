@@ -1,5 +1,11 @@
 # رحلة الفضاء: الأفق اللانهائي — Space Odyssey 3D (Android)
 
+> **حالة الجاهزية:** اكتمال تصنيف سجل الـ1000 بند ليس اكتمال الإصلاح أو اعتماد النشر.
+> راجع [خطة الانتهاء وبوابات الإصدار](RELEASE_FINISH_PLAN.md) قبل استنتاج جاهزية الميزات
+> أو حقوق توزيع الأصول من الوصف التاريخي أدناه. الشبكة الحالية محلية/تجريبية؛ ادعاءات
+> التراخيص تحتاج مراجعة [الأطراف الثالثة](THIRD_PARTY_REVIEW.md)، ولا توجد شهادة جاهزية.
+
+
 لعبة أندرويد ثلاثية الأبعاد (3D) وعالم مفتوح بأبعاد فلكية حقيقية 1:1 وحجم مجرة حلزونية كاملة (100,000 سنة ضوئية — نحو 100 مليار نجم مولّدة إجرائياً)، مبنية بلغة **Kotlin** ومحرك رسوميات مخصص بـ **OpenGL ES 3.0**.
 
 A native Android 3D open-world outer-space game built with **Kotlin** and a custom **OpenGL ES 3.0** dual-pass floating-origin engine featuring **1:1 real astronomical scales** and a **100,000 light-year spiral Milky Way galaxy**.

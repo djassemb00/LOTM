@@ -993,3 +993,13 @@ SaveBase64ContractTest cases cover RFC4648 vectors, JVM reference comparison for
 lengths0..128, malformed input, whitespace compatibility and rejected trailing compressed
 streams/bytes. This is codec correctness evidence on JVM, not encryption/authentication
 or proof of behavior across every Android runtime/input.
+
+### Post-classification checkpoint: finite release finish plan
+
+RELEASE_FINISH_PLAN.md consolidates known outstanding gates into12 open workstreams,
+with explicit dependencies, evidence and exit criteria. This count is a planning grouping,
+not a new all-1000-line audit, bug count, time estimate or release approval. The proposed
+local-only scope still requires a channel/audience/device/feature decision. Next technical
+priority is a runnable/executed Android instrumentation foundation, not indefinite codec
+iterations under#990. Existing JVM work remains useful but cannot close device-save gates.
+README and QA/security reviews link to the plan; runtime code and test scope are unchanged.

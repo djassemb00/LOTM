@@ -1,5 +1,9 @@
 # بوابات مراجعة الإصدار / Security & privacy release review
 
+Priorities, cross-review grouping and closure criteria are consolidated in
+[RELEASE_FINISH_PLAN.md](RELEASE_FINISH_PLAN.md). This checklist remains evidence detail,
+not an additional independent count of remaining tasks.
+
 ## Status
 
 تصنيف القسم12 مكتمل؛ الاعتماد الأمني/القانوني غير مكتمل. هذه قائمة تحقق للتنفيذ
