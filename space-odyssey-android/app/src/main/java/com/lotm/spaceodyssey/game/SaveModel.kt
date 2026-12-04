@@ -265,10 +265,40 @@ class MalformedSavePayloadException : IllegalArgumentException("Save payload is 
 
 /** Structural parse only; no authenticity, all-field validation or mutation rollback. */
 object SavePayloadInput {
-    fun parseObject(payload: String): JSONObject = try {
-        JSONObject(payload)
-    } catch (_: org.json.JSONException) {
-        throw MalformedSavePayloadException()
+    const val MAX_DEPTH = 64
+
+    fun parseObject(payload: String): JSONObject {
+        // UTF-16 length is a cheap allocation-free lower bound for valid UTF-8 text.
+        if (payload.length > SaveSizeCap.MAX_BYTES ||
+            payload.toByteArray(StandardCharsets.UTF_8).size > SaveSizeCap.MAX_BYTES) {
+            throw MalformedSavePayloadException()
+        }
+        var depth = 0
+        var quoted = false
+        var quote = '"'
+        var escaped = false
+        for (c in payload) {
+            if (quoted) {
+                if (escaped) escaped = false
+                else if (c == '\\') escaped = true
+                else if (c == quote) quoted = false
+            } else when (c) {
+                '"', '\'' -> { quoted = true; quote = c } // org.json accepts single quotes too.
+                '{', '[' -> {
+                    depth++
+                    if (depth > MAX_DEPTH) throw MalformedSavePayloadException()
+                }
+                '}', ']' -> {
+                    depth--
+                    if (depth < 0) throw MalformedSavePayloadException()
+                } // Matching container types remains the parser's job.
+            }
+        }
+        return try {
+            JSONObject(payload)
+        } catch (_: org.json.JSONException) {
+            throw MalformedSavePayloadException()
+        }
     }
 }
 

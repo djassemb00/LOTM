@@ -21770,8 +21770,8 @@ class GameEngine(
     }
 
     private fun malformedSaveRejected(): String = Localization.text(language,
-        "رُفض الحفظ: الحمولة ليست كائن JSON قابلاً للقراءة؛ لم تُطبّق الحالة",
-        "Save rejected: malformed JSON object payload; state not applied")
+        "رُفض الحفظ: الحمولة غير قابلة للقراءة أو تجاوزت حدود JSON؛ لم تُطبّق الحالة",
+        "Save rejected: malformed JSON object payload or input limit exceeded; state not applied")
 
     private fun newerSaveRejected(): String = Localization.text(language,
         "رُفض الحفظ: إصدار أحدث؛ حدّث التطبيق أولاً، لم تُطبّق الحمولة",

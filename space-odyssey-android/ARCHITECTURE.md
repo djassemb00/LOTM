@@ -942,3 +942,13 @@ and prototype parses before merge metadata changes. Three MalformedPayloadReject
 cases cover five invalid inner strings even in checksum-valid envelopes. This does not
 validate every field/type, enforce strict JSON syntax/size/depth, or roll back exceptions
 later in deserialization. org.json's accepted syntax remains the parser contract.
+
+### Post-classification QA debt: pre-parse payload resource bounds
+
+SavePayloadInput caps the inner text at SaveSizeCap.MAX_BYTES (2MiB UTF-8) and container
+depth64 before JSONObject parsing. An escape-aware quote scan ignores string brackets,
+including org.json's single-quote syntax; it is not a strict JSON validator. Five
+SavePayloadLimitTest cases cover exact byte boundary, Arabic UTF-8 expansion, depth,
+quoted/escaped brackets and pre-mutation load/recovery refusal. Outer envelope parsing,
+initial file read allocation, compression and nested JSON strings re-parsed elsewhere
+are not bounded by this guard; no complete denial-of-service protection is claimed.
