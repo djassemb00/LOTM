@@ -112,12 +112,19 @@ object SaveIntegrity {
         return Base64.encode(out.toByteArray())
     }
 
+    // Allow modest deflate framing/incompressible-data overhead above the raw cap.
+    const val MAX_COMPRESSED_BYTES = SaveSizeCap.MAX_BYTES + 65_536
+    const val MAX_ENCODED_CHARS = ((MAX_COMPRESSED_BYTES + 2) / 3) * 4
+
     fun decompressFromText(text: String): String? {
+        // Check before Base64 filtering/decoding allocations; whitespace counts too.
+        if (text.length > MAX_ENCODED_CHARS) return null
         val bytes = try {
             Base64.decode(text)
         } catch (e: Exception) {
             return null
         }
+        if (bytes.size > MAX_COMPRESSED_BYTES) return null
         val inflater = Inflater()
         inflater.setInput(bytes)
         val buf = ByteArray(8192)
@@ -126,8 +133,11 @@ object SaveIntegrity {
             while (!inflater.finished()) {
                 val n = inflater.inflate(buf)
                 if (n == 0 && !inflater.finished()) return null
+                if (n > SaveSizeCap.MAX_BYTES - out.size()) return null
                 out.write(buf, 0, n)
             }
+            // Exactly one stream, not a valid prefix hiding trailing bytes/streams.
+            if (inflater.remaining != 0) return null
             out.toString(StandardCharsets.UTF_8.name())
         } catch (e: Exception) {
             null

@@ -952,3 +952,13 @@ SavePayloadLimitTest cases cover exact byte boundary, Arabic UTF-8 expansion, de
 quoted/escaped brackets and pre-mutation load/recovery refusal. Outer envelope parsing,
 initial file read allocation, compression and nested JSON strings re-parsed elsewhere
 are not bounded by this guard; no complete denial-of-service protection is claimed.
+
+### Post-classification QA debt: bounded save decompression
+
+SaveIntegrity.decompressFromText checks encoded length before Base64 filtering, caps
+compressed input at2MiB+64KiB framing allowance and checks output against2MiB before
+each write. Trailing bytes/streams are rejected; failures return null, never partial text,
+and Inflater.end remains in finally. Five JVM tests cover exact byte limit, compressible
+expansion over limit, Arabic UTF-8 boundaries, encoded length, corruption/truncation and
+valid empty text. This is per-call buffering, not aggregate memory/file-read/CPU bounds,
+schema validity, authentication or an input limit on compressToText itself.
