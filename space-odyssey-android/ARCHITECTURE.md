@@ -902,3 +902,12 @@ counter invariance, retry numbering and a verifiable stored envelope. The functi
 a current snapshot stamped with a requested version; it is not an external-file import
 or an applied world migration. Actual load migration remains in SaveManager. No external
 partial-write rollback, authentication or Android device execution is implied.
+
+### Post-classification QA debt: local prototype-copy failure (#990)
+
+pushCloudSave (a local copy, not a network upload) catches snapshot/sink failures before
+changing copy metadata/counts, and rejects negative/exhausted version/push counters.
+Four PrototypeCopyFailureTest cases cover first failure, failed overwrite, verified retry
+and counter bounds. ensureCloudSaves may initialize its default catalogue before writing;
+metadata invariance is not a promise of no object creation. No network, authentication,
+external partial-write rollback, pull/merge recovery or device I/O coverage is introduced.

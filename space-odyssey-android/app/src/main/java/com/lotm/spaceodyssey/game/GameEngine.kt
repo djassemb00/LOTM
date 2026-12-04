@@ -19487,8 +19487,19 @@ class GameEngine(
             val slot = player.cloudSaves.firstOrNull { !it.remoteOnly }
                 ?: player.cloudSaves.firstOrNull()
                 ?: return Localization.text(language, "لا فتحات سحابية", "No cloud slots")
-            val envelope = snapshotPayload()
-            storePayload("cloud_${slot.id}", envelope)
+            if (slot.version < 0 || slot.version == Int.MAX_VALUE ||
+                player.cloudPushCount < 0 || player.cloudPushCount == Int.MAX_VALUE) {
+                return Localization.text(language,
+                    "فشلت النسخة المحلية التجريبية: عداد غير صالح أو بلغ الحد؛ لا رفع شبكي",
+                    "Local prototype copy failed: counter invalid or at capacity; no upload")
+            }
+            val envelope = try {
+                snapshotPayload().also { storePayload("cloud_${slot.id}", it) }
+            } catch (_: Exception) {
+                return Localization.text(language,
+                    "فشلت كتابة النسخة المحلية التجريبية؛ لم تتغير بياناتها؛ لا رفع شبكي",
+                    "Local prototype copy write failed; metadata unchanged; no upload")
+            }
             slot.lastSyncDay = player.campaignDay
             slot.version += 1
             slot.sizeKb = (envelope.length / 1024).coerceAtLeast(1)
