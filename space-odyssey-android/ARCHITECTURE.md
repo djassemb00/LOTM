@@ -911,3 +911,12 @@ Four PrototypeCopyFailureTest cases cover first failure, failed overwrite, verif
 and counter bounds. ensureCloudSaves may initialize its default catalogue before writing;
 metadata invariance is not a promise of no object creation. No network, authentication,
 external partial-write rollback, pull/merge recovery or device I/O coverage is introduced.
+
+### Post-classification QA debt: slot/prototype read exceptions (#990)
+
+loadFromSlot and pullCloudSave now return explicit failure on source exceptions before
+loading/merging or updating gameplay/metadata. A thrown read is not hidden by a cached
+copy; a null source result still falls back to cache by the existing contract. The slot
+save catch also now encloses snapshot creation. Three StorageReadFailureTest cases cover
+slot read failure/retry, prototype metadata/merge invariance, and null fallback semantics.
+No cache freshness, device execution or rollback during payload deserialization is claimed.

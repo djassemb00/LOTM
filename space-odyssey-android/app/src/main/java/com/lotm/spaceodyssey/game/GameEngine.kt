@@ -19520,7 +19520,13 @@ class GameEngine(
             ensureCloudSaves()
             val slot = player.cloudSaves.firstOrNull { it.id == slotId }
                 ?: return Localization.text(language, "خانة غير موجودة", "Slot not found")
-            val envelope = readPayload("cloud_$slotId")
+            val envelope = try {
+                readPayload("cloud_$slotId")
+            } catch (_: Exception) {
+                return Localization.text(language,
+                    "فشلت قراءة النسخة المحلية التجريبية؛ لم تُدمج الحالة؛ لا تنزيل",
+                    "Local prototype read failed; no state merged; no download")
+            }
                 ?: return Localization.text(
                     language,
                     "لا نسخة محلية تجريبية في ${slot.deviceAr}",
@@ -21765,9 +21771,8 @@ class GameEngine(
                 ?: return Localization.text(language, "خانة غير موجودة", "Slot not found")
             // (§8, #702, #704) Serialize the real state and store the signed
             // envelope in the slot store; size and checksum come from it.
-            val envelope = snapshotPayload()
-            try {
-                storePayload("slot_$index", envelope)
+            val envelope = try {
+                snapshotPayload().also { storePayload("slot_$index", it) }
             } catch (_: Exception) {
                 return Localization.text(language,
                     "فشل حفظ الخانة؛ لم يُحدّث وصفها أو ذاكرتها المؤقتة",
@@ -21807,7 +21812,13 @@ class GameEngine(
             if (!slot.used) {
                 return Localization.text(language, "${slot.labelAr} فارغة", "${slot.labelEn} is empty")
             }
-            val envelope = readPayload("slot_$index")
+            val envelope = try {
+                readPayload("slot_$index")
+            } catch (_: Exception) {
+                return Localization.text(language,
+                    "فشلت قراءة الخانة؛ لم تتغير حالة اللعب",
+                    "Slot read failed; gameplay unchanged")
+            }
                 ?: return Localization.text(
                     language,
                     "${slot.labelAr} تالفة — لا حمولة محفوظة",
