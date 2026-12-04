@@ -982,3 +982,14 @@ never coerced text/null/negative sentinel. SHA-only envelopes retain compatibili
 hex case is ignored. Five SaveEnvelopeTypeTest cases cover those contracts. Legacy raw
 saves without envelope markers remain separate. This is envelope structural validation,
 not all-field save validation, authentication, or prevention of deliberate rehashing.
+
+### Post-classification QA debt: canonical padded Base64 decoding
+
+The internal decoder checks ASCII alphabet before indexing, final-only ordered padding
+and zero unused pad bits. Malformed input throws IllegalArgumentException rather than
+silently decoding ambiguous padding/noncanonical bits or indexing outside the table.
+Space/CR/LF tolerance remains; tabs and URL-safe alphabet are not supported. Five
+SaveBase64ContractTest cases cover RFC4648 vectors, JVM reference comparison for binary
+lengths0..128, malformed input, whitespace compatibility and rejected trailing compressed
+streams/bytes. This is codec correctness evidence on JVM, not encryption/authentication
+or proof of behavior across every Android runtime/input.

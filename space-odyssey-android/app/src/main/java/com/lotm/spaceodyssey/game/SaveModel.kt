@@ -202,6 +202,7 @@ internal object Base64 {
     fun decode(text: String): ByteArray {
         val clean = text.filter { it != '\n' && it != '\r' && it != ' ' }
         require(clean.length % 4 == 0) { "base64 length" }
+        require(clean.all { it.code < DECODE.size && (it == '=' || DECODE[it.code] >= 0) }) { "base64 alphabet" }
         val out = java.io.ByteArrayOutputStream()
         var i = 0
         while (i < clean.length) {
@@ -211,6 +212,10 @@ internal object Base64 {
             val pad3 = clean[i + 3] == '='
             val c2 = if (pad2) 0 else DECODE[clean[i + 2].code]
             val c3 = if (pad3) 0 else DECODE[clean[i + 3].code]
+            require(!pad2 || pad3) { "base64 padding order" }
+            require((!pad2 && !pad3) || i + 4 == clean.length) { "base64 padding must be final" }
+            require(!pad2 || (c1 and 0x0F) == 0) { "base64 nonzero pad bits" }
+            require(pad2 || !pad3 || (c2 and 0x03) == 0) { "base64 nonzero pad bits" }
             require(c0 >= 0 && c1 >= 0 && c2 >= 0 && c3 >= 0) { "base64 alphabet" }
             out.write((c0 shl 2) or (c1 ushr 4))
             if (!pad2) out.write(((c1 and 0x0F) shl 4) or (c2 ushr 2))
