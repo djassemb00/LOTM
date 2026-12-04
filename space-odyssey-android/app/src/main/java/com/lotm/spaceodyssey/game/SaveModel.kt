@@ -85,16 +85,39 @@ object SaveIntegrity {
             // A raw save from before envelopes existed: no signature to check.
             return VerifyResult.LegacyUnsigned(trimmed)
         }
-        val payload = obj.optString("payload", "")
-        val expected = obj.optString("sha256", "")
+        fun integerField(key: String, min: Long, max: Long): Long? {
+            val rawValue = obj.opt(key) as? Number ?: return null
+            val value = rawValue.toDouble()
+            if (!value.isFinite() || value < min.toDouble() || value > max.toDouble() ||
+                value != kotlin.math.floor(value)) return null
+            return value.toLong()
+        }
+        if (integerField("v", ENVELOPE_SCHEMA.toLong(), ENVELOPE_SCHEMA.toLong()) == null) {
+            return VerifyResult.Malformed("unsupported or invalid envelope version")
+        }
+        val payload = obj.opt("payload") as? String
+            ?: return VerifyResult.Malformed("payload must be text")
+        val expected = obj.opt("sha256") as? String
+            ?: return VerifyResult.Malformed("sha256 must be text")
+        if (expected.length != 64 || expected.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) {
+            return VerifyResult.Malformed("invalid sha256 format")
+        }
+        if (obj.has("ironman") && obj.opt("ironman") !is Boolean) {
+            return VerifyResult.Malformed("ironman must be boolean")
+        }
+        // CRC remains optional for older SHA-only envelopes, but a present value
+        // must be a real unsigned 32-bit integer, not coercible text or a sentinel.
+        val crcExpected = if (obj.has("crc32")) {
+            integerField("crc32", 0L, 0xffff_ffffL)
+                ?: return VerifyResult.Malformed("invalid crc32 value")
+        } else null
         if (!sha256Hex(payload).equals(expected, ignoreCase = true)) {
             return VerifyResult.Tampered("sha256 mismatch")
         }
-        val crcExpected = obj.optLong("crc32", -1L)
-        if (crcExpected >= 0 && crc32(payload) != crcExpected) {
+        if (crcExpected != null && crc32(payload) != crcExpected) {
             return VerifyResult.Tampered("crc32 mismatch")
         }
-        return VerifyResult.Ok(payload, obj.optBoolean("ironman", false))
+        return VerifyResult.Ok(payload, obj.opt("ironman") as? Boolean ?: false)
     }
 
     /**

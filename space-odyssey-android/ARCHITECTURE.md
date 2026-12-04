@@ -973,3 +973,12 @@ Five SaveEnvelopeBoundaryTest cases cover outer size/depth, half envelopes, no r
 error echo and normal escaped/Arabic round-trip. Legacy raw without either marker remains
 accepted; unkeyed checksums remain recomputable. No initial file-read cap, strict all-field
 envelope typing or Android org.json compatibility certification is added.
+
+### Post-classification QA debt: explicit checksum-envelope field types
+
+Envelopes require numeric integral v1, String payload and a64-hex String SHA256. Optional
+ironman must be Boolean; optional CRC must be an integral Number in unsigned32-bit range,
+never coerced text/null/negative sentinel. SHA-only envelopes retain compatibility and
+hex case is ignored. Five SaveEnvelopeTypeTest cases cover those contracts. Legacy raw
+saves without envelope markers remain separate. This is envelope structural validation,
+not all-field save validation, authentication, or prevention of deliberate rehashing.
