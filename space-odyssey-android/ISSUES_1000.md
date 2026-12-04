@@ -1668,6 +1668,12 @@
 - أربعة RestoreFailureTest تغطي الوصف وحده بلاcache، malformed/checksum mismatch، استثناء المصدر، ثم إعادة محاولة ناجحة. اختبارات الاستعادة الصالحة السابقة باقية.
 - لا معاملة rollback عامة إذا دخل deserializeState حمولةJSON صالحة ثم فشل أثناء التطبيق؛ checksum ليس مصادقة ولا تحققاً كاملاً من مخطط الحفظ. لا تغطية كل فشل I/O أو استعادة Android، ولا معالجةUI شاملة لباقي مسارات الكتابة.
 
+### الدفعة التاسعة — إلغاء كل مؤشرات اللمس لا مؤشر واحد
+
+- **#999 (جزئي):** ACTION_CANCEL صار يحرر كل held inputs والمؤشرات والأزرار والمقبض قبل قراءة actionIndex حتى لو pointerCount صفر. فقد التركيز وانفصال View وبدء gesture جديد تشترك في مسار reset. سابقاً CANCEL كان يرفع معرفاً واحداً فقط.
+- TouchPointerTracker يتتبع IDs المقبولة لا event indices؛ الحركة/الرفع لمعرف غير مسجل لا يوجهان controls، والـghost المرفوض لا يسجل. أربعة اختبارات JVM لتسلسل معرفات غير متجاورة ورفض التكرار/المجهول والإلغاء وإعادة الاستخدام وclearHeldInputs المتزامن.
+- لا اختبار MotionEvent حقيقي/dispatch أو hit regions أو تبديل أصابع على نفس زر أو touchpad/device أو سعة لمس الأجهزة؛ السياسة والreset مختبران منفصلين، لا ادعاء instrumentation. debounce ومسار firstPointer للـghost يحتاجان مراجعة جهاز مستقلة.
+
 976. لا اختبارات آلية على جهاز (instrumentation) إطلاقاً.
 977. `runAutomatedTests` يُرجع «42 ناجح» رقماً مكتوباً يدوياً.
 978. `blackScreensDetected` ثابت صفر بلا فحص.

@@ -845,3 +845,14 @@ source exceptions and successful retry; previous valid snapshot restoration test
 This is not transactional rollback of a failure during deserializeState on structurally
 valid JSON, schema authentication, or Android disk/restore execution. Other I/O paths
 still require review. Public checksums remain corruption checks, not a trust boundary.
+
+### §13 ninth pass: whole-gesture touch cancellation
+
+HUD ACTION_CANCEL releases every tracked pointer/button and engine-held input before
+reading any action index. Focus loss, detach and a fresh ACTION_DOWN share that reset.
+TouchPointerTracker tracks accepted IDs, not event indices; unknown/ghost-rejected pointer
+moves/releases cannot route control updates. Four JVM tests cover nonsequential IDs,
+duplicate/unknown rejection, full cancellation/reuse and simultaneous engine input reset.
+These test the pure tracker and engine separately, not Android MotionEvent dispatch,
+hit regions, multi-finger same-button ownership or real hardware capacity. Ghost-origin
+tracking and command debounce still need independent device-level validation.

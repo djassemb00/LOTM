@@ -211,6 +211,7 @@ class GameHudView(
     private val btnContext = RectF()
     private var contextMode = ContextMode.NONE
 
+    private val touchPointers = TouchPointerTracker()
     private val pointerButtons = HashMap<Int, String>()
     private var lastSnapshot: HudSnapshot? = null
 
@@ -309,6 +310,7 @@ class GameHudView(
 
     override fun onDetachedFromWindow() {
         // (#86) Without this the view, and through it the activity, could never be collected.
+        releaseAllTouchInputs()
         GameEventBus.unregister(eventListener)
         removeCallbacks(frameInvalidateRunnable)
         super.onDetachedFromWindow()
@@ -317,14 +319,20 @@ class GameHudView(
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         if (!hasWindowFocus) {
-            pointerButtons.clear()
-            stickPointerId = -1
-            throttlePointerId = -1
-            lookPointerId = -1
-            stickKnobX = stickCenterX
-            stickKnobY = stickCenterY
-            engine.clearHeldInputs()
+            releaseAllTouchInputs()
         }
+    }
+
+    private fun releaseAllTouchInputs() {
+        touchPointers.cancel()
+        pointerButtons.clear()
+        firstPointerActive = false
+        stickPointerId = -1
+        throttlePointerId = -1
+        lookPointerId = -1
+        stickKnobX = stickCenterX
+        stickKnobY = stickCenterY
+        engine.clearHeldInputs()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -1696,6 +1704,13 @@ class GameHudView(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
+        // Cancellation applies to the entire gesture, even with zero pointers.
+        if (action == MotionEvent.ACTION_CANCEL) {
+            releaseAllTouchInputs()
+            return true
+        }
+        if (event.pointerCount <= 0 || event.actionIndex !in 0 until event.pointerCount) return true
+        if (action == MotionEvent.ACTION_DOWN) releaseAllTouchInputs()
         val idx = event.actionIndex
         val pid = event.getPointerId(idx)
 
@@ -1723,15 +1738,16 @@ class GameHudView(
 
         when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                handlePointerDown(pid, event.getX(idx), event.getY(idx))
+                if (touchPointers.down(pid)) handlePointerDown(pid, event.getX(idx), event.getY(idx))
             }
             MotionEvent.ACTION_MOVE -> {
                 for (i in 0 until event.pointerCount) {
-                    handlePointerMove(event.getPointerId(i), event.getX(i), event.getY(i))
+                    val movingId = event.getPointerId(i)
+                    if (touchPointers.contains(movingId)) handlePointerMove(movingId, event.getX(i), event.getY(i))
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_CANCEL -> {
-                handlePointerUp(pid)
+                if (touchPointers.up(pid)) handlePointerUp(pid)
             }
         }
         return true
