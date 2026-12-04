@@ -19247,14 +19247,20 @@ class GameEngine(
     /** (#906) Found or manage a squadron. */
     fun foundSquadron(nameAr: String, nameEn: String, tag: String): String {
         synchronized(stateLock) {
-            player.squadron.nameAr = nameAr.ifBlank { player.squadron.nameAr }
-            player.squadron.nameEn = nameEn.ifBlank { player.squadron.nameEn }
-            player.squadron.tag = tag.uppercase().take(4).ifBlank { "ORIW" }
+            val cleanAr = RegistrationInput.displayName(nameAr)
+            val cleanEn = RegistrationInput.displayName(nameEn)
+            val cleanTag = SquadronInput.tag(tag)
+            if (cleanAr == null || cleanEn == null || cleanTag == null) return Localization.text(language,
+                "مدخل كتيبة غير صالح: الاسم حتى48 نقطة ترميز بلا تحكم/تنسيق خفي؛ الوسم 1–4 حروف لاتينية أو أرقام",
+                "Invalid squadron input: names up to 48 code points without controls/hidden formatting; tag 1-4 ASCII letters or digits")
+            player.squadron.nameAr = cleanAr.ifBlank { player.squadron.nameAr }
+            player.squadron.nameEn = cleanEn.ifBlank { player.squadron.nameEn }
+            player.squadron.tag = cleanTag
             player.squadron.foundedDay = player.campaignDay
             return Localization.text(
                 language,
-                "تأسست الكتيبة [${player.squadron.tag}] ${player.squadron.nameAr} — ${player.squadron.members} عضواً، ${player.squadron.onlineMembers} متصلون الآن",
-                "Squadron founded [${player.squadron.tag}] ${player.squadron.nameEn} — ${player.squadron.members} members, ${player.squadron.onlineMembers} online"
+                "حُفظت كتيبة محلية [${player.squadron.tag}] ${player.squadron.nameAr} — لا خدمة عضوية أو حضور متصلة",
+                "Local squadron saved [${player.squadron.tag}] ${player.squadron.nameEn} — no connected membership or presence service"
             )
         }
     }

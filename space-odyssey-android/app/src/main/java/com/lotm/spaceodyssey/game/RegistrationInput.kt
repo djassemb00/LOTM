@@ -9,7 +9,10 @@ object RegistrationInput {
      * leading/trailing controls cannot silently pass. Format characters (including
      * bidi overrides and ZWJ) are intentionally rejected; ordinary Arabic is allowed.
      */
-    fun shipName(raw: String): String? {
+    fun shipName(raw: String): String? = displayName(raw)
+
+    /** Shared display-name policy for ship and local squadron metadata. */
+    fun displayName(raw: String): String? {
         if (raw.length > MAX_NAME_CODE_POINTS * 2 || forbidden(raw)) return null
         val value = raw.trim()
         if (value.codePointCount(0, value.length) > MAX_NAME_CODE_POINTS) return null

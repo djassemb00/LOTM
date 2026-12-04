@@ -733,3 +733,15 @@ sequences are deliberately not accepted. Blank fields retain prior values for co
 Four JVM tests cover the alphabet, boundaries, Unicode and atomic rejection/counter state.
 This is one local metadata path, not global input validation or sanitization of old saves;
 there is no identity/authentication claim or proof of painted-hull rendering.
+
+### §12 twelfth pass: atomic squadron metadata validation
+
+foundSquadron shares the 48-code-point display-name policy with registration, and uses
+SquadronInput for a maximum four raw ASCII letter/digit tag (outer spaces may be trimmed;
+internal spaces are invalid). Locale.ROOT uppercase avoids Turkish locale mutation. No
+silent truncation: all arguments validate before names, tag or founding day change.
+Blank names preserve existing values; a blank tag retains the historical ORIW fallback.
+Four SquadronInputTest cases cover atomic rejection, Arabic, alphabet/bounds, Turkish
+locale and fallback behavior. The success message explicitly describes local metadata,
+not online membership/presence. No global uniqueness, moderation, confusable protection,
+save migration or validation of goal/emblem fields is claimed.
