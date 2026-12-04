@@ -2186,6 +2186,7 @@ object SaveManager {
         // ladder and the range validator before a single field is applied, and
         // records what they actually did into the save-schema counters.
         val migration = SaveSchemaMigrations.migrate(JSONObject(json))
+        if (migration.downgradeBlocked) throw UnsupportedSaveSchemaException()
         val validation = SaveValidator.validateAndRepair(migration.root)
         val root = validation.root
         val player = engine.player

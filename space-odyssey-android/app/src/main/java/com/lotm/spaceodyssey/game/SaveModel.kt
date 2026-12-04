@@ -260,6 +260,9 @@ object AtomicSaveStore {
  * the JSON; unknown keys are dropped and counted (#762); a save from a NEWER
  * schema is refused rather than silently mangled (#786).
  */
+/** Explicit pre-mutation refusal, distinct from a failure during deserialization. */
+class UnsupportedSaveSchemaException : IllegalArgumentException("Save schema is newer than this app")
+
 object SaveSchemaMigrations {
 
     const val CURRENT_SCHEMA = 20

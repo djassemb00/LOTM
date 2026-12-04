@@ -19543,6 +19543,10 @@ class GameEngine(
                         "Cloud save is corrupt — checksum verification failed"
                     )
             }
+            // Reject future payloads before merge/conflict metadata changes.
+            if (SaveSchemaMigrations.migrate(JSONObject(remotePayload)).downgradeBlocked) {
+                return newerSaveRejected()
+            }
             // (§8, #744, #745) Merge per key by timestamp instead of comparing
             // two day counters and giving up.
             val outcome = CloudMerge.merge(
@@ -19554,7 +19558,7 @@ class GameEngine(
             slot.conflict = outcome.conflicts.isNotEmpty()
             if (outcome.conflicts.isNotEmpty()) player.cloudConflictCount += 1
             if (outcome.remoteWon) {
-                applyPayload(outcome.merged.toString())
+                if (!applyPayload(outcome.merged.toString())) return newerSaveRejected()
                 player.lastCloudSyncDay = slot.lastSyncDay
             }
             return Localization.text(
@@ -21746,12 +21750,21 @@ class GameEngine(
     )
 
     /** Applies a verified payload (envelope already unwrapped) to this engine. */
-    private fun applyPayload(payload: String) {
-        val settings = SaveManager.deserializeState(payload, this)
+    private fun applyPayload(payload: String): Boolean {
+        val settings = try {
+            SaveManager.deserializeState(payload, this)
+        } catch (_: UnsupportedSaveSchemaException) {
+            return false // Rejected before mutation, not a general transaction rollback.
+        }
         language = settings.language
         gyroEnabled = settings.gyroEnabled
         flightAssist = settings.flightAssist
+        return true
     }
+
+    private fun newerSaveRejected(): String = Localization.text(language,
+        "رُفض الحفظ: إصدار أحدث؛ حدّث التطبيق أولاً، لم تُطبّق الحمولة",
+        "Save rejected: newer schema; update the app first, payload not applied")
 
     fun ensureSaveSlots() {
         synchronized(stateLock) {
@@ -21839,7 +21852,7 @@ class GameEngine(
             // catalogue itself; keep current slot descriptors available even
             // when the embedded snapshot predates this slot write.
             val slotCatalogue = player.saveSlots.toList()
-            applyPayload(payload)
+            if (!applyPayload(payload)) return newerSaveRejected()
             player.saveSlots.clear()
             player.saveSlots.addAll(slotCatalogue)
             return Localization.text(
@@ -21894,7 +21907,7 @@ class GameEngine(
                     // The snapshot predates its own history entry. Preserve
                     // the live history and mark the restored item afterwards.
                     val history = player.autoSaveHistory.toList()
-                    applyPayload(payload)
+                    if (!applyPayload(payload)) return newerSaveRejected()
                     player.autoSaveHistory.clear()
                     player.autoSaveHistory.addAll(history)
                     player.autoSaveHistory.firstOrNull { it.id == last.id }?.restored = true
@@ -21960,7 +21973,10 @@ class GameEngine(
                     "❌ Invalid backup file — your save is untouched"
                 )
             }
-            applyPayload(payload)
+            if (!applyPayload(payload)) {
+                backup.lastImportValid = false
+                return newerSaveRejected()
+            }
             backup.lastImportValid = true
             backup.importedCount += 1
             backup.lastSizeKb = (json.length / 1024).coerceAtLeast(1)
@@ -22642,7 +22658,7 @@ class GameEngine(
                     // Like auto-save history, this catalogue entry is created
                     // after the payload snapshot and must survive restoration.
                     val catalogue = player.restorePoints.toList()
-                    applyPayload(payload)
+                    if (!applyPayload(payload)) return newerSaveRejected()
                     player.restorePoints.clear()
                     player.restorePoints.addAll(catalogue)
                     player.restorePoints.firstOrNull { it.id == point.id }?.used = true

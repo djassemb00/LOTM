@@ -920,3 +920,14 @@ copy; a null source result still falls back to cache by the existing contract. T
 save catch also now encloses snapshot creation. Three StorageReadFailureTest cases cover
 slot read failure/retry, prototype metadata/merge invariance, and null fallback semantics.
 No cache freshness, device execution or rollback during payload deserialization is claimed.
+
+### Post-classification QA debt: refuse future schema before mutation
+
+SaveManager.deserializeState now throws UnsupportedSaveSchemaException immediately on
+downgradeBlocked, before validation/counter/gameplay mutation. The engine application
+helper translates only this known pre-mutation refusal to failure, and slot/recovery/
+import paths do not consume descriptors or increment success counts. Import marks its
+validity flag false. Prototype-copy merge preflights the remote schema before conflict
+metadata updates. Four FutureSaveRejectionTest cases cover direct loading and all those
+entry paths. This is not general exception swallowing/rollback during deserialization,
+a complete JSON type/schema validator or real historical-release compatibility evidence.
