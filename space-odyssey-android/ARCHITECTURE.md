@@ -856,3 +856,12 @@ duplicate/unknown rejection, full cancellation/reuse and simultaneous engine inp
 These test the pure tracker and engine separately, not Android MotionEvent dispatch,
 hit regions, multi-finger same-button ownership or real hardware capacity. Ghost-origin
 tracking and command debounce still need independent device-level validation.
+
+### §13 tenth pass: report Debug JVM coverage before defining a gate
+
+Android debug unit-test coverage is enabled and a JacocoReport task (tool0.8.12) consumes
+the Debug execution data and compiled main Kotlin/Java classes. Generated R/Manifest/
+BuildConfig are excluded. XML/HTML are uploaded with test evidence; CI checks XML exists
+and is nonempty. No percentage baseline or regression threshold is invented. TESTING.md
+explains tool scope and stub/device limitations. Release-filter execution, instrumentation,
+UI acceptance and performance are not represented by this Debug line-coverage report.

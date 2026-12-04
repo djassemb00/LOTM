@@ -1,4 +1,5 @@
 plugins {
+    jacoco
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
@@ -26,6 +27,7 @@ android {
             )
         }
         debug {
+            enableUnitTestCoverage = true
             isDebuggable = true
         }
     }
@@ -55,4 +57,27 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+}
+
+// Debug JVM coverage only: no instrumentation, release-filter or device claims.
+jacoco {
+    toolVersion = "0.8.12"
+}
+
+tasks.register<JacocoReport>("debugJvmCoverageReport") {
+    dependsOn("testDebugUnitTest")
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+        csv.required.set(false)
+    }
+    val excluded = listOf("**/R.class", "**/R$*.class", "**/BuildConfig.*", "**/Manifest*.*")
+    classDirectories.setFrom(
+        fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/debug")) { exclude(excluded) },
+        fileTree(layout.buildDirectory.dir("intermediates/javac/debug/compileDebugJavaWithJavac/classes")) { exclude(excluded) }
+    )
+    sourceDirectories.setFrom(files("src/main/java"))
+    executionData.setFrom(fileTree(layout.buildDirectory) {
+        include("outputs/unit_test_code_coverage/debugUnitTest/*.exec", "jacoco/testDebugUnitTest.exec")
+    })
 }

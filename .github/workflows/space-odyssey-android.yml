@@ -62,6 +62,12 @@ jobs:
       - name: Summarize actual Debug JVM execution
         run: python3 scripts/summarize_junit.py app/build/test-results/testDebugUnitTest --label "Debug JVM" --summary "$GITHUB_STEP_SUMMARY"
 
+      - name: Measure Debug JVM coverage (report only)
+        run: |
+          gradle :app:debugJvmCoverageReport --no-daemon --console=plain --stacktrace
+          test -s app/build/reports/jacoco/debugJvmCoverageReport/debugJvmCoverageReport.xml
+          echo 'Debug JVM JaCoCo XML/HTML attached as test evidence. Report only: no coverage-regression gate, device execution or behavioral-completeness claim.' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Verify release developer-tool boundary and build unsigned release
         run: |
           set -o pipefail
@@ -87,6 +93,7 @@ jobs:
           path: |
             space-odyssey-android/app/build/test-results/
             space-odyssey-android/app/build/reports/tests/
+            space-odyssey-android/app/build/reports/jacoco/
             space-odyssey-android/app/build/reports/lint-results*
 
       - name: Record release dependency and asset inventory

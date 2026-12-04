@@ -1674,6 +1674,11 @@
 - TouchPointerTracker يتتبع IDs المقبولة لا event indices؛ الحركة/الرفع لمعرف غير مسجل لا يوجهان controls، والـghost المرفوض لا يسجل. أربعة اختبارات JVM لتسلسل معرفات غير متجاورة ورفض التكرار/المجهول والإلغاء وإعادة الاستخدام وclearHeldInputs المتزامن.
 - لا اختبار MotionEvent حقيقي/dispatch أو hit regions أو تبديل أصابع على نفس زر أو touchpad/device أو سعة لمس الأجهزة؛ السياسة والreset مختبران منفصلين، لا ادعاء instrumentation. debounce ومسار firstPointer للـghost يحتاجان مراجعة جهاز مستقلة.
 
+### الدفعة العاشرة — تقرير تغطية Debug JVM لا حد نجاح اعتباطي
+
+- **#993 (تنفيذ تقرير/جزئي):** JaCoCo0.8.12 مع enableUnitTestCoverage في debug ومهمةdebugJvmCoverageReport لإخراج XML/HTML من main Kotlin/Java باستثناءR/Manifest/BuildConfig المولدة. CI يطلبXML غير فارغ ويرفع التقرير ضمن test-evidence.
+- **#992 (باقٍ):** لا threshold أو مقارنةbaseline في هذه الدفعة؛ القياس أولاً ولا اعتماد لاختبار سلوكي من نسبة أسطر. نطاق Debug فقط لا instrumentation أو Release. TESTING.md يوثق الأوامر والنطاق وقيودstubs والأدلة.
+
 976. لا اختبارات آلية على جهاز (instrumentation) إطلاقاً.
 977. `runAutomatedTests` يُرجع «42 ناجح» رقماً مكتوباً يدوياً.
 978. `blackScreensDetected` ثابت صفر بلا فحص.
