@@ -833,3 +833,15 @@ Live gameplay is not rolled back. No disk rollback is possible if a sink partly 
 then throws, and this is not multi-file atomicity/device I/O verification. Other shared
 storePayload callers (autosave/restore/schema) still need their own recovery/UI review;
 they may propagate failures, rather than silently treating a false commit as success.
+
+### §13 eighth pass: restoration requires a readable verified payload
+
+Auto-save rollback and restore-point recovery no longer fall back to day-only or
+credits/hull-only summary mutation when the payload is missing/corrupt/unreadable.
+They report failure and preserve live gameplay and the unconsumed history/point.
+Source read exceptions are caught for these two paths. Four RestoreFailureTest cases
+cover missing cache on a descriptor-only engine, malformed/checksum-mismatched payloads,
+source exceptions and successful retry; previous valid snapshot restoration tests remain.
+This is not transactional rollback of a failure during deserializeState on structurally
+valid JSON, schema authentication, or Android disk/restore execution. Other I/O paths
+still require review. Public checksums remain corruption checks, not a trust boundary.

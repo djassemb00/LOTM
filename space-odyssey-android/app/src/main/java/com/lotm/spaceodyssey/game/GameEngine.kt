@@ -21856,7 +21856,7 @@ class GameEngine(
         synchronized(stateLock) {
             val last = player.autoSaveHistory.filter { !it.restored }.maxByOrNull { it.id }
                 ?: return Localization.text(language, "لا يوجد حفظ تلقائي للتراجع", "No auto-save to roll back to")
-            val envelope = readPayload("autosave_${last.id}")
+            val envelope = try { readPayload("autosave_${last.id}") } catch (_: Exception) { null }
             if (envelope != null) {
                 val payload = when (val v = SaveIntegrity.verify(envelope)) {
                     is SaveIntegrity.VerifyResult.Ok -> v.payload
@@ -21878,14 +21878,9 @@ class GameEngine(
                     )
                 }
             }
-            // Payload missing or corrupt: fall back to the day-only rollback.
-            last.restored = true
-            player.campaignDay = last.day
-            return Localization.text(
-                language,
-                "↩ استُعيد الحفظ التلقائي ليوم ${last.day} (${last.reasonAr})",
-                "↩ Rolled back to the auto-save from day ${last.day} (${last.reasonEn})"
-            )
+            return Localization.text(language,
+                "فشلت الاستعادة: حمولة الحفظ التلقائي مفقودة أو تالفة أو غير قابلة للقراءة؛ لم تتغير الحالة",
+                "Restore failed: auto-save payload missing, corrupt or unreadable; state unchanged")
         }
     }
 
@@ -22592,7 +22587,7 @@ class GameEngine(
         synchronized(stateLock) {
             val point = player.restorePoints.filter { !it.used }.maxByOrNull { it.id }
                 ?: return Localization.text(language, "لا توجد نقطة استعادة", "No restore point available")
-            val envelope = readPayload("restore_${point.id}")
+            val envelope = try { readPayload("restore_${point.id}") } catch (_: Exception) { null }
             if (envelope != null) {
                 val payload = when (val v = SaveIntegrity.verify(envelope)) {
                     is SaveIntegrity.VerifyResult.Ok -> v.payload
@@ -22614,14 +22609,9 @@ class GameEngine(
                     )
                 }
             }
-            point.used = true
-            player.credits = point.credits
-            player.hull = player.maxHull() * (point.hullPct / 100f)
-            return Localization.text(
-                language,
-                "↩ عُدت إلى ${point.labelAr} (${point.reasonAr}) — رصيدك وهيكلك محفوظان",
-                "↩ Restored to ${point.labelEn} (${point.reasonEn}) — credits and hull preserved"
-            )
+            return Localization.text(language,
+                "فشلت الاستعادة: حمولة نقطة الاستعادة مفقودة أو تالفة أو غير قابلة للقراءة؛ لم تتغير الحالة",
+                "Restore failed: restore-point payload missing, corrupt or unreadable; state unchanged")
         }
     }
 
