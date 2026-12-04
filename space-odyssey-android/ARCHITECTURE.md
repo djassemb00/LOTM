@@ -778,3 +778,15 @@ coverage. An always-run artifact step preserves raw XML/HTML/lint reports when a
 including after failure. Release failure annotations now read release XML rather than the
 Debug directory. No coverage percentage, coverage regression gate or device test is added.
 GitHub artifact retention is finite; archive evidence separately when needed for release.
+
+### §13 third pass: bounded procedural-generation contracts
+
+GalaxyGenerationContractTest adds five JVM cases over six fixed signed-coordinate
+sectors and twelve generated systems: repeatable summary/structural fingerprints after
+interleaved calls, within-sector finite coordinates, per-sector unique star seeds, positive
+stellar dimensions/mass/temperature, nonempty names, unique planet IDs and valid positive
+planet radii/orbits, stations, and independent mutable planet lists. Deliberately empty
+outside-galaxy sectors are distinguished from a built system missing a valid star.
+The older broad galaxy test remains. These are selected-field same-runtime comparisons,
+not a cross-version golden, exhaustive seed/collision proof, physical orbit-intersection
+check, all-field determinism contract, or renderer test. No generation code is changed.
