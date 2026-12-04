@@ -865,3 +865,11 @@ BuildConfig are excluded. XML/HTML are uploaded with test evidence; CI checks XM
 and is nonempty. No percentage baseline or regression threshold is invented. TESTING.md
 explains tool scope and stub/device limitations. Release-filter execution, instrumentation,
 UI acceptance and performance are not represented by this Debug line-coverage report.
+
+### §13 eleventh pass: validate coverage evidence contents
+
+summarize_coverage.py replaces the nonempty-file check with JaCoCo root/class/source
+and LINE/INSTRUCTION counter checks. Missing, duplicate, negative, zero-total or zero-
+executed metrics fail; the actual line ratio and scope warning go into the CI summary.
+Five Python tests exercise evidence validation. This remains a report sanity guard, not
+a minimum percentage, cross-commit ratchet, assertion quality or device-coverage gate.

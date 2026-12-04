@@ -17,8 +17,9 @@ BuildConfig). The tool may filter synthetic/compiler code; covered lines are not
 proof of assertions, feature acceptance or security. Tests and Android resources are
 not coverage targets. Report source roots point to src/main/java (which contains Kotlin).
 
-CI requires a nonempty XML report so missing instrumentation is not silently reported
-as success, and attaches the report to SpaceOdyssey3D-test-evidence. It does NOT set a
+CI parses the XML report, requires classes/source files and positive executed LINE and
+INSTRUCTION counters, rejects negative/duplicate/missing counters, and summarizes actual
+covered/total lines so a nonempty but empty-evidence report is not silently accepted, and attaches the report to SpaceOdyssey3D-test-evidence. It does NOT set a
 minimum percentage or compare against a previous commit. #992 remains open until a
 reviewed baseline/scope and regression policy are defined; do not pick an arbitrary
 threshold solely to make the build green. Any source-scope change must be reviewed.

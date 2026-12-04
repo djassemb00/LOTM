@@ -65,8 +65,7 @@ jobs:
       - name: Measure Debug JVM coverage (report only)
         run: |
           gradle :app:debugJvmCoverageReport --no-daemon --console=plain --stacktrace
-          test -s app/build/reports/jacoco/debugJvmCoverageReport/debugJvmCoverageReport.xml
-          echo 'Debug JVM JaCoCo XML/HTML attached as test evidence. Report only: no coverage-regression gate, device execution or behavioral-completeness claim.' >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/summarize_coverage.py app/build/reports/jacoco/debugJvmCoverageReport/debugJvmCoverageReport.xml --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Verify release developer-tool boundary and build unsigned release
         run: |

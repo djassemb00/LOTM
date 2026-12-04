@@ -1679,6 +1679,12 @@
 - **#993 (تنفيذ تقرير/جزئي):** JaCoCo0.8.12 مع enableUnitTestCoverage في debug ومهمةdebugJvmCoverageReport لإخراج XML/HTML من main Kotlin/Java باستثناءR/Manifest/BuildConfig المولدة. CI يطلبXML غير فارغ ويرفع التقرير ضمن test-evidence.
 - **#992 (باقٍ):** لا threshold أو مقارنةbaseline في هذه الدفعة؛ القياس أولاً ولا اعتماد لاختبار سلوكي من نسبة أسطر. نطاق Debug فقط لا instrumentation أو Release. TESTING.md يوثق الأوامر والنطاق وقيودstubs والأدلة.
 
+### الدفعة الحادية عشرة — صحة دليل التغطية لا وجود XML فقط
+
+- **#993 (تقوية القياس):** summarize_coverage.py يقرأ تقريرJaCoCo ويطلب فئات وملفات مصدر وعدادَيLINE/INSTRUCTION مع تنفيذ موجب، ويرفض counters سالبة أو مكررة أو مفقودة. يعرض covered/total والنسبة الفعلية في ملخصCI دون رقم ثابت.
+- خمسة اختبارات Python تشمل XML غير فارغ بلا دليل، انعدام التنفيذ، malformed/missing، والعدادات الفاسدة. فحص السلامة ليس threshold لجودة التغطية أو مقارنةbaseline؛ #992 باقٍ.
+- تعذر تنزيلartifact السابق في هذه البيئة بسبب قيود الوصول إلى مخزنGitHub الخارجي؛ لا نسبة مستنتجة منه. القراءة والتحقق من التقرير الفعلي يجريان فيCI ويظهران في ملخصه.
+
 976. لا اختبارات آلية على جهاز (instrumentation) إطلاقاً.
 977. `runAutomatedTests` يُرجع «42 ناجح» رقماً مكتوباً يدوياً.
 978. `blackScreensDetected` ثابت صفر بلا فحص.
