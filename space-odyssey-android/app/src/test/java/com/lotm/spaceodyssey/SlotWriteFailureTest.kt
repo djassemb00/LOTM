@@ -10,7 +10,7 @@ class SlotWriteFailureTest {
 
     @Test fun failedFirstWriteDoesNotMarkSlotUsedOrClaimSuccess() {
         val e = engine()
-        val slot = e.player.saveSlots.first()
+        val slot = e.player.saveSlots.first { !it.used }
         val checksum = slot.checksum
         e.slotPayloadSink = { _, _ -> throw IllegalStateException("simulated storage failure") }
         val result = e.saveToSlot(slot.index)
