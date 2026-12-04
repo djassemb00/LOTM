@@ -1746,7 +1746,7 @@
 
 ### مسارR02 — أساسAndroidinstrumentation لاcodecإضافي
 
-- **#976 (تنفيذأساس/ينتظردليلالتشغيل):** ثلاثةAndroidFoundationTest لتفضيلاتالموافقةالحقيقيةومسحالـfatal، وخانةحفظبينمحركينبمخزنAndroid، ودورةActivityScenarioإيقاف/استئناف/إعادةإنشاء. أضيفrunner/dependencies ومهمةمحاكيAPI29/KVM/softwareGPUفيCIمستقلةبعدJVM/build.
+- **#976 (تنفيذأساس/ينتظردليلالتشغيل):** ثلاثةAndroidFoundationTest لتفضيلاتالموافقةالحقيقيةومسحالـfatal، وخانةحفظبينمحركينبمخزنAndroid، ودورةActivityScenarioإيقاف/استئناف/إعادةإنشاء. أضيفrunner/dependencies ومهمةمحاكيAPI29/KVM/softwareGPUفيCIمستقلةبالتوازي معJVM/build.
 - المهمةتطلب3testcasesمنفذةغيرskippedوترفعتقاريرAndroidحتىعندالفشلإنوجدت. لايستنتجالنجاحمنAPKأوتجميعالاختبارات؛ راجعمهمةالمحاكيلـSHAالمحدد.
 - ليستاختباراتصورأوأداءأوprocessdeathأوفشلcommitأوجهازفعلي/مصفوفةAPIs؛ R02ليسإغلاقاًلباقيR03–R12، وتنشرمهمةDebugالقديمةقبلنتيجةالمحاكيولاتمثلموافقةجودة.
 

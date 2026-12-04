@@ -7,9 +7,10 @@ gradle :app:connectedDebugAndroidTest --no-daemon --console=plain --stacktrace >
 result=$?
 tail -90 "$log"
 if [ "$result" -ne 0 ]; then
-  grep -E '(^e: |What went wrong|Execution failed|FAILED|Exception|Caused by:|> .*)' "$log" | tail -25 | sed 's/^/::error::Android Gradle /' || true
   python3 - <<'PY'
 import pathlib, xml.etree.ElementTree as E
+text = '\n'.join(pathlib.Path('app/build/reports/android-foundation/gradle.log').read_text(errors='replace').splitlines()[-100:])[-10000:]
+print('::error::Android Gradle failure tail ' + text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))
 for p in pathlib.Path('app/build/outputs/androidTest-results').rglob('*.xml'):
     try:
         root = E.parse(p).getroot()

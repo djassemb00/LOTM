@@ -1008,7 +1008,7 @@ README and QA/security reviews link to the plan; runtime code and test scope are
 
 Three AndroidJUnit4 tests exercise Android SharedPreferences consent/clear, real slot
 persistence with separate engines, and MainActivity pause/resume/recreation. An isolated
-API29 emulator CI job follows the JVM/build job, requires actual testcase evidence and
+API29 emulator CI job runs alongside the JVM/build job, requires actual testcase evidence and
 uploads XML/HTML even on failure when available. No runtime code changes. Execution
 status must come from that job, not the presence of runner/dependencies or test APK.
 This is software-graphics emulator smoke, not real-GPU/performance/device-matrix approval,
