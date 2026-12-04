@@ -745,3 +745,12 @@ Four SquadronInputTest cases cover atomic rejection, Arabic, alphabet/bounds, Tu
 locale and fallback behavior. The success message explicitly describes local metadata,
 not online membership/presence. No global uniqueness, moderation, confusable protection,
 save migration or validation of goal/emblem fields is claimed.
+
+### §12 classification checkpoint (not security sign-off)
+
+All 25 findings now have explicit status: 3 fixed, 6 claim corrections, 9 partial,
+3 documented, 4 debt. SECURITY_RELEASE_REVIEW.md lists unchecked device, consent-write
+failure, merged-manifest, restore, deletion, input, legal and license gates. Three source
+backup contract tests freeze the two-store include-only policy in legacy/cloud/transfer
+rules and reject privacy/fatal preference additions and parent excludes. These guard
+configuration drift, not Android backup execution, secure erasure or OEM behavior.

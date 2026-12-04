@@ -1,0 +1,58 @@
+# بوابات مراجعة الإصدار / Security & privacy release review
+
+## Status
+
+تصنيف القسم12 مكتمل؛ الاعتماد الأمني/القانوني غير مكتمل. هذه قائمة تحقق للتنفيذ
+والأدلة المطلوبة، وليست شهادة أو إقراراً بأن العناصر أدناه ناجحة.
+
+Section 12's 25 findings are classified, not all resolved: 3 fixed, 6 claim corrections,
+9 partial, 3 documented design choices/guidance and 4 outstanding debts. Source/JVM tests
+and successful unsigned release assembly do not establish store or security approval.
+
+## Required evidence before broader readiness claims
+
+- [ ] **Consent on device (#966/#969):** first install is off; enable/restart/disable,
+  failed SharedPreferences commit, process death and restore leave controls consistent.
+  Record Android version/device, exact build SHA and expected/observed state. Current
+  setters do not expose commit success to the UI; this remains a failure-mode review.
+- [ ] **Fatal handling (#968/#971):** opt-out writes no app-owned record; opt-in writes
+  only allowlisted category/time; legacy malformed/expired records are purged. Verify
+  previous Android handler delegation on real crashes, including low-memory failures.
+- [ ] **Logging (#968):** inspect a non-debuggable release's actual logcat with consent
+  off/on and inspect retained ring contents. Inventory direct/third-party/OS logging.
+  Debug detail is intentional and must not be sold as equivalent to release privacy.
+- [ ] **External entry (#954):** explicit cold/singleTop launches with extras, data,
+  ClipData and unusual parcelables do not import state, toggle consent/debug or route
+  URLs. Examine the *merged* release manifest, not just the checked-in source manifest.
+- [ ] **Backup/restore (#952/#953):** pre-Android12 backup plus Android12+ cloud/device
+  transfer include only the two progress stores and exclude consent/fatal records.
+  Test actual restore behavior across supported devices; this is not backup erasure.
+- [ ] **Full erasure (#970):** define a user-confirmed local wipe spanning progress,
+  slots and preferences, handle failed writes and reload/process restart; document
+  what cannot be erased (older copies/OS backups/system logs). No complete flow exists.
+- [ ] **Inputs (#956):** enumerate remaining names/chat/goals/emblems and save imports,
+  define per-field rules, then test rejection before mutation and Arabic/Unicode UX.
+  Current checks do not cover all fields, moderation, confusables or hostile save files.
+- [ ] **Threat model (#959/#960/#962):** do not market public checksums/local boards as
+  anti-cheat, authentication or encryption. Define any future server/secret management
+  separately. Current saves are editable and legacy raw payloads remain accepted.
+- [ ] **Retention (#971):** define progress/slot lifetime and deletion scope. Fatal
+  expiry runs at launch/read, not while closed; engine reasons are session-local, not
+  a timed archive. Document these distinctions in any final policy.
+- [ ] **Legal/store (#963/#974):** accountable human review of privacy policy, Data
+  safety answers, audience/children decisions and actual distributed configuration.
+  No analytics/upload backend is configured now; re-review whenever that changes.
+- [ ] **Licenses (#975):** close THIRD_PARTY_REVIEW.md evidence and notices gaps,
+  including transitive libraries, CC-BY attribution and asset-specific source rights.
+
+## Existing checks and their limits
+
+CI runs Debug JVM tests, the release-specific SecurityReleaseTest, release assembly/lint,
+source manifest/backup contract tests and credit coverage checks. The release test filter
+is not a complete release-flavor test suite. Provenance artifacts record resolved runtime
+dependencies and asset hashes, not license clearance or vulnerability scanning.
+
+For each unchecked gate, attach reproducible steps, exact SHA, environment and observed
+results with sensitive test data removed. Leave it unchecked when evidence is absent;
+never infer completion from a green APK build. See ISSUES_1000.md for per-item status,
+ARCHITECTURE.md for implementation passes, and SECURITY_AND_DATA.md for user guidance.
