@@ -68,15 +68,20 @@ object SaveIntegrity {
         data class Malformed(val reason: String) : VerifyResult()
     }
 
+    // A UTF-8 payload can expand up to sixfold when JSON-escaped, plus metadata.
+    const val MAX_ENVELOPE_BYTES = SaveSizeCap.MAX_BYTES * 6 + 4096
+
     fun verify(raw: String): VerifyResult {
-        val trimmed = raw.trim()
-        if (!trimmed.startsWith("{")) return VerifyResult.Malformed("not a JSON object")
         val obj = try {
-            JSONObject(trimmed)
-        } catch (e: Exception) {
-            return VerifyResult.Malformed("unparseable: ${e.message}")
+            SavePayloadInput.parseObject(raw, MAX_ENVELOPE_BYTES)
+        } catch (_: MalformedSavePayloadException) {
+            return VerifyResult.Malformed("unreadable or oversized/deep save object")
         }
-        if (!obj.has("sha256") || !obj.has("payload")) {
+        val trimmed = raw.trim()
+        if (obj.has("sha256") != obj.has("payload")) {
+            return VerifyResult.Malformed("incomplete checksum envelope")
+        }
+        if (!obj.has("sha256") && !obj.has("payload")) {
             // A raw save from before envelopes existed: no signature to check.
             return VerifyResult.LegacyUnsigned(trimmed)
         }
@@ -277,10 +282,10 @@ class MalformedSavePayloadException : IllegalArgumentException("Save payload is 
 object SavePayloadInput {
     const val MAX_DEPTH = 64
 
-    fun parseObject(payload: String): JSONObject {
+    fun parseObject(payload: String, maxBytes: Int = SaveSizeCap.MAX_BYTES): JSONObject {
         // UTF-16 length is a cheap allocation-free lower bound for valid UTF-8 text.
-        if (payload.length > SaveSizeCap.MAX_BYTES ||
-            payload.toByteArray(StandardCharsets.UTF_8).size > SaveSizeCap.MAX_BYTES) {
+        if (payload.length > maxBytes ||
+            payload.toByteArray(StandardCharsets.UTF_8).size > maxBytes) {
             throw MalformedSavePayloadException()
         }
         var depth = 0

@@ -962,3 +962,14 @@ and Inflater.end remains in finally. Five JVM tests cover exact byte limit, comp
 expansion over limit, Arabic UTF-8 boundaries, encoded length, corruption/truncation and
 valid empty text. This is per-call buffering, not aggregate memory/file-read/CPU bounds,
 schema validity, authentication or an input limit on compressToText itself.
+
+### Post-classification QA debt: bounded outer envelope verification
+
+SaveIntegrity.verify uses the bounded depth64 object parser with an outer limit of
+6*2MiB+4096 bytes, allowing JSON escape expansion of supported inner text plus metadata.
+Checks precede trim/parse; parser details are replaced with a fixed reason. Exactly one
+of sha256/payload is rejected as an incomplete envelope, not accepted as legacy raw.
+Five SaveEnvelopeBoundaryTest cases cover outer size/depth, half envelopes, no raw parser
+error echo and normal escaped/Arabic round-trip. Legacy raw without either marker remains
+accepted; unkeyed checksums remain recomputable. No initial file-read cap, strict all-field
+envelope typing or Android org.json compatibility certification is added.
