@@ -892,3 +892,13 @@ RecoveryWriteFailureTest cases cover first failure, failure at the 10/6 entry li
 and retries yielding restorable snapshots. Cache updates still follow external writes.
 No rollback of partially completed external writes or Android failure execution is
 claimed; schema/cloud callers and failures mid-deserialization remain separate work.
+
+### Post-classification QA debt: pre-migration backup failure (#990)
+
+migrateSaveSchema commits its backup before increasing backupsCreated or touching probe
+counters. Snapshot/sink failure returns an explicit error; negative/exhausted Int backup
+counters are rejected before writes. Three MigrationBackupFailureTest cases verify
+counter invariance, retry numbering and a verifiable stored envelope. The function probes
+a current snapshot stamped with a requested version; it is not an external-file import
+or an applied world migration. Actual load migration remains in SaveManager. No external
+partial-write rollback, authentication or Android device execution is implied.

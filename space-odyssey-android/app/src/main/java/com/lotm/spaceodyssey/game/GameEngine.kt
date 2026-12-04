@@ -22155,10 +22155,22 @@ class GameEngine(
     fun migrateSaveSchema(incomingVersion: Int, corruptedFields: Int = 0): String {
         synchronized(stateLock) {
             val schema = player.saveSchema
-            // (§8) A real signed backup of the current state comes first.
-            val backup = snapshotPayload()
-            schema.backupsCreated += 1
-            storePayload("backup_${schema.backupsCreated}", backup)
+            // Backup completion precedes counters/probe work. The envelope has
+            // public checksums, not an authentication signature.
+            if (schema.backupsCreated < 0 || schema.backupsCreated == Int.MAX_VALUE) {
+                return Localization.text(language,
+                    "فشل النسخ قبل فحص الترحيل: عداد النسخ غير صالح أو بلغ الحد",
+                    "Pre-migration backup failed: backup counter invalid or at capacity")
+            }
+            val nextBackup = schema.backupsCreated + 1
+            val backup = try {
+                snapshotPayload().also { storePayload("backup_$nextBackup", it) }
+            } catch (_: Exception) {
+                return Localization.text(language,
+                    "فشل النسخ قبل فحص الترحيل؛ لم تتغير عدادات الترحيل",
+                    "Pre-migration backup failed; migration counters unchanged")
+            }
+            schema.backupsCreated = nextBackup
             // Run the real ladder over a snapshot stamped with the incoming
             // version, so the step count and dropped keys are measured.
             val probe = JSONObject(snapshotRawJson())
