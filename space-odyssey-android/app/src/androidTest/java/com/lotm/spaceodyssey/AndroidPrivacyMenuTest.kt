@@ -87,6 +87,15 @@ class AndroidPrivacyMenuTest {
         traceTarget(label)
         inputTrace.add("NODE $label bounds=$bounds display=${device.displayWidth}x${device.displayHeight} rotation=${device.displayRotation}")
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val inputState = automation.executeShellCommand("dumpsys input").use { fd ->
+            java.io.FileInputStream(fd.fileDescriptor).bufferedReader().use { it.readText() }
+        }
+        context.getExternalFilesDir(null)?.let { folder ->
+            java.io.File(folder, "privacy-input-before-${SystemClock.uptimeMillis()}.txt").writeText(inputState)
+        }
+        inputTrace.add(inputState.lineSequence().filter {
+            it.contains("spaceodyssey") || it.contains("Viewport") || it.contains("FocusedWindow")
+        }.joinToString("\n").takeLast(1800))
         val downTime = SystemClock.uptimeMillis()
         fun inject(action: Int): Boolean {
             val event = android.view.MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action,
