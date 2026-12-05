@@ -60,3 +60,14 @@ For each unchecked gate, attach reproducible steps, exact SHA, environment and o
 results with sensitive test data removed. Leave it unchecked when evidence is absent;
 never infer completion from a green APK build. See ISSUES_1000.md for per-item status,
 ARCHITECTURE.md for implementation passes, and SECURITY_AND_DATA.md for user guidance.
+
+### R03/R04 emulator evidence extension (not closure)
+
+CI47486372563 at9fb40b6 passed six Android test methods on each of API29/API35,
+plus JVM/coverage/build. New cases cover persisted malformed slot rejection despite a
+warm cache, restored valid bytes, crash retention/type/legacy-field cleanup, and opt-out
+clearing crash preferences without deleting the exact saved slot payload. Details and
+limits: [ANDROID_FOUNDATION_STATUS.md](ANDROID_FOUNDATION_STATUS.md).
+No runtime storage/privacy behavior changed. No process-death/full-disk/failed Android
+commit, forensic deletion, consent UI or complete deletion inventory is claimed; R03/R04
+remain open. The original three-method result is historical, superseded by six per API.

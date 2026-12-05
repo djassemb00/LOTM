@@ -1,5 +1,36 @@
 # Android foundation execution status (R02)
 
+## Latest extension — R03/R04 Android storage and privacy evidence
+
+Successful CI: https://github.com/djassemb00/LOTM/actions/runs/47486372563
+Tested commit: `9fb40b6cfc6ad2d79b67375b9db5ca98d5a2e5dc`.
+Six Android test methods passed on each of API29 and API35, with the XML evidence
+minimum raised to six; JVM/coverage/build also passed. Same emulator configurations
+and artifact names as below. No runtime storage/privacy code changed in this batch.
+
+Added real Android SharedPreferences cases:
+
+- After a successful slot write warms the engine cache, replace slot_1 with a malformed
+  envelope via commit. Load rejects it and preserves sentinel credits instead of using
+  the cached good snapshot. Restoring original persisted bytes allows a successful load.
+- With consent enabled and a fixed clock, a valid category just inside retention survives;
+  exact retention boundary, zero/future timestamps, legacy thread field, wrong category
+  field type and wrong timestamp type clear all owned crash preferences.
+- Disabling diagnostics clears all owned crash preference keys but preserves exact slot
+  payload bytes and the slot remains loadable with the saved credits.
+
+Bounds: corruption rejection asserts credits, not a deep whole-world equality check.
+The test deliberately corrupts preferences in-process; it does not simulate filesystem
+corruption, full disk, a failed SharedPreferences commit, abrupt process death or a
+power loss. A new engine/context is not a new Android process. Preference clear is not
+forensic secure erasure of flash, OS backups or Logcat. No UI consent/accessibility or
+production fatal-handler invocation is established. R03 and R04 remain open/partial.
+
+Next R03 evidence: Android legacy/main-save recovery and process-death durability with
+an explicit test protocol; keep failed-commit injection distinct from actual disk faults.
+Next R04 evidence: consent UI/restart behavior and a full deletion inventory/semantics,
+including game-save diagnostics and backup policy. Do not equate opt-out with delete-all.
+
 ## Current result — foundation passes on two emulator APIs
 
 Successful CI: https://github.com/djassemb00/LOTM/actions/runs/47484407413

@@ -94,3 +94,11 @@ to close device-save failure testing. Rendering, performance/soak, behavioral/co
 regression, accessibility/localization, legal/license evidence and signed release acceptance
 remain separate gates. All gate closures require reproducible evidence for an exact build;
 no release approval or human sign-off is asserted here.
+
+### تقدمR03/R04 — دليلجزئيبعدنواةR02
+
+CI47486372563 عند9fb40b6 ناجح: ستةاختباراتAndroidلكلمنAPI29و35، معJVM/build.
+أُضيفتجربةفسادحمولةSharedPreferencesمعcacheسابقورفضها، ثمإعادةالحمولةالصحيحة؛
+ومصفوفةاحتفاظ/أنواعحقولcrash؛ وعزلمسحتشخيصاتالأعطالعنبايتاتخانةالحفظوقابليةتحميلها.
+راجعANDROID_FOUNDATION_STATUS.mdللحدود. لااختبارprocess-deathأوفشلcommitفعلي،
+ولاإثباتUIالموافقةأوحذفجنائي/شامل؛ R03وR04مفتوحان، ولاينقصعددالمساراتالمتبقيةبهذهالدفعة.
