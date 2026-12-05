@@ -2,6 +2,18 @@
 # Run from the Android project root. Preserve the actual Gradle status.
 set -uo pipefail
 mkdir -p app/build/reports/android-foundation
+# Explicit emulator precondition: the OS first-use immersive tutorial is not this
+# privacy journey. It otherwise owns input focus above the app after recreation.
+if ! adb shell settings put secure immersive_mode_confirmations confirmed; then
+  echo "::error::Cannot establish immersive tutorial precondition"
+  exit 1
+fi
+confirmation=$(adb shell settings get secure immersive_mode_confirmations | tr -d '\r')
+if [ "$confirmation" != confirmed ]; then
+  echo "::error::Immersive tutorial precondition was not applied"
+  exit 1
+fi
+printf 'immersive_mode_confirmations=%s\n' "$confirmation" > app/build/reports/android-foundation/emulator-preconditions.txt
 log=app/build/reports/android-foundation/gradle.log
 gradle :app:connectedDebugAndroidTest --no-daemon --console=plain --stacktrace > "$log" 2>&1
 result=$?
