@@ -109,6 +109,11 @@ class AndroidPrivacyMenuTest {
         inputTrace.add("INJECT $label result=$injected")
         assertTrue("OS rejected tap: $label", injected)
     }
+    private fun awaitDialogDismissed(label: String) {
+        val text = java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(label),
+            java.util.regex.Pattern.CASE_INSENSITIVE or java.util.regex.Pattern.UNICODE_CASE)
+        assertTrue("Privacy dialog did not finish dismissing", device.wait(Until.gone(By.text(text)), 10_000))
+    }
     private fun dismissMenu() {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val downTime = SystemClock.uptimeMillis()
@@ -187,6 +192,7 @@ class AndroidPrivacyMenuTest {
             awaitResult("enabled consent and persisted engine flag") {
                 SpaceOdysseyApp.diagnosticsEnabled(context) && persistedConsentFlag()
             }
+            awaitDialogDismissed(enable)
             assertTrue(SpaceOdysseyApp.diagnosticsEnabled(context))
             assertTrue(SaveManager.saveSuccesses > successes)
             assertTrue(persistedConsentFlag())
@@ -200,6 +206,7 @@ class AndroidPrivacyMenuTest {
             awaitResult("disabled consent and persisted engine flag") {
                 !SpaceOdysseyApp.diagnosticsEnabled(context) && !persistedConsentFlag()
             }
+            awaitDialogDismissed(disable)
             assertFalse(SpaceOdysseyApp.diagnosticsEnabled(context))
             assertFalse(persistedConsentFlag())
             assertTrue(crash.all.isEmpty())
@@ -217,6 +224,7 @@ class AndroidPrivacyMenuTest {
             awaitResult("disabled consent and persisted engine flag") {
                 !SpaceOdysseyApp.diagnosticsEnabled(context) && !persistedConsentFlag()
             }
+            awaitDialogDismissed(disable)
             assertFalse(persistedConsentFlag())
             dismissMenu()
             } catch (failure: Throwable) {
