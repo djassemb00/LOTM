@@ -33,7 +33,8 @@ threshold solely to make the build green. Any source-scope change must be review
 - Python source/integrity checks do not type-check Kotlin; Gradle compilation does.
 - Android JVM stubs return defaults (`unitTests.isReturnDefaultValues=true`): tests
   cannot establish SharedPreferences, rendering, lifecycle or MotionEvent behavior.
-- No instrumented-device run, screenshot golden, macrobenchmark, real-hours soak or
+- The initial API29 instrumentation run fails lifecycle launch (see ANDROID_FOUNDATION_STATUS.md);
+  no passing device foundation, screenshot golden, macrobenchmark, real-hours soak or
   1000-feature UI acceptance is established by these commands/reports.
 - Fixture migration tests are synthetic contracts, not historical device exports.
 - Reports are GitHub artifacts with finite retention, not permanent release archives.
@@ -63,3 +64,7 @@ release is not a QA-approved distribution. No screenshot/black-screen, performan
 process-death, failed Android commit, malicious Intent, touch dispatch or physical-GPU
 acceptance is supplied by these three tests. Consent preference reads in one process
 are not a proof of process restart/OS backup behavior.
+
+Actual initial emulator execution failed the activity lifecycle launch test; see
+[ANDROID_FOUNDATION_STATUS.md](ANDROID_FOUNDATION_STATUS.md) for exact SHA/run/stack
+and next investigation. Do not treat the separate successful JVM job as a passing emulator run.

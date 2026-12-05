@@ -1014,3 +1014,11 @@ status must come from that job, not the presence of runner/dependencies or test 
 This is software-graphics emulator smoke, not real-GPU/performance/device-matrix approval,
 process-death or failed-commit recovery. Test data cleanup is destructive to its own
 app prefs, so use isolated test installs only. See TESTING.md for commands and limits.
+
+### R02 initial execution: retain the failing lifecycle gate
+
+CI47453069112 at077183e executed the API29 foundation and failed MainActivity launch:
+ActivityScenario timed out, sampled main thread in HardwareRenderer.nSyncAndDrawFrame.
+This is an observed stack, not a diagnosed root cause. JVM/build passed independently.
+ANDROID_FOUNDATION_STATUS.md records evidence and next investigation; the test remains
+active, no timeout/skip workaround or runtime render bypass is introduced. R02 is open.

@@ -15,8 +15,9 @@ Section13's 25 findings are classified: 1 fixed, 6 claim corrections, 9 partial,
 
 ## Required independent evidence
 
-- [ ] **Device instrumentation (#976):** runnable androidTest sources/dependencies,
-  emulator/device matrix, CI execution and retained results. Declaring a test runner
+- [ ] **Device instrumentation (#976):** foundation sources and an API29 CI job now exist;
+  actual activity-launch failure is recorded in ANDROID_FOUNDATION_STATUS.md. Still require
+  a passing foundation, emulator/device matrix and retained results. Declaring a test runner
   alone is insufficient. Include lifecycle/pause/resume and independent consent prefs.
 - [ ] **Rendered output (#978/#979):** define deterministic scene/camera/assets,
   black-screen detection and golden comparisons with documented tolerances across
