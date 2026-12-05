@@ -3,6 +3,47 @@
 
 
 
+## CURRENT RESULT — full two-API journey run passes
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47541755810 at
+`c1b02c2` PASSED:17 regular Android methods on each API29 and API35,
+the ordered three-process slot/consent protocol, and JVM/coverage/build.
+This supersedes the CURRENT-failure labels in the historical entries below.
+It is one successful two-API run, not a repeatability/flakiness clearance.
+
+Input investigation and final test preconditions:
+
+- Direct dumpsys input evidence showed an API29 dialog with hasFocus=true but
+  visible=false in InputDispatcher, despite an accessibility-visible Button at valid
+  coordinates. Its touchableRegion covered the coordinates; rejection was not explained
+  by a coordinate-space mismatch. Tests now wait for a focused visible dispatcher app
+  window on API29 before injection, rather than tapping during surface publication.
+- The active accessibility window can be temporarily absent during dialog/recreation
+  transitions on API35. Tests await active app ownership, then retain the explicit
+  ownership assertion before injecting. No null/foreign window is accepted.
+- Tests await privacy-dialog disappearance AFTER checking consent/save changes, before
+  injecting Back. Listener state changes are not equivalent to completed dismissal.
+- Back carries virtual-keyboard source/device flags and distinct down/up gesture time.
+  Pointer/key events are injected through Android, with mandatory resulting-state and
+  dismissal checks; no performClick substitutes and neither language test is skipped.
+- Emulator graphics now uses `-gpu swiftshader` (direct), not the former indirect mode.
+  This is a configuration change, not proof of the old graphics mode's root cause.
+  API29 passed at e0a3cec in CI47540596659; API35 in that run still failed a transient
+  null active-window assertion. The final bounded readiness wait yields the full run.
+
+Production menu scrolling, dialog width, save-before-resume, paused HUD scheduling and
+frame-pacing changes remain covered by this combined run. There is no isolated causal
+or performance improvement claim for any one of these changes. Detailed failures are
+retained below rather than relabeled as passes.
+
+Scope: real Activity engine, real privacy menu buttons, actual main-save callback,
+consent opt-in/out, current fatal-record deletion, Back dismissal, Activity recreation
+and saved credits. HUD menu entry is still invoked via MainActivity.onMenuClicked.
+OS immersive tutorial is explicitly pre-confirmed and recorded. Hardware GPU/device,
+first-run tutorial interaction, TalkBack, full RTL/font/layout matrix, full-data deletion,
+power-loss durability and sustained performance remain unproven. R04/R07 stay partial;
+no additional release workstream closes from this single successful run.
+
 ## Touch delivery evidence and partial API35 success
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47536311352 at506f88b:

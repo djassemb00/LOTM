@@ -176,3 +176,16 @@ visible-target and resulting-state checks, not global Espresso idle waits. Initi
 was fixed, but rejected taps/absent privacy dialog remain. No17-case success or gate
 closure is claimed; this is evidence against an Espresso-only explanation. Exact runs,
 harness waiting semantics and next input-delivery tracing: ANDROID_FOUNDATION_STATUS.md.
+
+### Current real-menu result — both emulator APIs green
+
+CI47541755810 atc1b02c2 passed17 regular Android methods per API29/API35, the
+three-process slot/consent protocol and JVM/coverage/build. This supersedes earlier
+current-blocker notes for this tested SHA. Real input, real Activity engine/save callback,
+consent/clear, Back, recreation and saved-credit checks are retained. Tests explicitly
+wait for input-window readiness and completed dialog dismissal; they do not replace
+OS input with performClick. Graphics now uses direct SwiftShader, and the OS immersive
+tutorial is pre-confirmed. Details and historical failures: ANDROID_FOUNDATION_STATUS.md.
+One green run is not repeatability, physical-device, full deletion, first-use tutorial,
+TalkBack, screenshot/layout or performance acceptance. R04/R07 remain partial/open;
+no additional release workstream is closed.

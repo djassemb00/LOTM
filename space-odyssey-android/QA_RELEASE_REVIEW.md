@@ -124,3 +124,16 @@ Espresso reachability failures; they are not complete layout acceptance. Histori
 15-case green CI47502474001 remains valid only for its tested SHA. Exact runs, observed
 errors and next bounded window/focus investigation: ANDROID_FOUNDATION_STATUS.md.
 R04/R07 remain open, no workstream-count change.
+
+### Current real-menu result — both emulator APIs green
+
+CI47541755810 atc1b02c2 passed17 regular Android methods per API29/API35, the
+three-process slot/consent protocol and JVM/coverage/build. This supersedes earlier
+current-blocker notes for this tested SHA. Real input, real Activity engine/save callback,
+consent/clear, Back, recreation and saved-credit checks are retained. Tests explicitly
+wait for input-window readiness and completed dialog dismissal; they do not replace
+OS input with performClick. Graphics now uses direct SwiftShader, and the OS immersive
+tutorial is pre-confirmed. Details and historical failures: ANDROID_FOUNDATION_STATUS.md.
+One green run is not repeatability, physical-device, full deletion, first-use tutorial,
+TalkBack, screenshot/layout or performance acceptance. R04/R07 remain partial/open;
+no additional release workstream is closed.
