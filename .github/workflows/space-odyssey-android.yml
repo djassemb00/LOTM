@@ -149,7 +149,11 @@ jobs:
           fi
 
   android-instrumentation:
-    name: Android emulator foundation (API 29)
+    name: Android emulator foundation (API ${{ matrix.api }})
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 35]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
@@ -171,7 +175,7 @@ jobs:
       - name: Execute Android foundation tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 29
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_2
@@ -181,6 +185,8 @@ jobs:
           script: bash scripts/run_android_foundation.sh
       - name: Verify actual instrumentation evidence
         working-directory: space-odyssey-android
+        env:
+          TEST_API: ${{ matrix.api }}
         run: |
           python3 - <<'PYDEVICE'
           import os, pathlib, xml.etree.ElementTree as E
@@ -190,13 +196,13 @@ jobs:
           assert len(executed) >= 3, 'Missing/insufficient executed Android tests'
           assert not any(c.find('failure') is not None or c.find('error') is not None for c in cases), 'Android test failure'
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
-              f.write(f'Android API29 emulator: {len(executed)} executed foundation tests. Not physical-device/GPU/performance/soak acceptance.\n')
+              f.write(f'Android API{os.environ["TEST_API"]} emulator: {len(executed)} executed foundation tests. Not physical-device/GPU/performance/soak acceptance.\n')
           PYDEVICE
       - name: Preserve Android test evidence even on failure
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SpaceOdyssey3D-android-foundation-api29
+          name: SpaceOdyssey3D-android-foundation-api${{ matrix.api }}
           if-no-files-found: warn
           path: |
             space-odyssey-android/app/build/outputs/androidTest-results/

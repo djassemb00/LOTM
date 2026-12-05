@@ -59,8 +59,20 @@ class AndroidFoundationTest {
         val launched = try {
             ActivityScenario.launch(MainActivity::class.java)
         } catch (failure: Throwable) {
-            val stack = android.os.Looper.getMainLooper().thread.stackTrace.joinToString("\n")
-            throw AssertionError("Activity launch failed; main thread at timeout:\n$stack", failure)
+            val traces = Thread.getAllStackTraces().entries.sortedBy { it.key.name }
+            val full = traces.joinToString("\n\n") { (thread, stack) ->
+                "Thread ${thread.name} (${thread.state})\n" + stack.joinToString("\n")
+            }
+            context.getExternalFilesDir(null)?.let { folder ->
+                java.io.File(folder, "foundation-thread-dump.txt").writeText(full)
+            }
+            val selected = traces.filter { (thread, _) ->
+                thread == android.os.Looper.getMainLooper().thread ||
+                    thread.name.contains("GLThread") || thread.name.contains("RenderThread")
+            }.joinToString("\n\n") { (thread, stack) ->
+                "Thread ${thread.name} (${thread.state})\n" + stack.take(25).joinToString("\n")
+            }
+            throw AssertionError("Activity launch failed; sampled threads:\n$selected", failure)
         }
         launched.use { scenario ->
             assertEquals(Lifecycle.State.RESUMED, scenario.state)
