@@ -80,19 +80,32 @@ class SpaceOdysseyApp : Application() {
         private const val PRIVACY_PREFS = "lotm_privacy"
         private const val CONSENT_KEY = "local_diagnostics_v1"
 
-        fun diagnosticsEnabled(ctx: Context): Boolean = ctx.getSharedPreferences(
-            PRIVACY_PREFS, Context.MODE_PRIVATE).getBoolean(CONSENT_KEY, false)
+        // A failed preference commit may still update Android's in-process cache.
+        // Never interpret that cache update as permission to collect in this session.
+        @Volatile private var diagnosticsBlockedForSession = false
 
-        fun setDiagnosticsEnabled(ctx: Context, enabled: Boolean) {
-            EngineLog.diagnosticsEnabled = enabled
-            ctx.getSharedPreferences(PRIVACY_PREFS, Context.MODE_PRIVATE).edit()
-                .putBoolean(CONSENT_KEY, enabled).commit()
-            if (!enabled) clearFatalRecord(ctx)
+        fun diagnosticsEnabled(ctx: Context): Boolean = !diagnosticsBlockedForSession &&
+            ctx.getSharedPreferences(PRIVACY_PREFS, Context.MODE_PRIVATE).getBoolean(CONSENT_KEY, false)
+
+        fun setDiagnosticsEnabled(ctx: Context, enabled: Boolean): Boolean {
+            diagnosticsBlockedForSession = true
+            EngineLog.diagnosticsEnabled = false
+            val persisted = try {
+                ctx.getSharedPreferences(PRIVACY_PREFS, Context.MODE_PRIVATE).edit()
+                    .putBoolean(CONSENT_KEY, enabled).commit()
+            } catch (_: Exception) { false }
+            // Opt-out must still attempt deletion when the consent write fails.
+            val cleared = if (!enabled) clearFatalRecord(ctx) else true
+            if (enabled && persisted) {
+                diagnosticsBlockedForSession = false
+                EngineLog.diagnosticsEnabled = true
+            }
+            return persisted && cleared
         }
 
-        fun clearFatalRecord(ctx: Context) {
+        fun clearFatalRecord(ctx: Context): Boolean = try {
             ctx.getSharedPreferences(CRASH_PREFS, Context.MODE_PRIVATE).edit().clear().commit()
-        }
+        } catch (_: Exception) { false }
 
         const val CRASH_PREFS = "lotm_crash"
         const val KEY_LAST_CRASH = "last_stack"

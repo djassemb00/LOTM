@@ -196,7 +196,7 @@ jobs:
           reports = list(pathlib.Path('app/build/outputs/androidTest-results').rglob('TEST-*.xml'))
           cases = [c for p in reports for c in E.parse(p).getroot().iter('testcase')]
           executed = [c for c in cases if c.find('skipped') is None]
-          assert len(executed) >= 17, 'Missing/insufficient executed Android tests'
+          assert len(executed) >= 22, 'Missing/insufficient executed Android tests'
           assert pathlib.Path('app/build/reports/android-foundation/privacy-repeat/success.txt').is_file(), 'Missing mandatory privacy repeat evidence'
           assert not any(c.find('failure') is not None or c.find('error') is not None for c in cases), 'Android test failure'
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:

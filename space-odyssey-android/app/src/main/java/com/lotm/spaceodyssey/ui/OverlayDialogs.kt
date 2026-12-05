@@ -2703,21 +2703,26 @@ object OverlayDialogs {
 
     fun showLocalPrivacy(ctx: Context, engine: GameEngine, onSaved: () -> Unit): AlertDialog {
         val lang = engine.language
+        fun updateConsent(enabled: Boolean) {
+            val confirmed = com.lotm.spaceodyssey.SpaceOdysseyApp.setDiagnosticsEnabled(ctx, enabled)
+            engine.player.crashReporting.enabled = com.lotm.spaceodyssey.SpaceOdysseyApp.diagnosticsEnabled(ctx)
+            if (!engine.player.crashReporting.enabled) engine.clearLocalDiagnosticEntries()
+            onSaved()
+            if (!confirmed) android.widget.Toast.makeText(ctx, Localization.text(lang,
+                "تعذر تأكيد حفظ الموافقة أو مسح السجلات. التشخيصات معطلة لهذه الجلسة؛ تحقق بعد إعادة التشغيل.",
+                "Consent storage or record deletion could not be confirmed. Diagnostics are off for this session; check again after restarting."),
+                android.widget.Toast.LENGTH_LONG).show()
+        }
         return AlertDialog.Builder(ctx)
             .setTitle(Localization.text(lang, "الخصوصية والتشخيصات المحلية", "Privacy & local diagnostics"))
             .setMessage(Localization.text(lang,
                 "لا خدمة تحليلات أو رفع أعطال مهيأة. عند التفعيل يحفظ التطبيق فئة آخر عطل وتوقيته لمدة 14 يوماً، وتُحذف عند البدء أو القراءة. أسباب المحرك جلسية بحد 20 سجلاً و256 نقطة ترميز لكل لغة؛ لا تدخل حفظ التقدم وتُمسح عند تحميله، دون مؤقت احتفاظ. ليست منقحة من البيانات الشخصية. في Release يسجل EngineLog علامات ثابتة فقط بعد التفعيل؛ Debug قد يسجل تفاصيل تطوير. قد يسجل Android أعطاله مستقلاً. تعطيل التشخيصات يحذف سجلاتها الحالية ولا يحذف الحفظ أو نسخ النظام. حذف سجلات التشخيص وحده ليس حذف كل بياناتك.",
                 "No analytics or crash-upload service is configured. Opting in stores the last fatal category and time for 14 days, purged at launch/read. Engine reasons are session-local, capped at 20 entries and 256 code points per language, excluded from progress saves and cleared on load, without timed expiry. They are not personal-data redacted. Release EngineLog emits only fixed markers after opt-in; Debug may log development details. Android may log crashes independently. Disabling deletes current diagnostic records, not saves or system backups. Clearing diagnostics is not full data erasure."))
             .setPositiveButton(Localization.text(lang, "تفعيل محلي", "Enable locally")) { _, _ ->
-                com.lotm.spaceodyssey.SpaceOdysseyApp.setDiagnosticsEnabled(ctx, true)
-                engine.player.crashReporting.enabled = true
-                onSaved()
+                updateConsent(true)
             }
             .setNegativeButton(Localization.text(lang, "تعطيل وحذف السجلات", "Disable & clear records")) { _, _ ->
-                com.lotm.spaceodyssey.SpaceOdysseyApp.setDiagnosticsEnabled(ctx, false)
-                engine.player.crashReporting.enabled = false
-                engine.clearLocalDiagnosticEntries()
-                onSaved()
+                updateConsent(false)
             }
             .setNeutralButton(Localization.close(lang), null)
             .show().apply {
