@@ -2,14 +2,13 @@ package com.lotm.spaceodyssey
 
 import android.content.Context
 import androidx.test.core.app.ActivityScenario
-import androidx.test.espresso.Espresso.onView
-import androidx.test.espresso.Espresso.pressBack
-import androidx.test.espresso.action.ViewActions.click
-import androidx.test.espresso.action.ViewActions.scrollTo
-import androidx.test.espresso.matcher.ViewMatchers.withText
-import androidx.test.espresso.Root
-import org.hamcrest.Description
-import org.hamcrest.TypeSafeMatcher
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiScrollable
+import androidx.test.uiautomator.UiSelector
+import androidx.test.uiautomator.Until
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lotm.spaceodyssey.game.GameEngine
@@ -30,18 +29,45 @@ class AndroidPrivacyMenuTest {
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val prefs get() = context.getSharedPreferences("space_odyssey_save_v2", Context.MODE_PRIVATE)
     @Before fun reset() {
+        previousIdleTimeout = Configurator.getInstance().waitForIdleTimeout
+        // A running game is not globally idle; use explicit bounded UI/state predicates.
+        Configurator.getInstance().setWaitForIdleTimeout(0)
         SpaceOdysseyApp.setDiagnosticsEnabled(context, false)
         assertTrue(prefs.edit().clear().commit())
     }
     @After fun cleanup() {
+        Configurator.getInstance().setWaitForIdleTimeout(previousIdleTimeout)
         SpaceOdysseyApp.setDiagnosticsEnabled(context, false)
         assertTrue(prefs.edit().clear().commit())
     }
-    private fun focusedDialog() = object : TypeSafeMatcher<Root>() {
-        override fun describeTo(description: Description) { description.appendText("focused dialog window") }
-        override fun matchesSafely(root: Root): Boolean =
-            root.decorView.hasWindowFocus() && root.windowLayoutParams.isPresent &&
-                root.windowLayoutParams.get().type == android.view.WindowManager.LayoutParams.TYPE_APPLICATION
+    private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    private var previousIdleTimeout = 0L
+    private fun awaitResult(label: String, condition: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 10_000L
+        while (!condition()) {
+            if (SystemClock.uptimeMillis() >= deadline) fail("Timed out waiting for $label")
+            SystemClock.sleep(50)
+        }
+    }
+    private fun tap(label: String, scroll: Boolean = false) {
+        if (scroll) {
+            val list = UiScrollable(UiSelector().scrollable(true).packageName(context.packageName))
+            assertTrue("Cannot reveal $label", list.scrollIntoView(UiSelector().text(label)))
+        }
+        val target = requireNotNull(device.wait(Until.findObject(By.pkg(context.packageName).text(label)), 10_000)) {
+            "No visible app target: $label"
+        }
+        val active = InstrumentationRegistry.getInstrumentation().uiAutomation.windows.firstOrNull { it.isActive }
+        assertEquals("Input must target the active app window", context.packageName, active?.root?.packageName?.toString())
+        val bounds = target.visibleBounds
+        assertTrue("Target must be enabled/clickable", target.isEnabled && target.isClickable)
+        assertTrue("Target must be on screen", !bounds.isEmpty && bounds.left >= 0 && bounds.top >= 0 &&
+            bounds.right <= device.displayWidth && bounds.bottom <= device.displayHeight)
+        assertTrue("OS rejected tap: $label", device.click(bounds.centerX(), bounds.centerY()))
+    }
+    private fun dismissMenu() {
+        assertTrue("OS rejected Back", device.pressBack())
+        assertTrue("Pause menu did not dismiss", device.wait(Until.gone(By.scrollable(true).pkg(context.packageName)), 10_000))
     }
     private fun persistedConsentFlag(): Boolean {
         val raw = requireNotNull(prefs.getString("game_state_json", null))
@@ -98,10 +124,13 @@ class AndroidPrivacyMenuTest {
             try {
             stage = "initial-menu"
             scenario.onActivity { it.onMenuClicked() }
-            onView(withText(privacy)).inRoot(focusedDialog()).perform(scrollTo(), click())
+            tap(privacy, scroll = true)
             stage = "enable"
             val successes = SaveManager.saveSuccesses
-            onView(withText(enable)).inRoot(focusedDialog()).perform(click())
+            tap(enable)
+            awaitResult("enabled consent and persisted engine flag") {
+                SpaceOdysseyApp.diagnosticsEnabled(context) && persistedConsentFlag()
+            }
             assertTrue(SpaceOdysseyApp.diagnosticsEnabled(context))
             assertTrue(SaveManager.saveSuccesses > successes)
             assertTrue(persistedConsentFlag())
@@ -109,14 +138,17 @@ class AndroidPrivacyMenuTest {
             val crash = context.getSharedPreferences(SpaceOdysseyApp.CRASH_PREFS, Context.MODE_PRIVATE)
             assertTrue(crash.edit().putString(SpaceOdysseyApp.KEY_LAST_CRASH, "IllegalStateException")
                 .putLong(SpaceOdysseyApp.KEY_LAST_CRASH_AT, System.currentTimeMillis()).commit())
-            onView(withText(privacy)).inRoot(focusedDialog()).perform(scrollTo(), click())
+            tap(privacy, scroll = true)
             stage = "disable"
-            onView(withText(disable)).inRoot(focusedDialog()).perform(click())
+            tap(disable)
+            awaitResult("disabled consent and persisted engine flag") {
+                !SpaceOdysseyApp.diagnosticsEnabled(context) && !persistedConsentFlag()
+            }
             assertFalse(SpaceOdysseyApp.diagnosticsEnabled(context))
             assertFalse(persistedConsentFlag())
             assertTrue(crash.all.isEmpty())
             stage = "dismiss-before-recreate"
-            pressBack() // Dismiss pause menu before Activity recreation.
+            dismissMenu() // Inject Back and observe dismissal without waiting for game idleness.
             stage = "recreate"
             scenario.recreate()
             assertFalse(SpaceOdysseyApp.diagnosticsEnabled(context))
@@ -124,10 +156,13 @@ class AndroidPrivacyMenuTest {
             stage = "open-menu-after-recreate"
             scenario.onActivity { it.onMenuClicked() }
             // Saving again through the real dialog after recreation must remain disabled.
-            onView(withText(privacy)).inRoot(focusedDialog()).perform(scrollTo(), click())
-            onView(withText(disable)).inRoot(focusedDialog()).perform(click())
+            tap(privacy, scroll = true)
+            tap(disable)
+            awaitResult("disabled consent and persisted engine flag") {
+                !SpaceOdysseyApp.diagnosticsEnabled(context) && !persistedConsentFlag()
+            }
             assertFalse(persistedConsentFlag())
-            pressBack()
+            dismissMenu()
             } catch (failure: Throwable) {
                 // Capture BEFORE ActivityScenario.use closes the Activity and steals focus.
                 reportFailure(failure, language)
