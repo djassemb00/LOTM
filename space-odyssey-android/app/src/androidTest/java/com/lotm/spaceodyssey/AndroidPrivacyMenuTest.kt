@@ -84,6 +84,8 @@ class AndroidPrivacyMenuTest {
         assertTrue("Target must be enabled/clickable", target.isEnabled && target.isClickable)
         assertTrue("Target must be on screen", !bounds.isEmpty && bounds.left >= 0 && bounds.top >= 0 &&
             bounds.right <= device.displayWidth && bounds.bottom <= device.displayHeight)
+        // UI-thread layout/accessibility may precede InputDispatcher's surface update.
+        InstrumentationRegistry.getInstrumentation().uiAutomation.syncInputTransactions()
         traceTarget(label)
         inputTrace.add("NODE $label bounds=$bounds display=${device.displayWidth}x${device.displayHeight} rotation=${device.displayRotation}")
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
