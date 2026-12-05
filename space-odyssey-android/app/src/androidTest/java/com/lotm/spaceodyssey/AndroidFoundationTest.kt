@@ -55,6 +55,76 @@ class AndroidFoundationTest {
         assertEquals(4321, second.player.credits)
     }
 
+    @Test fun corruptedAndroidSlotIsRejectedWithoutUsingWarmCache() {
+        val engine = GameEngine(soundEngine = null).apply { language = Language.EN }
+        SaveManager.installSlotStore(context, engine)
+        engine.player.credits = 4321
+        assertTrue(engine.saveToSlot(1).contains("Saved to"))
+        val prefs = context.getSharedPreferences("space_odyssey_slots_v1", Context.MODE_PRIVATE)
+        val original = prefs.getString("slot_1", null)
+        assertNotNull(original)
+        // A known malformed envelope, not merely an arbitrary JSON gameplay object.
+        assertTrue(prefs.edit().putString("slot_1", "{\"v\":1,\"payload\":false}").commit())
+        engine.player.credits = 9876
+        assertTrue(engine.loadFromSlot(1).contains("corrupt"))
+        assertEquals(9876, engine.player.credits)
+        assertTrue(prefs.edit().putString("slot_1", original).commit())
+        assertTrue(engine.loadFromSlot(1).contains("Loaded"))
+        assertEquals(4321, engine.player.credits)
+    }
+
+    @Test fun androidCrashRetentionRejectsExpiredFutureLegacyAndWrongTypes() {
+        SpaceOdysseyApp.setDiagnosticsEnabled(context, true)
+        val prefs = context.getSharedPreferences(SpaceOdysseyApp.CRASH_PREFS, Context.MODE_PRIVATE)
+        val now = 2_000_000_000_000L
+        fun seed(at: Long) {
+            assertTrue(prefs.edit().clear()
+                .putString(SpaceOdysseyApp.KEY_LAST_CRASH, "IllegalStateException")
+                .putLong(SpaceOdysseyApp.KEY_LAST_CRASH_AT, at).commit())
+        }
+        seed(now - com.lotm.spaceodyssey.game.CrashPrivacy.RETENTION_MS + 1)
+        SpaceOdysseyApp.purgeExpiredCrash(context, now)
+        assertTrue(prefs.contains(SpaceOdysseyApp.KEY_LAST_CRASH))
+        for (at in listOf(0L, now + 1, now - com.lotm.spaceodyssey.game.CrashPrivacy.RETENTION_MS)) {
+            seed(at)
+            SpaceOdysseyApp.purgeExpiredCrash(context, now)
+            assertTrue("Rejected timestamp $at must clear all owned crash fields", prefs.all.isEmpty())
+        }
+        seed(now)
+        assertTrue(prefs.edit().putString(SpaceOdysseyApp.KEY_LAST_CRASH_THREAD, "legacy-thread").commit())
+        SpaceOdysseyApp.purgeExpiredCrash(context, now)
+        assertTrue(prefs.all.isEmpty())
+        seed(now)
+        assertTrue(prefs.edit().putInt(SpaceOdysseyApp.KEY_LAST_CRASH, 7).commit())
+        SpaceOdysseyApp.purgeExpiredCrash(context, now)
+        assertTrue(prefs.all.isEmpty())
+        seed(now)
+        assertTrue(prefs.edit().putString(SpaceOdysseyApp.KEY_LAST_CRASH_AT, "wrong-type").commit())
+        SpaceOdysseyApp.purgeExpiredCrash(context, now)
+        assertTrue(prefs.all.isEmpty())
+    }
+
+    @Test fun disablingDiagnosticsClearsCrashButPreservesSlotPayload() {
+        val engine = GameEngine(soundEngine = null).apply { language = Language.EN }
+        SaveManager.installSlotStore(context, engine)
+        engine.player.credits = 2468
+        assertTrue(engine.saveToSlot(1).contains("Saved to"))
+        val slots = context.getSharedPreferences("space_odyssey_slots_v1", Context.MODE_PRIVATE)
+        val saved = slots.getString("slot_1", null)
+        assertNotNull(saved)
+        SpaceOdysseyApp.setDiagnosticsEnabled(context, true)
+        val crash = context.getSharedPreferences(SpaceOdysseyApp.CRASH_PREFS, Context.MODE_PRIVATE)
+        assertTrue(crash.edit().putString(SpaceOdysseyApp.KEY_LAST_CRASH, "IllegalStateException")
+            .putLong(SpaceOdysseyApp.KEY_LAST_CRASH_AT, System.currentTimeMillis()).commit())
+        SpaceOdysseyApp.setDiagnosticsEnabled(context, false)
+        assertFalse(SpaceOdysseyApp.diagnosticsEnabled(context))
+        assertTrue(crash.all.isEmpty())
+        assertEquals(saved, slots.getString("slot_1", null))
+        engine.player.credits = 1
+        assertTrue(engine.loadFromSlot(1).contains("Loaded"))
+        assertEquals(2468, engine.player.credits)
+    }
+
     @Test fun mainActivityCanPauseResumeAndRecreate() {
         val launched = try {
             ActivityScenario.launch(MainActivity::class.java)
