@@ -2,6 +2,45 @@
 
 
 
+
+## Current blocker — real pause-menu Espresso journey is NOT green
+
+Latest executed CI: https://github.com/djassemb00/LOTM/actions/runs/47506085248
+at `8d7d07a`. JVM/build job145630562550 passed; API29 job145630562575 and
+API35 job145630562306 failed. This supersedes the earlier all-green summary for the
+CURRENT code. Last fully green pre-journey evidence is CI47502474001 at792d54b.
+
+Added AndroidPrivacyMenuTest (two languages), Espresso3.6.1, and an XML minimum of17
+regular executed methods. It opens the real Activity menu callback, uses Espresso
+scroll/click on the privacy menu entry and consent actions, inspects the real main-save
+perfCrashReporting field, then attempts the journey again after Activity recreation.
+It also checks saved credits after close. No callback spy/isolated engine in this test.
+
+Observed investigation:
+- CI47503350819: menu buttons had no ScrollView ancestor. Production pause menu now
+  wraps its content in ScrollView to make offscreen actions reachable.
+- CI47504362017: English disable button did not meet Espresso's90% visible-area
+  constraint; production privacy dialog now requests95% display width for long actions.
+- CI47505355872: both journeys failed selecting a focused root after recreation.
+- Latest run uses an explicit focused APPLICATION-dialog matcher and still fails:
+  NoMatchingRootException; sampled dialog and Activity roots report no window focus.
+  This is an unresolved window/focus/lifecycle or harness interaction, NOT proof of a
+  root cause or that all physical devices lose focus. Do not disable click constraints,
+  suppress this test or raise timeouts to claim acceptance.
+
+Tests progressed beyond initial actions in previous runs, but the new journey methods
+FAIL overall. Do not claim17 passing methods or that the final process protocol ran:
+the script stops after the failed Gradle suite. Existing independent build success is
+not Android journey acceptance. Earlier15-method and process results remain historical.
+
+Next bounded action: capture window focus/lifecycle/dialog show-dismiss events and
+window-manager snapshots around recreation; determine whether dialogs tied to the old
+Activity survive and whether system windows steal focus. Fix an identified lifecycle
+cause, or demonstrate a harness cause, then rerun both APIs without relaxing acceptance.
+HUD menu entry remains a direct callback, not a touch-coordinate or TalkBack test.
+R04/R07 remain open; scroll/width adjustments are not validated across layout/font/GPU
+matrices. No additional workstream is closed.
+
 ## Privacy dialog actions — English and Arabic Android execution
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47502474001 at

@@ -146,3 +146,14 @@ engine and callback spy, not the Activity's actual engine/save callback. Initial
 queued-button test synchronization failure is documented, not hidden. Details:
 ANDROID_FOUNDATION_STATUS.md. No touch/TalkBack/layout/whole-menu acceptance or full
 data erasure is claimed; R04/R07 remain open and workstream counts are unchanged.
+
+### CURRENT R04/R07 blocker — real menu journey fails
+
+CI47506085248 at8d7d07a: JVM/build passes, API29/API35 instrumentation fails the
+new real-menu journey after recreation (no focused dialog root). No17-case success or
+current process-protocol success is claimed. The two new tests remain active, with the
+XML minimum17. Pause-menu scrolling and privacy-dialog width were adjusted following
+Espresso reachability failures; they are not complete layout acceptance. Historical
+15-case green CI47502474001 remains valid only for its tested SHA. Exact runs, observed
+errors and next bounded window/focus investigation: ANDROID_FOUNDATION_STATUS.md.
+R04/R07 remain open, no workstream-count change.
