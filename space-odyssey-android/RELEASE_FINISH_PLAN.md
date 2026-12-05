@@ -189,3 +189,14 @@ tutorial is pre-confirmed. Details and historical failures: ANDROID_FOUNDATION_S
 One green run is not repeatability, physical-device, full deletion, first-use tutorial,
 TalkBack, screenshot/layout or performance acceptance. R04/R07 remain partial/open;
 no additional release workstream is closed.
+
+### Bounded repeatability evidence and deletion inventory
+
+CI47546434619 at ee9a7e4 passed API29/35:17 regular methods per API, two extra
+mandatory bilingual menu rounds (same APKs/boot, new processes, no failure retries),
+three-process persistence and JVM/build. Each menu method therefore ran successfully
+three times per API in this workflow, not a statistical stability certification.
+Details: ANDROID_FOUNDATION_STATUS.md. DATA_DELETION_INVENTORY.md documents opt-out,
+main progress, slots, session diagnostics and OS backups/logs; it does not implement
+or certify delete-all. Privacy commit-failure handling, physical/device/accessibility
+and release/legal gates remain open; no additional workstream closes.

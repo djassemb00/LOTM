@@ -3,6 +3,27 @@
 
 
 
+## CURRENT RESULT — bounded mandatory repetition also passes
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47546434619 at
+`ee9a7e4` PASSED on both API29 and API35, plus JVM/coverage/build.
+Each API ran17 regular methods, then TWO extra mandatory rounds of the two bilingual
+real-menu methods, then the ordered three-process persistence protocol. This gives
+three successful executions of each menu method per API in this run, not21 distinct
+features or a statistical reliability estimate.
+
+run_android_privacy_repeat.sh installs APKs once before its rounds (AGP can remove them),
+force-stops the target and verifies PID absence before each invocation, requires
+`OK (2 tests)` and rejects failure/crash markers. Each round's output and success.txt
+are retained under privacy-repeat/ in the per-API foundation artifact. The workflow
+requires this evidence in addition to the original XML count. Any failure stops the
+sequence: there is NO retry-until-green behavior. Rounds use the same emulator boot,
+software graphics configuration and APKs, not independent devices or clean installs.
+
+This is a bounded repetition result, not a long-run flakiness guarantee, a GPU/physical
+matrix or R04/R07 closure. DATA_DELETION_INVENTORY.md now maps current owned stores,
+opt-out/New Game boundaries, backup allowlists and remaining privacy failure gaps.
+
 ## CURRENT RESULT — full two-API journey run passes
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47541755810 at

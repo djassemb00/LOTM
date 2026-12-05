@@ -34,3 +34,10 @@
 Each engine reason is capped at 256 Unicode code points per language. Control-character
 replacement does not redact names or secrets. No export bundle exists; the legacy size
 field is zero as an unmeasured placeholder, not an actual memory-size measurement.
+
+## جرد نطاق الحذف / Deletion scope inventory
+
+راجع [DATA_DELETION_INVENTORY.md](DATA_DELETION_INVENTORY.md) للفصل بين تعطيل
+التشخيصات ولعبة جديدة وملفات التقدم والخانات ونسخ Android. لا يوجد ادعاء حذف شامل.
+See the inventory for current store/operation boundaries and remaining evidence gaps;
+this is not forensic-erasure or legal approval.
