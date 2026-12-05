@@ -163,3 +163,12 @@ marshaled using postInvalidate. Nested errors now show API29 coordinate-click re
 exhaustion and API35 main-looper non-idleness on menu dismissal/resuming gameplay.
 ANDROID_FOUNDATION_STATUS.md records exact jobs and limits. This is not measured
 performance acceptance, a proven idle fix, or17 passing methods. Tests remain active.
+
+### Frame-pacing batch — no input acceptance
+
+CI47529081443 at6e32a50 passes JVM/build including two pacing-delay unit methods;
+API29/35 menu instrumentation still fails. Rendering now waits the remaining frame
+interval outside engine locks instead of returning early into another continuous swap;
+paused is volatile. These are scheduling corrections, not proven performance/input
+fixes. Exact failures and proposed live-game gesture-tool investigation are recorded in
+ANDROID_FOUNDATION_STATUS.md. No failing assertions were removed or timeouts raised.

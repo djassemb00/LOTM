@@ -3,6 +3,35 @@
 
 
 
+## Frame pacing correction — mathematical tests pass, input blocker remains
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47529081443 at6e32a50:
+JVM/build job145702026686 passed (including two new FramePacingTest methods);
+API29 job145702026878 and API35 job145702026998 failed. No current17-method
+acceptance, process-protocol pass or performance sign-off.
+
+GLSurfaceView continuous mode still swaps after onDrawFrame returns. The early-frame
+branch formerly returned immediately, rather than yielding CPU until the frame budget.
+It now sleeps for the remaining monotonic interval OUTSIDE engine locks, samples the
+clock again and renders. First/late/invalid intervals do not wait; sleep is interruptible.
+The pure FramePolicy.pacingDelayNs contract is tested across supported24..120 FPS.
+The pause flag is now volatile because UI writes it while GL/HUD scheduling reads it.
+No deterministic real-time guarantee, lower battery use or measured throughput is claimed.
+
+This did NOT resolve the existing menu journey failures:
+- API29 English: coordinate-click retry exhaustion after recreation.
+- API35 English: main-looper non-idleness on pressBack/dismiss-before-recreate, as the
+  menu resumes live gameplay and Choreographer keeps scheduling frames.
+
+The next investigation should match the test tool to this live-game boundary: evaluate
+an OS/UIAutomator gesture protocol that waits for observable windows and persisted state,
+not global main-looper idleness. Retain actual pointer/key injection, focus/visibility
+and bounded-result assertions; do not use direct performClick to disguise a failed tap.
+Keep the existing failing journey until a replacement provides equivalent back/resume,
+recreation and persistence coverage with recorded evidence. Runtime lock contention
+and physical frame/thermal measurements remain separate gates, not declared resolved.
+R04/R07/R09 remain open; no further workstream is closed.
+
 ## Latest HUD scheduling change — suite still blocked
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47521399147 at6ffcd49:

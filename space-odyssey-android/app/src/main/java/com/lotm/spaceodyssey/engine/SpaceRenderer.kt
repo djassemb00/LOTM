@@ -155,9 +155,8 @@ class SpaceRenderer(
     var suspendedFrames: Long = 0L
         private set
 
-    /** (#55) Rolling frame governor: skip a frame when the target rate is below device rate. */
+    /** (#55) Last paced frame start, using the monotonic clock. */
     private var lastPresentedNs = 0L
-    private var skippedFrames: Long = 0L
 
     /** (#961) Effective target refresh rate, 0 means "uncapped". */
     private fun targetFrameIntervalNs(): Long {
