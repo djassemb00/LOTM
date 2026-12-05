@@ -5,12 +5,18 @@ mkdir -p app/build/reports/android-foundation
 log=app/build/reports/android-foundation/gradle.log
 gradle :app:connectedDebugAndroidTest --no-daemon --console=plain --stacktrace > "$log" 2>&1
 result=$?
+adb logcat -d -v brief > app/build/reports/android-foundation/logcat.txt 2>&1 || true
 tail -90 "$log"
 if [ "$result" -ne 0 ]; then
   python3 - <<'PY'
 import pathlib, xml.etree.ElementTree as E
 text = '\n'.join(pathlib.Path('app/build/reports/android-foundation/gradle.log').read_text(errors='replace').splitlines()[-100:])[-10000:]
 print('::error::Android Gradle failure tail ' + text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))
+log = pathlib.Path('app/build/reports/android-foundation/logcat.txt').read_text(errors='replace')
+important = [line for line in log.splitlines() if any(s in line for s in ('AndroidRuntime', 'FATAL EXCEPTION', 'ANR in ', 'am_crash', 'EGL', 'ClassNotFoundException', 'NoSuchMethodError'))]
+if important:
+    text = '\n'.join(important)[-9000:]
+    print('::error::Android runtime ' + text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))
 for p in pathlib.Path('app/build/outputs/androidTest-results').rglob('*.xml'):
     try:
         root = E.parse(p).getroot()
