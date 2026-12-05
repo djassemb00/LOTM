@@ -50,10 +50,8 @@ class AndroidPrivacyMenuTest {
         return JSONObject((verified as SaveIntegrity.VerifyResult.Ok).payload).getBoolean("perfCrashReporting")
     }
     private var stage = "seed"
-    private fun exercise(language: Language) {
-        try {
-            exerciseJourney(language)
-        } catch (failure: Throwable) {
+    private fun exercise(language: Language) = exerciseJourney(language)
+    private fun reportFailure(failure: Throwable, language: Language): Nothing {
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
             val dump = automation.executeShellCommand("dumpsys window windows").use { fd ->
                 java.io.FileInputStream(fd.fileDescriptor).bufferedReader().use { it.readText() }
@@ -67,8 +65,7 @@ class AndroidPrivacyMenuTest {
                     "mHasSurface", "isOnScreen", "mViewVisibility", "mObscuringWindow",
                     "mOwnerUid", "mAttrs=", "mPolicyVisibility").any { line.contains(it) }
             }.joinToString("\n").takeLast(6000)
-            throw AssertionError("Privacy journey failed at $stage ($language)\n$focus\n${events.takeLast(4500)}\n${selected.takeLast(1000)}", failure)
-        }
+            throw AssertionError("Privacy journey failed at $stage ($language)\n$focus\n${events.lineSequence().filter { it.contains("spaceodyssey") || it.contains("focus") || it.contains("resumed") }.joinToString("\n").takeLast(4500)}\n${selected.takeLast(1000)}", failure)
     }
     private fun exerciseJourney(language: Language) {
         val seed = GameEngine(soundEngine = null).apply { this.language = language }
@@ -78,6 +75,8 @@ class AndroidPrivacyMenuTest {
         val enable = if (language == Language.EN) "Enable locally" else "تفعيل محلي"
         val disable = if (language == Language.EN) "Disable & clear records" else "تعطيل وحذف السجلات"
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            try {
+            stage = "initial-menu"
             scenario.onActivity { it.onMenuClicked() }
             onView(withText(privacy)).inRoot(focusedDialog()).perform(scrollTo(), click())
             stage = "enable"
@@ -108,6 +107,10 @@ class AndroidPrivacyMenuTest {
             onView(withText(disable)).inRoot(focusedDialog()).perform(click())
             assertFalse(persistedConsentFlag())
             pressBack()
+            } catch (failure: Throwable) {
+                // Capture BEFORE ActivityScenario.use closes the Activity and steals focus.
+                reportFailure(failure, language)
+            }
         }
         val restored = GameEngine(soundEngine = null)
         assertNotNull(SaveManager.loadFromPrefs(context, restored))
