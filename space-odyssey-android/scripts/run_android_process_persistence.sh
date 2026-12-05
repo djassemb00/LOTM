@@ -17,6 +17,9 @@ PYREPORT
   fi
 }
 trap report_failure EXIT
+# AGP connected tests may uninstall their APKs on completion. Install once before seed.
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 for phase in seed disable verifyDisabled; do
   adb shell am force-stop "$package"
   remaining=$(adb shell pidof "$package" || true)
