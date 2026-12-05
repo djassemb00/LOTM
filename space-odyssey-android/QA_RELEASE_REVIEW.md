@@ -148,3 +148,12 @@ Details: ANDROID_FOUNDATION_STATUS.md. DATA_DELETION_INVENTORY.md documents opt-
 main progress, slots, session diagnostics and OS backups/logs; it does not implement
 or certify delete-all. Privacy commit-failure handling, physical/device/accessibility
 and release/legal gates remain open; no additional workstream closes.
+
+### R01 user scope decision — not closure
+
+User selected limited APK testing, a general non-child-directed audience, and support
+for ALL visible features as the target (not local-core-only). RELEASE_SCOPE_AND_ACCEPTANCE.md
+records16 Activity entry families, required behavioral contracts and explicit network/
+export blockers; release_surface_inventory.json tracks20 show declarations without
+claiming feature completeness. Three Python tests detect drift/missing mappings/scope
+changes, not runtime acceptance. Devices and per-control cases remain open; R01 is not closed.

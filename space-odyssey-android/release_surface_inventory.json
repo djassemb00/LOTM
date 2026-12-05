@@ -1,0 +1,266 @@
+{
+  "schema": 1,
+  "kind": "source-heuristic-not-feature-completeness",
+  "scope": {
+    "channel": "limited-apk-test",
+    "audience": "general-not-child-directed",
+    "feature_target": "all-visible-features-supported"
+  },
+  "activity_entries": [
+    {
+      "callback": "onDockClicked",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/MainActivity.kt",
+      "dialogs": [
+        "showStationDialog"
+      ],
+      "acceptance": "unreviewed"
+    },
+    {
+      "callback": "onMapClicked",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/MainActivity.kt",
+      "dialogs": [
+        "showGalaxyMapDialog"
+      ],
+      "acceptance": "unreviewed"
+    },
+    {
+      "callback": "onNavClicked",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/MainActivity.kt",
+      "dialogs": [
+        "showSystemNavDialog"
+      ],
+      "acceptance": "unreviewed"
+    },
+    {
+      "callback": "onMissionsClicked",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/MainActivity.kt",
+      "dialogs": [
+        "showMissionsDialog"
+      ],
+      "acceptance": "unreviewed"
+    },
+    {
+      "callback": "onMiningClicked",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/MainActivity.kt",
+      "dialogs": [
+        "showMiningDialog"
+      ],
+      "acceptance": "unreviewed"
+    },
+    {
+      "callback": "onScienceClicked",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/MainActivity.kt",
+      "dialogs": [
+        "showScienceDialog"
+      ],
+      "acceptance": "unreviewed"
+    },
+    {
+      "callback": "onStationClicked",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/MainActivity.kt",
+      "dialogs": [
+        "showStationMegaDialog"
+      ],
+      "acceptance": "unreviewed"
+    },
+    {
+      "callback": "onTrafficClicked",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/MainActivity.kt",
+      "dialogs": [
+        "showTrafficDialog"
+      ],
+      "acceptance": "unreviewed"
+    },
+    {
+      "callback": "onStoryClicked",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/MainActivity.kt",
+      "dialogs": [
+        "showStoryDialog"
+      ],
+      "acceptance": "unreviewed"
+    },
+    {
+      "callback": "onGraphicsClicked",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/MainActivity.kt",
+      "dialogs": [
+        "showGraphicsDialog"
+      ],
+      "acceptance": "unreviewed"
+    },
+    {
+      "callback": "onAudioClicked",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/MainActivity.kt",
+      "dialogs": [
+        "showAudioDialog"
+      ],
+      "acceptance": "unreviewed"
+    },
+    {
+      "callback": "onUiStudioClicked",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/MainActivity.kt",
+      "dialogs": [
+        "showUiStudioDialog"
+      ],
+      "acceptance": "unreviewed"
+    },
+    {
+      "callback": "onProgressClicked",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/MainActivity.kt",
+      "dialogs": [
+        "showProgressionDialog"
+      ],
+      "acceptance": "unreviewed"
+    },
+    {
+      "callback": "onNetworkClicked",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/MainActivity.kt",
+      "dialogs": [
+        "showNetworkDialog"
+      ],
+      "acceptance": "unreviewed"
+    },
+    {
+      "callback": "onPerfClicked",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/MainActivity.kt",
+      "dialogs": [
+        "showPerformanceDialog"
+      ],
+      "acceptance": "unreviewed"
+    },
+    {
+      "callback": "onMenuClicked",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/MainActivity.kt",
+      "dialogs": [
+        "showPauseMenu"
+      ],
+      "acceptance": "unreviewed"
+    }
+  ],
+  "dialog_declarations": [
+    {
+      "function": "showSystemNavDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showStationDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showEngineeringDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showNpcRoleDialog",
+      "visibility": "private",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showFactionsGalNetDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showGalaxyMapDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showMissionsDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showLocalPrivacy",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showPauseMenu",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showMiningDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showScienceDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showStationMegaDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showTrafficDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showStoryDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showGraphicsDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showAudioDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showUiStudioDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showProgressionDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showNetworkDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
+      "function": "showPerformanceDialog",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    }
+  ],
+  "limitations": [
+    "Does not enumerate controls inside dialogs, dynamic tabs, HUD hit targets or engine commands.",
+    "Declarations and callbacks are not proof of visibility, reachability or support.",
+    "Acceptance is deliberately unreviewed; manual matrix and runtime evidence are required."
+  ]
+}
