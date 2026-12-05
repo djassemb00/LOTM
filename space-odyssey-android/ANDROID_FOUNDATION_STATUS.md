@@ -3,6 +3,42 @@
 
 
 
+## UIAutomator cross-check — input gate still fails, not Espresso-only
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47533977668 at c234022:
+JVM/build job145717181370 passed; API29 job145717181758 and API35
+job145717181759 failed. No current17-method acceptance or process-protocol pass.
+
+The two bilingual AndroidPrivacyMenuTest methods retain the same Activity engine,
+real save callback, consent/clear assertions, Back dismissal, recreation and saved-credit
+checks. Their driver now uses UIAutomator2.3.0 OS-coordinate/key injection and bounded
+10-second observable element/state predicates rather than global main-looper idleness.
+Configurator's implicit idle wait is temporarily0 and restored after each method;
+this changes the harness waiting model, NOT app frame scheduling or a successful-state
+assertion. Before a tap it requires the active accessibility window's package, an
+enabled/clickable target and nonempty on-screen visible bounds. It checks OS injection
+result and subsequently checks observable consent/save state; a reported successful
+injection alone is never a successful feature test. Scrolling remains a real gesture.
+
+Initial run47532110077 failed UiDevice initialization before legacy scroll selectors;
+that harness error was fixed. Run47533167814 still observed rejected tap on API29
+and absent enable target on API35. Latest run sees absent Enable locally after the menu
+tap on both APIs. InputDispatcher logs mention unregistered window input channels on
+API29 and disposal warnings on API35. Such messages can also accompany normal window
+teardown; they do NOT establish the cause, an app input-channel leak or emulator fault.
+A diagnostic follow-up excludes prior TestRunner diagnostic echoes from input summaries.
+
+The cross-check disproves treating Espresso's global-idle assumption as a sufficient
+explanation/fix. Existing17-case minimum remains; neither test is skipped, no tap is
+replaced by performClick, and no acceptance gate closes. Earlier passing method counts
+remain historical for their own SHAs. Scope still excludes tapping the HUD entry itself:
+MainActivity.onMenuClicked opens the real pause menu before the injected gestures.
+
+Next bounded action: trace input DOWN/UP delivery and view/window positions at the menu
+button, with before/after hierarchy and frame/window identity. Distinguish a rejected
+OS injection from a delivered gesture that is cancelled/consumed before the callback.
+Do not keep tuning idle waits/render policy without this evidence. R04/R07 remain open.
+
 ## Frame pacing correction — mathematical tests pass, input blocker remains
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47529081443 at6e32a50:

@@ -103,7 +103,8 @@ class AndroidPrivacyMenuTest {
             val inputLog = automation.executeShellCommand("logcat -d -t 1500").use { fd ->
                 java.io.FileInputStream(fd.fileDescriptor).bufferedReader().use { it.readText() }
             }.lineSequence().filter { line ->
-                listOf("InputDispatcher", "InputManager", "inject", "Injection", "SecurityException").any { line.contains(it) }
+                !line.contains("TestRunner") &&
+                    listOf("InputDispatcher", "InputManager", "inject", "Injection", "SecurityException").any { line.contains(it) }
             }.joinToString("\n").takeLast(3000)
             val dump = automation.executeShellCommand("dumpsys window windows").use { fd ->
                 java.io.FileInputStream(fd.fileDescriptor).bufferedReader().use { it.readText() }

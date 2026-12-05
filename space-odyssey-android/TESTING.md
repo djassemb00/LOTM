@@ -172,3 +172,12 @@ interval outside engine locks instead of returning early into another continuous
 paused is volatile. These are scheduling corrections, not proven performance/input
 fixes. Exact failures and proposed live-game gesture-tool investigation are recorded in
 ANDROID_FOUNDATION_STATUS.md. No failing assertions were removed or timeouts raised.
+
+### UIAutomator input cross-check remains blocked
+
+CI47533977668 at c234022 passes JVM/build but fails Android API29/35. The same
+bilingual real-menu methods now use actual UIAutomator OS gestures with active-window,
+visible-target and resulting-state checks, not global Espresso idle waits. Initialization
+was fixed, but rejected taps/absent privacy dialog remain. No17-case success or gate
+closure is claimed; this is evidence against an Espresso-only explanation. Exact runs,
+harness waiting semantics and next input-delivery tracing: ANDROID_FOUNDATION_STATUS.md.

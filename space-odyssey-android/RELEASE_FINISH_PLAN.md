@@ -167,3 +167,12 @@ excludes first-use tutorial interaction, not app focus/click assertions. Subsequ
 API35 focus is on MainActivity but Espresso reports AppNotIdleException; API29 also
 reports a coordinate-click failure. No complete journey fix,17-case pass or new closure
 is claimed. Complete evidence/limits/next steps: ANDROID_FOUNDATION_STATUS.md.
+
+### UIAutomator input cross-check remains blocked
+
+CI47533977668 at c234022 passes JVM/build but fails Android API29/35. The same
+bilingual real-menu methods now use actual UIAutomator OS gestures with active-window,
+visible-target and resulting-state checks, not global Espresso idle waits. Initialization
+was fixed, but rejected taps/absent privacy dialog remain. No17-case success or gate
+closure is claimed; this is evidence against an Espresso-only explanation. Exact runs,
+harness waiting semantics and next input-delivery tracing: ANDROID_FOUNDATION_STATUS.md.
