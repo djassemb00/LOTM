@@ -2,6 +2,35 @@
 
 
 
+## Controlled main-save write failures — passing ordering/counter evidence
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47500050758 at
+`00b1ee46f4d0ef621a25c5d4cc77bc314ff481cd` passed thirteen regular Android
+methods per API29/API35, the separate three-process protocol and JVM/coverage/build.
+
+AndroidSaveFailureTest wraps Context/SharedPreferences/Editor using a real Android
+store as delegate. At commit1 (stage) or commit2 (promotion), it returns false or
+throws BEFORE invoking the delegate. Four methods assert:
+
+- Stage failure triggers exactly one commit call; promotion is never attempted.
+- Promotion failure leaves the previously committed primary plus the staged candidate.
+- Both failures retain the old primary bytes and load its credits; each increments
+  attempts and failures once, not successes, and leaves last-success time unchanged.
+- Retrying with the real store succeeds, removes the stage and loads the new credits.
+
+Runtime corrections: count attempts on entry (including exceptions); increment failures
+for false commits; short-circuit promotion on failed staging; update successful-save time
+and integrity label only after both commits report success. Existing two-commit storage
+remains, not a filesystem write-then-rename or atomic transaction.
+
+Important boundary: Android's actual commit implementation can update in-process memory
+before reporting a disk-write failure. This test double intentionally fails BEFORE that
+point; it cannot prove old bytes survive every real failure or rollback preference memory.
+It does not emulate write-then-throw, ENOSPC, power loss, concurrent writers, or whole-world
+transactional deserialization. The real filesystem durability/fault gate remains open.
+R03/#990 remain partial. Main-save interrupted writes and privacy UI/deletion acceptance
+still require evidence, not additional codec hardening by default.
+
 ## Main-save recovery extension — missing primary key fixed
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47498776556 at

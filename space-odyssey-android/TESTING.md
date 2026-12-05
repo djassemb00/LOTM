@@ -103,3 +103,13 @@ See ANDROID_FOUNDATION_STATUS.md for exact scope. Synthetic persisted layouts ar
 actual interrupted-write/full-disk tests; no whole-world rollback or main-save
 process-death durability is claimed. R03/#990 remain partial, R04 remains open and
 no additional workstream is closed. Next: controlled failure/order/counter evidence.
+
+### R03 controlled write-failure evidence (still partial)
+
+CI47500050758 at00b1ee4 passed13 regular Android methods per API29/35, plus the
+three-process protocol and JVM/build. Four new pre-delegate fault-injection cases cover
+false/throw at staging/promotion: no promotion after failed staging, one attempt/failure,
+no success/time advance, previous-primary load and successful retry. See
+ANDROID_FOUNDATION_STATUS.md for exact protocol and Android commit-memory caveat.
+This is not actual disk failure or rollback after a partially applied commit; R03/#990
+remain partial, and the number of open workstreams is unchanged.
