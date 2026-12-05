@@ -1861,3 +1861,15 @@ protocol, plus the six regular foundation cases. New PID/token/prior-phase check
 prevent mistaking fresh engines or skipped phase tests for a process-boundary run.
 ANDROID_FOUNDATION_STATUS.md specifies evidence and limits: completed commits only,
 not interrupted writes or physical durability. #990 and R03/R04 remain partial.
+
+### R03: main-save missing-primary recovery evidence
+
+CI47498776556 at41e34a0 passed nine regular Android methods per API29/API35,
+the three-process slot/consent protocol and JVM/build. Fixed an early return that
+ignored a valid staged main save when the primary preference key was absent.
+Android tests also cover corrupt-primary recovery, valid-primary precedence, and
+malformed stage/both-copy rejection preserving sentinel credits and stored evidence.
+See ANDROID_FOUNDATION_STATUS.md for exact scope. Synthetic persisted layouts are not
+actual interrupted-write/full-disk tests; no whole-world rollback or main-save
+process-death durability is claimed. R03/#990 remain partial, R04 remains open and
+no additional workstream is closed. Next: controlled failure/order/counter evidence.

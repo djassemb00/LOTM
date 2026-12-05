@@ -113,3 +113,15 @@ in the unordered suite and explicitly executed in all three host-controlled phas
 See ANDROID_FOUNDATION_STATUS.md for protocol, artifacts, initial harness failures and
 limits. This is after completed commits, not a kill mid-write/power-loss/full-disk test;
 R03/R04 remain partial and no additional workstream is closed.
+
+### R03: main-save missing-primary recovery evidence
+
+CI47498776556 at41e34a0 passed nine regular Android methods per API29/API35,
+the three-process slot/consent protocol and JVM/build. Fixed an early return that
+ignored a valid staged main save when the primary preference key was absent.
+Android tests also cover corrupt-primary recovery, valid-primary precedence, and
+malformed stage/both-copy rejection preserving sentinel credits and stored evidence.
+See ANDROID_FOUNDATION_STATUS.md for exact scope. Synthetic persisted layouts are not
+actual interrupted-write/full-disk tests; no whole-world rollback or main-save
+process-death durability is claimed. R03/#990 remain partial, R04 remains open and
+no additional workstream is closed. Next: controlled failure/order/counter evidence.

@@ -1,6 +1,38 @@
 # Android foundation execution status (R02)
 
 
+
+## Main-save recovery extension — missing primary key fixed
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47498776556 at
+`41e34a0c27476e89d8b2d7ab543047ecc776657c` passed on API29 and API35:
+nine regular Android methods per API, the ordered three-process protocol, and
+JVM/coverage/build. The XML minimum is now nine executed/non-skipped cases.
+
+`loadFromPrefs` previously returned immediately when game_state_json was absent,
+even with a valid game_state_json_tmp. It now distinguishes both-absent (no save)
+from missing-primary-with-stage (verify stage via the existing recovery path).
+No change to checksums, format or legacy compatibility; no promotion/rewrite of the
+recovered staging bytes and no new transaction guarantee.
+
+AndroidMainSaveRecoveryTest persists synthetic layouts through real Android preferences:
+
+- Missing main plus a valid staged envelope loads the saved credits, increments the
+  recovery counter and reports recovered-from-tmp without corrupt-load status.
+- Corrupt main plus valid stage recovers; a valid main wins over a different valid stage
+  and does not increment the recovery counter.
+- Both malformed, or absent main plus malformed stage, reject with a corrupt-load count,
+  preserve sentinel credits and leave the stored malformed bytes/key presence unchanged.
+
+These tests verify selected credits/status/counters, not whole-world transactional
+rollback. Layouts are deliberately staged in-process after successful commits; they do
+not reproduce an interrupted commit, real disk fault, full storage, power loss or a
+main-save process-death restore. The separate cross-process test still covers slot1 and
+consent, not the main-save path. Well-formed but semantically incompatible main payloads
+can still fail deserialization after mutation; this patch does not fix that known limit.
+R03 and #990 remain partial. Next bounded step: controlled write-failure evidence,
+clearly separated from physical disk durability and accompanied by counter/order checks.
+
 ## Forced-stop process protocol — passing R03/R04 evidence
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47492170845 at
