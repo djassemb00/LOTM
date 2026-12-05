@@ -181,3 +181,13 @@ visible-target and resulting-state checks, not global Espresso idle waits. Initi
 was fixed, but rejected taps/absent privacy dialog remain. No17-case success or gate
 closure is claimed; this is evidence against an Espresso-only explanation. Exact runs,
 harness waiting semantics and next input-delivery tracing: ANDROID_FOUNDATION_STATUS.md.
+
+### Partial real-input success, not overall green
+
+CI47536311352 at506f88b passed API35's17 regular methods and three-process protocol
+plus JVM/build; API29 still drops the menu tap (InputDispatcher: no touchable window).
+Tests now observe unconsumed touch delivery, match native transformed button casing,
+and use async OS gestures with mandatory resulting-state assertions. Menu dismissal
+saves before resuming. A later syncInputTransactions experiment failed and was removed;
+no post-removal CI rerun is claimed. ANDROID_FOUNDATION_STATUS.md retains exact runs
+and limitations. R04/R07 and full two-API journey acceptance remain open.

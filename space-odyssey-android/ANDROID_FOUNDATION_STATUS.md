@@ -3,6 +3,40 @@
 
 
 
+## Touch delivery evidence and partial API35 success
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47536311352 at506f88b:
+API35 job145724439483 PASSED (all17 regular methods, execution evidence and
+three-process protocol); JVM/build job145724439695 passed. API29
+job145724439947 FAILED. This is not a fully green workflow or gate closure.
+
+Test-only observation of Button touch delivery now records native bounds, accessibility
+bounds and unconsumed DOWN/UP/CANCEL (listeners return false). At CI47535149496:
+API35 delivered DOWN/UP to the menu button; the English enable lookup then failed,
+while Arabic advanced to Back. Native dialog text can be transformed to uppercase;
+UIAutomator matching now ignores letter case without changing the localized text.
+API29 InputDispatcher explicitly reported no touchable window at the injected point;
+no button touch event was recorded. This is stronger evidence than assuming a callback
+or consent-persistence failure, but does not identify the missing input region's cause.
+
+The506f88b batch also changes native Back/pointer injection to async UiAutomation calls
+while retaining actual OS input, active-window/visible-target checks and mandatory
+resulting-dialog/state assertions. A true submission result is NOT delivery proof:
+API29 still asynchronously drops input, and the following dialog assertion correctly
+fails. The successful API35 result is limited to this tested configuration and SHA.
+
+Production pause-menu dismissal now saves BEFORE clearing engine.paused, avoiding an
+explicit resume-before-save race with GL's engine lock. This is an ordering correction,
+not proof that all renderer lock contention or physical device performance is fixed.
+
+An experimental syncInputTransactions call at95a6fa6 produced failing emulator jobs in
+CI47537250430 with no testcase annotations obtained; its failure stage is not established
+from the available output. The experimental call was removed rather than assuming it
+was a supported/proven fix. The remaining code matches the tested506f88b state; no
+post-removal rerun is claimed by this entry. Full workflow acceptance still requires
+API29 success and repeatable results. Next: capture InputDispatcher touchable regions
+and display/window transaction identity at the point of API29 rejection. R04/R07 open.
+
 ## UIAutomator cross-check — input gate still fails, not Espresso-only
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47533977668 at c234022:
