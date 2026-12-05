@@ -50,6 +50,26 @@ class AndroidPrivacyMenuTest {
         return JSONObject((verified as SaveIntegrity.VerifyResult.Ok).payload).getBoolean("perfCrashReporting")
     }
     private var stage = "seed"
+    private var recreationSnapshot = "not recreated"
+    private fun snapshot(label: String): String {
+        val traces = Thread.getAllStackTraces().entries.filter { (thread, _) ->
+            thread == android.os.Looper.getMainLooper().thread || thread.name.contains("GLThread")
+        }.joinToString("\n") { (thread, stack) ->
+            "${thread.name} ${thread.state}\n" + stack.take(15).joinToString("\n")
+        }
+        val windows = InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("dumpsys window").use { fd ->
+                java.io.FileInputStream(fd.fileDescriptor).bufferedReader().use { it.readText() }
+            }
+        context.getExternalFilesDir(null)?.let { folder ->
+            java.io.File(folder, "privacy-$label.txt").writeText("$traces\n$windows")
+        }
+        val focus = windows.lineSequence().filter {
+            it.contains("mCurrentFocus") || it.contains("mFocusedApp") ||
+                it.contains("mTopFocusedDisplayId") || it.contains("mDreamingLockscreen")
+        }.joinToString("\n")
+        return "$label\n$focus\n$traces"
+    }
     private fun exercise(language: Language) = exerciseJourney(language)
     private fun reportFailure(failure: Throwable, language: Language): Nothing {
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
@@ -65,7 +85,7 @@ class AndroidPrivacyMenuTest {
                     "mHasSurface", "isOnScreen", "mViewVisibility", "mObscuringWindow",
                     "mOwnerUid", "mAttrs=", "mPolicyVisibility").any { line.contains(it) }
             }.joinToString("\n").takeLast(6000)
-            throw AssertionError("Privacy journey failed at $stage ($language)\n$focus\n${events.lineSequence().filter { it.contains("spaceodyssey") || it.contains("focus") || it.contains("resumed") }.joinToString("\n").takeLast(4500)}\n${selected.takeLast(1000)}", failure)
+            throw AssertionError("Privacy journey failed at $stage ($language)\n$recreationSnapshot\n$focus\n${events.lineSequence().filter { it.contains("spaceodyssey") || it.contains("focus") || it.contains("resumed") }.joinToString("\n").takeLast(4500)}\n${selected.takeLast(1000)}", failure)
     }
     private fun exerciseJourney(language: Language) {
         val seed = GameEngine(soundEngine = null).apply { this.language = language }
@@ -100,6 +120,7 @@ class AndroidPrivacyMenuTest {
             stage = "recreate"
             scenario.recreate()
             assertFalse(SpaceOdysseyApp.diagnosticsEnabled(context))
+            recreationSnapshot = snapshot("after-recreate-$language")
             stage = "open-menu-after-recreate"
             scenario.onActivity { it.onMenuClicked() }
             // Saving again through the real dialog after recreation must remain disabled.

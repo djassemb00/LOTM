@@ -6,6 +6,7 @@ log=app/build/reports/android-foundation/gradle.log
 gradle :app:connectedDebugAndroidTest --no-daemon --console=plain --stacktrace > "$log" 2>&1
 result=$?
 adb pull /sdcard/Android/data/com.lotm.spaceodyssey/files/foundation-thread-dump.txt app/build/reports/android-foundation/thread-dump.txt >/dev/null 2>&1 || true
+adb pull /sdcard/Android/data/com.lotm.spaceodyssey/files/ app/build/reports/android-foundation/test-files >/dev/null 2>&1 || true
 adb logcat -d -v brief > app/build/reports/android-foundation/logcat.txt 2>&1 || true
 tail -90 "$log"
 if [ "$result" -ne 0 ]; then
