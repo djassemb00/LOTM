@@ -2701,9 +2701,9 @@ object OverlayDialogs {
         dialog.window?.setLayout(dlgW, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
-    private fun showLocalPrivacy(ctx: Context, engine: GameEngine, onSaved: () -> Unit) {
+    fun showLocalPrivacy(ctx: Context, engine: GameEngine, onSaved: () -> Unit): AlertDialog {
         val lang = engine.language
-        AlertDialog.Builder(ctx)
+        return AlertDialog.Builder(ctx)
             .setTitle(Localization.text(lang, "الخصوصية والتشخيصات المحلية", "Privacy & local diagnostics"))
             .setMessage(Localization.text(lang,
                 "لا خدمة تحليلات أو رفع أعطال مهيأة. عند التفعيل يحفظ التطبيق فئة آخر عطل وتوقيته لمدة 14 يوماً، وتُحذف عند البدء أو القراءة. أسباب المحرك جلسية بحد 20 سجلاً و256 نقطة ترميز لكل لغة؛ لا تدخل حفظ التقدم وتُمسح عند تحميله، دون مؤقت احتفاظ. ليست منقحة من البيانات الشخصية. في Release يسجل EngineLog علامات ثابتة فقط بعد التفعيل؛ Debug قد يسجل تفاصيل تطوير. قد يسجل Android أعطاله مستقلاً. تعطيل التشخيصات يحذف سجلاتها الحالية ولا يحذف الحفظ أو نسخ النظام. حذف سجلات التشخيص وحده ليس حذف كل بياناتك.",
