@@ -75,7 +75,7 @@ class AndroidPrivacyMenuTest {
             val list = UiScrollable(UiSelector().scrollable(true).packageName(context.packageName))
             assertTrue("Cannot reveal $label", list.scrollIntoView(UiSelector().text(label)))
         }
-        val target = requireNotNull(device.wait(Until.findObject(By.pkg(context.packageName).text(label)), 10_000)) {
+        val target = requireNotNull(device.wait(Until.findObject(By.pkg(context.packageName).text(java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(label), java.util.regex.Pattern.CASE_INSENSITIVE or java.util.regex.Pattern.UNICODE_CASE))), 10_000)) {
             "No visible app target: $label"
         }
         val active = InstrumentationRegistry.getInstrumentation().uiAutomation.windows.firstOrNull { it.isActive }
@@ -86,12 +86,28 @@ class AndroidPrivacyMenuTest {
             bounds.right <= device.displayWidth && bounds.bottom <= device.displayHeight)
         traceTarget(label)
         inputTrace.add("NODE $label bounds=$bounds display=${device.displayWidth}x${device.displayHeight} rotation=${device.displayRotation}")
-        val injected = device.click(bounds.centerX(), bounds.centerY())
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val downTime = SystemClock.uptimeMillis()
+        fun inject(action: Int): Boolean {
+            val event = android.view.MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action,
+                bounds.centerX().toFloat(), bounds.centerY().toFloat(), 0)
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            return try { automation.injectInputEvent(event, false) } finally { event.recycle() }
+        }
+        val down = inject(android.view.MotionEvent.ACTION_DOWN)
+        SystemClock.sleep(60) // Actual gesture duration, not a UI readiness delay.
+        val injected = inject(android.view.MotionEvent.ACTION_UP) && down
         inputTrace.add("INJECT $label result=$injected")
         assertTrue("OS rejected tap: $label", injected)
     }
     private fun dismissMenu() {
-        assertTrue("OS rejected Back", device.pressBack())
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val downTime = SystemClock.uptimeMillis()
+        for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+            val event = android.view.KeyEvent(downTime, SystemClock.uptimeMillis(), action,
+                android.view.KeyEvent.KEYCODE_BACK, 0)
+            assertTrue("OS rejected Back", automation.injectInputEvent(event, false))
+        }
         assertTrue("Pause menu did not dismiss", device.wait(Until.gone(By.scrollable(true).pkg(context.packageName)), 10_000))
     }
     private fun persistedConsentFlag(): Boolean {

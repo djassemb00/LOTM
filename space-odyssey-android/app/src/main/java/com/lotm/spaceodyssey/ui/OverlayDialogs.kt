@@ -2826,8 +2826,10 @@ object OverlayDialogs {
         val menuScroll = ScrollView(ctx).apply { addView(root) }
         dialog = AlertDialog.Builder(ctx).setView(withDialogText(menuScroll, engine)).create()
         dialog.setOnDismissListener {
-            engine.paused = false
+            // Persist while the renderer still sees a paused world; do not race
+            // a resumed render's engine lock from the dismiss callback.
             onSaved()
+            engine.paused = false
         }
         rebuild()
         dialog.show()
