@@ -1853,3 +1853,11 @@ CI47486372563 عند9fb40b6 ناجح: ستطرقAndroidلكلAPI29و35؛ اخت�
 تُحذففيprefs؛ وتعطيلالتشخيصاتلايمسبايتاتخانةالحفظوقابليةتحميلها. الحدودوالأسماءفي
 ANDROID_FOUNDATION_STATUS.md. لاprocess-death/full-disk/commitfailureأواعتمادحذفشامل؛
 R03/R04و#990تبقىجزئية، وحصيلةتصنيف25بنداًلاتتغيربهذهالدفعة.
+
+### R03/R04 — forced-stop evidence, no classification change
+
+CI47492170845 at e65dece passes API29/35 with an ordered three-process slot/consent
+protocol, plus the six regular foundation cases. New PID/token/prior-phase checks
+prevent mistaking fresh engines or skipped phase tests for a process-boundary run.
+ANDROID_FOUNDATION_STATUS.md specifies evidence and limits: completed commits only,
+not interrupted writes or physical durability. #990 and R03/R04 remain partial.

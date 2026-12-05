@@ -102,3 +102,14 @@ CI47486372563 عند9fb40b6 ناجح: ستةاختباراتAndroidلكلمنAPI
 ومصفوفةاحتفاظ/أنواعحقولcrash؛ وعزلمسحتشخيصاتالأعطالعنبايتاتخانةالحفظوقابليةتحميلها.
 راجعANDROID_FOUNDATION_STATUS.mdللحدود. لااختبارprocess-deathأوفشلcommitفعلي،
 ولاإثباتUIالموافقةأوحذفجنائي/شامل؛ R03وR04مفتوحان، ولاينقصعددالمساراتالمتبقيةبهذهالدفعة.
+
+### R03/R04: process-boundary evidence update
+
+CI47492170845 at e65dece passed the ordered three-process protocol on API29/35:
+slot1 credits and diagnostics opt-in survive a forced stop; after disabling diagnostics,
+another new process observes opt-out and still loads the saved credits. Six regular
+foundation methods per API and JVM/build also passed. The phase method is skipped only
+in the unordered suite and explicitly executed in all three host-controlled phases.
+See ANDROID_FOUNDATION_STATUS.md for protocol, artifacts, initial harness failures and
+limits. This is after completed commits, not a kill mid-write/power-loss/full-disk test;
+R03/R04 remain partial and no additional workstream is closed.

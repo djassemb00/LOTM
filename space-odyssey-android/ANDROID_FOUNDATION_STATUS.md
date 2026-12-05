@@ -1,5 +1,40 @@
 # Android foundation execution status (R02)
 
+
+## Forced-stop process protocol — passing R03/R04 evidence
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47492170845 at
+`e65dece` passed on API29 and API35, alongside six regular foundation methods
+per API and JVM/coverage/build. AndroidProcessPersistenceTest is intentionally
+assumption-skipped in the unordered Gradle suite; the host script explicitly runs
+its single method three times with ordered phase arguments. This is not three extra
+independent features or a passing skipped test.
+
+The protocol installs APKs once before seed (AGP's connected test cleanup had removed
+the runner in the initial attempts), then performs no reinstall or data clear between
+phases. Each phase is preceded by `am force-stop` and a check that the target PID is
+absent. The next invocation asserts a different PID plus the same per-run random token
+and prior phase marker from committed Android preferences:
+
+1. Seed slot1 with314159 credits and enable diagnostics consent.
+2. In a new process load slot1/credits, verify consent persisted, then disable it.
+3. In another new process load slot1/credits again, verify consent remains disabled
+   and crash preferences are empty; clean test-owned slot/marker data.
+
+Each phase must emit both `OK (1 test)` and an explicit protocol-success marker;
+Android's shell exit code alone is insufficient. Output for each phase and success.txt
+are uploaded under the existing per-API foundation artifacts, process-persistence/.
+Previous runs47490487521/47491383723 failed harness setup (missing instrumentation
+package), not proven application persistence failures; they are not passing evidence.
+
+Limits: this is process replacement AFTER successful synchronous commits and normal
+instrumentation completion, not termination mid-write, power loss, OS low-memory kill
+while an Activity is running, failed commits, full-disk recovery, main-save migration,
+full-world equality, UI consent or secure deletion. It proves slot1/credits and stored
+consent across forced stops in this protocol. The process test does not launch an
+Activity, so Activity-driven autosave interference is not exercised. R03/R04 remain
+open/partial; no further workstream is closed.
+
 ## Latest extension — R03/R04 Android storage and privacy evidence
 
 Successful CI: https://github.com/djassemb00/LOTM/actions/runs/47486372563
