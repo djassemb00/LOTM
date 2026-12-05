@@ -473,8 +473,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
         }
     }
 
-    private fun saveProgress() {
-        synchronized(engine.stateLock) {
+    private fun saveProgress(): Boolean {
+        return synchronized(engine.stateLock) {
             SaveManager.saveToPrefs(
                 this,
                 engine,
@@ -585,9 +585,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
                 engine = engine,
                 onToggleGyro = { enabled -> updateGyroListener(enabled) },
                 onReset = {
-                    SaveManager.clearPrefs(this)
-                    engine.resetNewGame()
-                    saveProgress()
+                    if (!SaveManager.clearPrefs(this)) false else {
+                        engine.resetNewGame()
+                        saveProgress()
+                    }
                 },
                 onSaved = { saveProgress() }
             )

@@ -4954,8 +4954,8 @@ object SaveManager {
         engine.logCrash("فشل عملية حفظ محلية", "Local save operation failed")
     }
 
-    fun clearPrefs(context: Context) {
-        try {
+    fun clearPrefs(context: Context): Boolean {
+        return try {
             context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .clear()
@@ -4963,6 +4963,7 @@ object SaveManager {
         } catch (e: Exception) {
             // (#82) Logged rather than swallowed: a failed wipe breaks "new game".
             EngineLog.error("SaveManager", "clearPrefs failed", e)
+            false
         }
     }
 }

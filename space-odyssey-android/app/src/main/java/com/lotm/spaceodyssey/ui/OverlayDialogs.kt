@@ -2732,11 +2732,35 @@ object OverlayDialogs {
             }
     }
 
+    /** Confirmation is separate from reset; Cancel/Back never invokes the destructive callback. */
+    fun showNewGameConfirmation(
+        ctx: Context,
+        language: Language,
+        onReset: () -> Boolean,
+        onConfirmed: () -> Unit
+    ): AlertDialog = AlertDialog.Builder(ctx)
+        .setTitle(Localization.text(language, "بدء لعبة جديدة؟", "Start a new game?"))
+        .setMessage(Localization.text(language,
+            "سيُستبدل التقدم الرئيسي الحالي. لن تُحذف الخانات أو تفضيل الخصوصية أو نسخ Android. لا يمكن التراجع من هذا الحوار.",
+            "Current main progress will be replaced. Slots, privacy preference and Android backups will NOT be deleted. This dialog cannot undo the reset."))
+        .setNegativeButton(Localization.text(language, "إلغاء", "Cancel"), null)
+        .setPositiveButton(Localization.text(language, "بدء لعبة جديدة", "Start new game")) { _, _ ->
+            val confirmed = try { onReset() } catch (_: Exception) { false }
+            if (confirmed) onConfirmed() else AlertDialog.Builder(ctx)
+                .setTitle(Localization.text(language, "لم يُؤكّد بدء اللعبة", "New game not confirmed"))
+                .setMessage(Localization.text(language,
+                    "فشل مسح الحفظ الرئيسي أو حفظ البداية الجديدة. قد تكون حالة الجلسة أو التخزين تغيّرت؛ لا نفترض استعادة التقدم السابق. تحقق قبل المتابعة. الخانات منفصلة.",
+                    "Clearing main progress or saving the new run failed. Session or stored state may already have changed; previous progress is not assumed restored. Check before continuing. Slots are separate."))
+                .setPositiveButton(Localization.close(language), null)
+                .show()
+        }
+        .show()
+
     fun showPauseMenu(
         ctx: Context,
         engine: GameEngine,
         onToggleGyro: (Boolean) -> Unit,
-        onReset: () -> Unit,
+        onReset: () -> Boolean,
         onSaved: () -> Unit
     ) {
         engine.clearHeldInputs()
@@ -2822,8 +2846,7 @@ object OverlayDialogs {
                 onSaved()
             }
             addMenuBtn(Localization.resetSave(lang), 0xFF991B1B.toInt()) {
-                onReset()
-                dialog.dismiss()
+                showNewGameConfirmation(ctx, engine.language, onReset) { dialog.dismiss() }
             }
         }
 

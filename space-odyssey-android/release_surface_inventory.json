@@ -186,6 +186,12 @@
       "acceptance": "unreviewed"
     },
     {
+      "function": "showNewGameConfirmation",
+      "visibility": "public",
+      "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+      "acceptance": "unreviewed"
+    },
+    {
       "function": "showPauseMenu",
       "visibility": "public",
       "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
