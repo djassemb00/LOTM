@@ -230,15 +230,17 @@ class GameHudView(
      */
     private val frameInvalidateRunnable = object : Runnable {
         override fun run() {
-            invalidate()
+            // A paused world behind a modal has no moving telemetry. Avoid repeatedly
+            // allocating snapshots and competing with dialog input for the engine lock.
+            if (!engine.paused && windowVisibility == VISIBLE && isShown) invalidate()
             // 60 ms is imperceptible for bar/telemetry movement and cuts wake-ups by ~4x.
             postDelayed(this, 60L)
         }
     }
 
     private val eventListener = GameEventBus.Listener { _, _ ->
-        // Called on whichever thread published; invalidate() is thread-safe.
-        invalidate()
+        // Events may be published by the GL thread; marshal the invalidation safely.
+        postInvalidate()
     }
 
     init {
