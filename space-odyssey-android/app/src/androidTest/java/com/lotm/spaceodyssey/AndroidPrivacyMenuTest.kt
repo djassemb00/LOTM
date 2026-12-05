@@ -75,6 +75,16 @@ class AndroidPrivacyMenuTest {
             val list = UiScrollable(UiSelector().scrollable(true).packageName(context.packageName))
             assertTrue("Cannot reveal $label", list.scrollIntoView(UiSelector().text(label)))
         }
+        if (android.os.Build.VERSION.SDK_INT == 29) {
+            awaitResult("focused visible InputDispatcher app window") {
+                val state = InstrumentationRegistry.getInstrumentation().uiAutomation
+                    .executeShellCommand("dumpsys input").use { fd ->
+                        java.io.FileInputStream(fd.fileDescriptor).bufferedReader().use { it.readText() }
+                    }
+                state.lineSequence().any { it.contains(context.packageName) &&
+                    it.contains("hasFocus=true") && it.contains("visible=true") }
+            }
+        }
         val target = requireNotNull(device.wait(Until.findObject(By.pkg(context.packageName).text(java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(label), java.util.regex.Pattern.CASE_INSENSITIVE or java.util.regex.Pattern.UNICODE_CASE))), 10_000)) {
             "No visible app target: $label"
         }
@@ -119,8 +129,11 @@ class AndroidPrivacyMenuTest {
         val downTime = SystemClock.uptimeMillis()
         for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
             val event = android.view.KeyEvent(downTime, SystemClock.uptimeMillis(), action,
-                android.view.KeyEvent.KEYCODE_BACK, 0)
+                android.view.KeyEvent.KEYCODE_BACK, 0, 0,
+                android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+                android.view.KeyEvent.FLAG_FROM_SYSTEM, android.view.InputDevice.SOURCE_KEYBOARD)
             assertTrue("OS rejected Back", automation.injectInputEvent(event, false))
+            if (action == android.view.KeyEvent.ACTION_DOWN) SystemClock.sleep(60)
         }
         assertTrue("Pause menu did not dismiss", device.wait(Until.gone(By.scrollable(true).pkg(context.packageName)), 10_000))
     }
