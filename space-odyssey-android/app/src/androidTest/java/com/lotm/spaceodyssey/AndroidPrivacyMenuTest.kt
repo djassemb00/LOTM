@@ -100,6 +100,11 @@ class AndroidPrivacyMenuTest {
     private fun exercise(language: Language) = exerciseJourney(language)
     private fun reportFailure(failure: Throwable, language: Language): Nothing {
             val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val inputLog = automation.executeShellCommand("logcat -d -t 1500").use { fd ->
+                java.io.FileInputStream(fd.fileDescriptor).bufferedReader().use { it.readText() }
+            }.lineSequence().filter { line ->
+                listOf("InputDispatcher", "InputManager", "inject", "Injection", "SecurityException").any { line.contains(it) }
+            }.joinToString("\n").takeLast(3000)
             val dump = automation.executeShellCommand("dumpsys window windows").use { fd ->
                 java.io.FileInputStream(fd.fileDescriptor).bufferedReader().use { it.readText() }
             }
@@ -112,7 +117,7 @@ class AndroidPrivacyMenuTest {
                     "mHasSurface", "isOnScreen", "mViewVisibility", "mObscuringWindow",
                     "mOwnerUid", "mAttrs=", "mPolicyVisibility").any { line.contains(it) }
             }.joinToString("\n").takeLast(6000)
-            throw AssertionError("Privacy journey failed at $stage ($language)\n${generateSequence(failure) { it.cause }.take(8).joinToString("\nCAUSE: ") { it.toString() }.take(3500)}\n$recreationSnapshot\n$focus\n${events.lineSequence().filter { it.contains("spaceodyssey") || it.contains("focus") || it.contains("resumed") }.joinToString("\n").takeLast(4500)}\n${selected.takeLast(1000)}", failure)
+            throw AssertionError("Privacy journey failed at $stage ($language)\n${generateSequence(failure) { it.cause }.take(8).joinToString("\nCAUSE: ") { it.toString() }.take(3500)}\nINPUT: $inputLog\n$recreationSnapshot\n$focus\n${events.lineSequence().filter { it.contains("spaceodyssey") || it.contains("focus") || it.contains("resumed") }.joinToString("\n").takeLast(4500)}\n${selected.takeLast(1000)}", failure)
     }
     private fun exerciseJourney(language: Language) {
         val seed = GameEngine(soundEngine = null).apply { this.language = language }
