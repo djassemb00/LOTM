@@ -216,3 +216,16 @@ RELEASE_ACTION_ACCEPTANCE.md يضيف13عقدقبولأوليًا لـUI16 و9م
 فيUI14/UI15؛ release_action_inventory.jsonيجرد99+67استدعاءactثابتًا، ولا يدّعي
 تغطيةالأزرارالديناميكية أو قبولها. الهدف المعتمد كل الظاهر لم يتغير، وR01غيرمغلق.
 الأولوية التالية ادعاءالتوقيع/فحصالتحديث ثم تأكيد لعبةجديدة وكشففشلها؛ لاbackendتلقائي.
+
+### Release action claim correction (not implementation)
+
+At b58ca97, packagingReport/signRelease/checkForUpdates no longer fabricate package
+counts/sizes, mutate signing/update metadata or echo untrusted aliases/versions as
+verification. They explicitly report unavailable; the performance footer no longer
+promises every action is measured/live. Five new JVM methods assert this contract,
+including legacy metadata and Arabic. Historical flags stay serialized for compatibility,
+not verification. All-visible feature target remains blocked on actual functionality.
+CI47560332637: JVM/build and API35 including repeats/process protocol passed; API29
+failed with no testcase failure annotation obtained, root cause not established. Do not
+claim full green. RELEASE_ACTION_ACCEPTANCE.md records the updated gaps; no workstream
+closes. Next bounded step is destructive New Game confirmation and failure reporting.
