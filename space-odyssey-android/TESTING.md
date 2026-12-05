@@ -135,3 +135,12 @@ Espresso reachability failures; they are not complete layout acceptance. Histori
 15-case green CI47502474001 remains valid only for its tested SHA. Exact runs, observed
 errors and next bounded window/focus investigation: ANDROID_FOUNDATION_STATUS.md.
 R04/R07 remain open, no workstream-count change.
+
+### Latest real-menu diagnostics, still failing
+
+CI47511750336 at685f99c: API29/35 journey failures persist, JVM/build passes.
+Window/task capture now occurs before ActivityScenario cleanup; earlier post-cleanup
+launcher samples were not causal evidence. API29 contains a5366ms main-thread engine-lock
+contention sample in applySafeInsets versus renderer; no root-cause/ANR claim follows.
+ANDROID_FOUNDATION_STATUS.md records precise runs and the next lock/window investigation.
+No runtime workaround or acceptance relaxation was added in this diagnostic batch.

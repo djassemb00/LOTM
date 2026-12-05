@@ -3,6 +3,32 @@
 
 
 
+## Latest focus investigation — unresolved; no runtime workaround
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47511750336 at685f99c:
+JVM/build job145648386031 passed; API29 job145648386298 and API35
+job145648386258 failed. The real-menu journey still fails; no current17-case pass.
+
+This batch adds test-only stage/window/task-event diagnostics. Collection now happens
+INSIDE the ActivityScenario.use scope before cleanup. Initial diagnostic runs47509652964
+and47510771434 collected after use closed the Activity: launcher/EmptyActivity events
+in those captures were contaminated by cleanup and must NOT be read as the failure's
+cause. No production fix has been established in this batch.
+
+API29 latest annotations identify open-menu-after-recreate for both languages. Events
+include normal MainActivity create/start/resume, followed by recreate transitions. One
+lock sample reports main waiting5366ms in GameEngine.applySafeInsets (line22125), with
+SpaceRenderer.onDrawFrame (line496) owning the engine lock. This is a contention sample,
+not proof that it caused the focus failure, an ANR, a deadlock or a memory leak.
+Window dumps/annotation truncation do not yet establish the active focused system window.
+
+Next bounded investigation: capture main/GL stacks and global window focus at the
+post-recreate step BEFORE a long Espresso wait; preserve complete dumps in test-owned
+files and emit compact summaries. Measure engine-lock hold times around rendering and
+insets before choosing a synchronization fix. Do not simply remove locking, loosen click
+visibility/focus checks, skip the journey, increase timeouts or claim emulator flakiness.
+The focused-root constraint and failing assertions remain enabled. R04/R07 remain open.
+
 ## Current blocker — real pause-menu Espresso journey is NOT green
 
 Latest executed CI: https://github.com/djassemb00/LOTM/actions/runs/47506085248
