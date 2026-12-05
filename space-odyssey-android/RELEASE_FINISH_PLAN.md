@@ -209,3 +209,10 @@ storage/deletion and restart limits. Five controlled fault cases pass; actual di
 failure, durable rollback, fatal-handler races and the injected-failure Toast UI path
 remain unproven. See ANDROID_FOUNDATION_STATUS.md and DATA_DELETION_INVENTORY.md.
 R04 stays partial; no additional release workstream closes.
+
+### R01 تفصيل أفعال الواجهة — جرد لا نجاحميزات
+
+RELEASE_ACTION_ACCEPTANCE.md يضيف13عقدقبولأوليًا لـUI16 و9مجموعات فجوات مصدرية
+فيUI14/UI15؛ release_action_inventory.jsonيجرد99+67استدعاءactثابتًا، ولا يدّعي
+تغطيةالأزرارالديناميكية أو قبولها. الهدف المعتمد كل الظاهر لم يتغير، وR01غيرمغلق.
+الأولوية التالية ادعاءالتوقيع/فحصالتحديث ثم تأكيد لعبةجديدة وكشففشلها؛ لاbackendتلقائي.

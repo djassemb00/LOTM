@@ -226,3 +226,12 @@ storage/deletion and restart limits. Five controlled fault cases pass; actual di
 failure, durable rollback, fatal-handler races and the injected-failure Toast UI path
 remain unproven. See ANDROID_FOUNDATION_STATUS.md and DATA_DELETION_INVENTORY.md.
 R04 stays partial; no additional release workstream closes.
+
+### Release action source baseline (R01, not device acceptance)
+
+`python3 scripts/inventory_release_actions.py --check` compares static UI14/UI15
+act labels/callbacks with release_action_inventory.json. Five added Python cases cover
+baseline drift, nested/quoted braces, unsupported dynamic labels, unclosed bodies and
+unreviewed acceptance status. This is a limited source scanner, not Kotlin parsing,
+runtime reachability or a complete feature count. RELEASE_ACTION_ACCEPTANCE.md records
+manual behavioral contracts and source-confirmed blockers; no new Android run is implied.

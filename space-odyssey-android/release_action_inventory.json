@@ -1,0 +1,1682 @@
+{
+  "schema": 1,
+  "kind": "static-action-source-heuristic-not-acceptance",
+  "source": "app/src/main/java/com/lotm/spaceodyssey/ui/OverlayDialogs.kt",
+  "families": [
+    {
+      "id": "UI14",
+      "function": "showNetworkDialog",
+      "actions": [
+        {
+          "ordinal": 1,
+          "ar": "بدء سرب (طياران)",
+          "en": "START WING (2 PILOTS)",
+          "engine_calls": [
+            "startWingSession"
+          ],
+          "callback_source": "engine.startWingSession(2)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 2,
+          "ar": "بدء سرب كامل (4 طيارين)",
+          "en": "START FULL WING (4)",
+          "engine_calls": [
+            "startWingSession"
+          ],
+          "callback_source": "engine.startWingSession(4)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 3,
+          "ar": "انضمام طيار جديد",
+          "en": "JOIN A PILOT",
+          "engine_calls": [
+            "joinPilot"
+          ],
+          "callback_source": "engine.joinPilot(\"LYRA-9\", 63)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 4,
+          "ar": "مسار عشوائي في الفضاء المفتوح (#905)",
+          "en": "OPEN PLAY ENCOUNTER (#905)",
+          "engine_calls": [
+            "openPlayEncounter"
+          ],
+          "callback_source": "engine.openPlayEncounter()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 5,
+          "ar": "تحية طيار قريب (#905)",
+          "en": "GREET A PILOT (#905)",
+          "engine_calls": [
+            "greetPilot"
+          ],
+          "callback_source": "engine.greetPilot(\"KESTREL-3\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 6,
+          "ar": "إنشاء مهمة سرب مشتركة (#902)",
+          "en": "CREATE WING MISSION (#902)",
+          "engine_calls": [
+            "createWingMission"
+          ],
+          "callback_source": "engine.createWingMission(\"تحرير محطة محاصرة\", \"Relieve the besieged station\", 3, 600_000)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 7,
+          "ar": "الانضمام/تقدم المهمة (#902)",
+          "en": "JOIN/ADVANCE MISSION (#902)",
+          "engine_calls": [
+            "joinWingMission"
+          ],
+          "callback_source": "engine.joinWingMission(engine.player.wingMissions.lastOrNull()?.id ?: \"\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 8,
+          "ar": "إطلاق المهمة (#902)",
+          "en": "LAUNCH MISSION (#902)",
+          "engine_calls": [
+            "advanceWingMission"
+          ],
+          "callback_source": "engine.advanceWingMission(engine.player.wingMissions.lastOrNull()?.id ?: \"\", 60f)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 9,
+          "ar": "صيد بارجة (4-8 طيارين) (#945)",
+          "en": "CAPITAL SHIP HUNT (#945)",
+          "engine_calls": [
+            "startCapitalShipHunt"
+          ],
+          "callback_source": "engine.startCapitalShipHunt(4)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 10,
+          "ar": "وابل منسّق (#945)",
+          "en": "COORDINATED VOLLEY (#945)",
+          "engine_calls": [
+            "fireCoordinatedVolley"
+          ],
+          "callback_source": "engine.fireCoordinatedVolley(engine.player.netPilots.size.coerceAtLeast(4))",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 11,
+          "ar": "مقعد متعدد الطاقم — مقاتلة (#903)",
+          "en": "MULTICREW — FIGHTER (#903)",
+          "engine_calls": [
+            "assignMulticrewSeat"
+          ],
+          "callback_source": "engine.assignMulticrewSeat(\"NOVA-1\", \"FIGHTER\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 12,
+          "ar": "مقعد متعدد الطاقم — برج (#903)",
+          "en": "MULTICREW — TURRET (#903)",
+          "engine_calls": [
+            "assignMulticrewSeat"
+          ],
+          "callback_source": "engine.assignMulticrewSeat(\"NOVA-1\", \"TURRET\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 13,
+          "ar": "دخول حلبة CQC",
+          "en": "ENTER CQC ARENA",
+          "engine_calls": [
+            "enterArena"
+          ],
+          "callback_source": "engine.enterArena(\"CQC\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 14,
+          "ar": "لعب جولة فائزة",
+          "en": "PLAY A WON ROUND",
+          "engine_calls": [
+            "playArenaRound"
+          ],
+          "callback_source": "engine.playArenaRound(engine.player.arenaMatches.firstOrNull()?.id ?: \"arena_cqc\", true, 88f)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 15,
+          "ar": "تأسيس الكتيبة (#906)",
+          "en": "FOUND SQUADRON (#906)",
+          "engine_calls": [
+            "foundSquadron"
+          ],
+          "callback_source": "engine.foundSquadron(\"أجنحة أوريون\", \"Orion Wings\", \"ORIW\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 16,
+          "ar": "تغيير الشعار (#906)",
+          "en": "SET EMBLEM (#906)",
+          "engine_calls": [
+            "setSquadronEmblem"
+          ],
+          "callback_source": "engine.setSquadronEmblem(\"🦅\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 17,
+          "ar": "هدف جماعي للكتيبة (#906)",
+          "en": "POST SQUADRON GOAL (#906)",
+          "engine_calls": [
+            "postSquadronGoal"
+          ],
+          "callback_source": "engine.postSquadronGoal(\"بناء حاملة أسطول\", \"Build a squadron carrier\", 20f)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 18,
+          "ar": "حماية النظام الحالي (#906)",
+          "en": "PROTECT CURRENT SYSTEM (#906)",
+          "engine_calls": [
+            "protectSystem"
+          ],
+          "callback_source": "engine.protectSystem()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 19,
+          "ar": "شراء حاملة الأسطول (#907)",
+          "en": "BUY FLEET CARRIER (#907)",
+          "engine_calls": [
+            "purchaseSquadronCarrier"
+          ],
+          "callback_source": "engine.purchaseSquadronCarrier()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 20,
+          "ar": "قفز الحاملة (#907)",
+          "en": "JUMP THE CARRIER (#907)",
+          "engine_calls": [
+            "jumpCarrier"
+          ],
+          "callback_source": "engine.jumpCarrier()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 21,
+          "ar": "تبرع معادن للمحطة (#932)",
+          "en": "DONATE METALS (#932)",
+          "engine_calls": [
+            "donateMetalsToCarrier"
+          ],
+          "callback_source": "engine.donateMetalsToCarrier(5)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 22,
+          "ar": "مزامنة أسعار المحطات (#908/#927)",
+          "en": "SYNC STATION PRICES (#908/#927)",
+          "engine_calls": [
+            "syncSharedEconomy"
+          ],
+          "callback_source": "engine.syncSharedEconomy()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 23,
+          "ar": "تقرير الاقتصاد العالمي (#908)",
+          "en": "SHARED ECONOMY REPORT (#908)",
+          "engine_calls": [
+            "sharedEconomyReport"
+          ],
+          "callback_source": "engine.sharedEconomyReport()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 24,
+          "ar": "تدقيق مكافحة الغش (#931)",
+          "en": "ANTI-CHEAT AUDIT (#931)",
+          "engine_calls": [
+            "runAntiCheatAudit"
+          ],
+          "callback_source": "engine.runAntiCheatAudit()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 25,
+          "ar": "رفع الحفظ للسحابة (#909)",
+          "en": "PUSH CLOUD SAVE (#909)",
+          "engine_calls": [
+            "pushCloudSave"
+          ],
+          "callback_source": "engine.pushCloudSave()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 26,
+          "ar": "سحب حفظ من الحاسوب (#909)",
+          "en": "PULL DESKTOP SAVE (#909)",
+          "engine_calls": [
+            "pullCloudSave"
+          ],
+          "callback_source": "engine.pullCloudSave(\"cloud_pc\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 27,
+          "ar": "ربط Google Play Games (#930)",
+          "en": "LINK PLAY GAMES (#930)",
+          "engine_calls": [
+            "connectPlayGames"
+          ],
+          "callback_source": "engine.connectPlayGames(\"OdysseyPilot\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 28,
+          "ar": "إرسال أفضل رحلة (#910)",
+          "en": "SUBMIT RACE SCORE (#910)",
+          "engine_calls": [
+            "submitLeaderboardScore"
+          ],
+          "callback_source": "engine.submitLeaderboardScore(\"sagittarius\", 1_190L)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 29,
+          "ar": "إرسال الثروة التجارية (#910)",
+          "en": "SUBMIT WEALTH (#910)",
+          "engine_calls": [
+            "submitLeaderboardScore"
+          ],
+          "callback_source": "engine.submitLeaderboardScore(\"trade\", engine.player.credits.toLong())",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 30,
+          "ar": "عرض أفضل 5 — استكشاف (#910/#934)",
+          "en": "TOP 5 — EXPLORATION (#910/#934)",
+          "engine_calls": [
+            "leaderboardReport"
+          ],
+          "callback_source": "engine.leaderboardReport(\"explore\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 31,
+          "ar": "تسجيل أول مكتشف عالمي (#911)",
+          "en": "CLAIM FIRST DISCOVERY (#911)",
+          "engine_calls": [
+            "claimFirstDiscovery"
+          ],
+          "callback_source": "engine.claimFirstDiscovery(\"عالم المرجان\", \"Coral World\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 32,
+          "ar": "إسقاط رسالة شبح (#912)",
+          "en": "DROP GHOST BEACON (#912)",
+          "engine_calls": [
+            "dropGhostBeacon"
+          ],
+          "callback_source": "engine.dropGhostBeacon(\"حظاً سعيداً أيها الطيار\", \"Godspeed, commander\", \"TIP\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 33,
+          "ar": "مسح الشواحل (#912)",
+          "en": "SWEEP BEACONS (#912)",
+          "engine_calls": [
+            "scanGhostBeacons"
+          ],
+          "callback_source": "engine.scanGhostBeacons()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 34,
+          "ar": "قراءة رسالة شبح (#912)",
+          "en": "READ A BEACON (#912)",
+          "engine_calls": [
+            "readGhostBeacon"
+          ],
+          "callback_source": "engine.readGhostBeacon(engine.player.ghostBeacons.firstOrNull()?.id ?: \"\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 35,
+          "ar": "دردشة مترجمة فورية (#918)",
+          "en": "INSTANT-TRANSLATE CHAT (#918)",
+          "engine_calls": [
+            "addChatLine"
+          ],
+          "callback_source": "engine.addChatLine(\"HALCYON-8\", \"هل تحتاج مساعدة يا صديقي؟\", \"Do you need help, friend?\", \"SYSTEM\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 36,
+          "ar": "سجل الدردشة (#918)",
+          "en": "CHAT TRANSCRIPT (#918)",
+          "engine_calls": [
+            "chatTranscript"
+          ],
+          "callback_source": "engine.chatTranscript(6)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 37,
+          "ar": "فتح الدردشة الصوتية القريبة (#919)",
+          "en": "OPEN PROXIMITY VOICE (#919)",
+          "engine_calls": [
+            "toggleProximityVoice"
+          ],
+          "callback_source": "engine.toggleProximityVoice(true)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 38,
+          "ar": "ضبط مدى الصوت (#919)",
+          "en": "TUNE VOICE RANGE (#919)",
+          "engine_calls": [
+            "tuneVoiceChannel"
+          ],
+          "callback_source": "engine.tuneVoiceChannel(3_500f, 60f)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 39,
+          "ar": "عرض مقايضة بين اللاعبين (#913)",
+          "en": "PROPOSE PLAYER TRADE (#913)",
+          "engine_calls": [
+            "proposeTrade"
+          ],
+          "callback_source": "engine.proposeTrade(\"KESTREL-3\", 25_000, 42_000)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 40,
+          "ar": "قبول المقايضة (#913)",
+          "en": "ACCEPT TRADE (#913)",
+          "engine_calls": [
+            "acceptTrade"
+          ],
+          "callback_source": "engine.acceptTrade(engine.player.tradeOffers.lastOrNull()?.id ?: \"\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 41,
+          "ar": "نشر مكافأة على قرصان (#914)",
+          "en": "POST PLAYER BOUNTY (#914)",
+          "engine_calls": [
+            "postPlayerBounty"
+          ],
+          "callback_source": "engine.postPlayerBounty(\"OUTLAW-9\", 60_000, \"اعتداء على مدنيين\", \"Assault on civilians\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 42,
+          "ar": "تحصيل المكافأة (#914)",
+          "en": "CLAIM BOUNTY (#914)",
+          "engine_calls": [
+            "claimPlayerBounty"
+          ],
+          "callback_source": "engine.claimPlayerBounty(engine.player.playerBounties.lastOrNull()?.id ?: \"\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 43,
+          "ar": "طلب مبارزة سلمية (#920)",
+          "en": "REQUEST SAFE DUEL (#920)",
+          "engine_calls": [
+            "requestDuel"
+          ],
+          "callback_source": "engine.requestDuel(\"NOVA-1\", 3)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 44,
+          "ar": "خوض جولة مبارزة (#920)",
+          "en": "PLAY DUEL ROUND (#920)",
+          "engine_calls": [
+            "resolveDuelRound"
+          ],
+          "callback_source": "engine.resolveDuelRound(engine.player.duelRequests.lastOrNull()?.id ?: \"\", true)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 45,
+          "ar": "نداء استغاثة (Fuel Rats) (#915)",
+          "en": "SEND DISTRESS CALL (#915)",
+          "engine_calls": [
+            "sendRescueCall"
+          ],
+          "callback_source": "engine.sendRescueCall()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 46,
+          "ar": "استجابة منقذ حقيقي (#915)",
+          "en": "A RESCUER RESPONDS (#915)",
+          "engine_calls": [
+            "respondToRescueCall"
+          ],
+          "callback_source": "engine.respondToRescueCall(engine.player.rescueCalls.lastOrNull()?.id ?: \"\", \"FUEL-RAT-7\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 47,
+          "ar": "قفل الملاحة على منارة صديق (#943)",
+          "en": "WING BEACON NAV-LOCK (#943)",
+          "engine_calls": [
+            "engageWingBeaconNavLock"
+          ],
+          "callback_source": "engine.engageWingBeaconNavLock(\"KESTREL-3\", true)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 48,
+          "ar": "إكمال قفزة النجدة (#943)",
+          "en": "COMPLETE RESCUE DROP (#943)",
+          "engine_calls": [
+            "completeBeaconDropIn"
+          ],
+          "callback_source": "engine.completeBeaconDropIn()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 49,
+          "ar": "إسقاط صندوق مؤونة (#942)",
+          "en": "DROP SUPPLY POD (#942)",
+          "engine_calls": [
+            "dropSupplyPod"
+          ],
+          "callback_source": "engine.dropSupplyPod(40_000)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 50,
+          "ar": "استلام صندوق مؤونة (#942)",
+          "en": "CLAIM SUPPLY POD (#942)",
+          "engine_calls": [
+            "claimSupplyPod"
+          ],
+          "callback_source": "engine.claimSupplyPod(engine.player.supplyDrops.lastOrNull()?.id ?: \"\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 51,
+          "ar": "المساهمة ببناء المحطة (#916)",
+          "en": "CONTRIBUTE TO STATION GOAL (#916)",
+          "engine_calls": [
+            "contributeToCommunityGoal"
+          ],
+          "callback_source": "engine.contributeToCommunityGoal(\"cg_station\", 4_000)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 52,
+          "ar": "المساهمة بأدوية الوباء (#916)",
+          "en": "CONTRIBUTE TO PLAGUE GOAL (#916)",
+          "engine_calls": [
+            "contributeToCommunityGoal"
+          ],
+          "callback_source": "engine.contributeToCommunityGoal(\"cg_plague\", 2_500)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 53,
+          "ar": "استطلاع رأي مجتمعي (#938)",
+          "en": "COMMUNITY POLL (#938)",
+          "engine_calls": [
+            "createCommunityPoll"
+          ],
+          "callback_source": "engine.createCommunityPoll()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 54,
+          "ar": "التصويت على اسم المحطة (#938)",
+          "en": "VOTE ON STATION NAME (#938)",
+          "engine_calls": [
+            "voteInCommunityPoll"
+          ],
+          "callback_source": "val poll = engine.player.communityPolls.firstOrNull()\n            engine.voteInCommunityPoll(poll?.id ?: \"poll_1\", 2)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 55,
+          "ar": "دخول سباق جماعي (#917)",
+          "en": "ENTER A LIVE RACE (#917)",
+          "engine_calls": [
+            "enterRaceEvent"
+          ],
+          "callback_source": "engine.enterRaceEvent()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 56,
+          "ar": "تسجيل لفة + شبح (#917)",
+          "en": "RECORD LAP + GHOST (#917)",
+          "engine_calls": [
+            "recordRaceLap"
+          ],
+          "callback_source": "engine.recordRaceLap(58.4f)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 57,
+          "ar": "إعادة الشبح (#917)",
+          "en": "GHOST REPLAY (#917)",
+          "engine_calls": [
+            "playbackGhostReplay"
+          ],
+          "callback_source": "engine.playbackGhostReplay()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 58,
+          "ar": "طائرة المشاهد (#926)",
+          "en": "SPECTATOR DRONE (#926)",
+          "engine_calls": [
+            "engageSpectatorDrone"
+          ],
+          "callback_source": "engine.engageSpectatorDrone(\"NOVA-1\", true)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 59,
+          "ar": "تبديل كاميرا المشاهد (#926)",
+          "en": "CYCLE SPECTATOR CAM (#926)",
+          "engine_calls": [
+            "cycleSpectatorMode"
+          ],
+          "callback_source": "engine.cycleSpectatorMode()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 60,
+          "ar": "إنشاء مشهد مخصص (#921)",
+          "en": "CREATE SCENARIO (#921)",
+          "engine_calls": [
+            "createCustomScenario"
+          ],
+          "callback_source": "engine.createCustomScenario(\"كمين السديم\", \"Nebula Ambush\", 3)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 61,
+          "ar": "نشر المشهد (#921)",
+          "en": "PUBLISH SCENARIO (#921)",
+          "engine_calls": [
+            "publishCustomScenario"
+          ],
+          "callback_source": "engine.publishCustomScenario(engine.player.customScenarios.lastOrNull()?.id ?: \"\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 62,
+          "ar": "تشغيل المشهد (#921)",
+          "en": "PLAY SCENARIO (#921)",
+          "engine_calls": [
+            "playCustomScenario"
+          ],
+          "callback_source": "engine.playCustomScenario(engine.player.customScenarios.lastOrNull()?.id ?: \"\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 63,
+          "ar": "نشر صورة في أخبار المحطة (#922)",
+          "en": "SUBMIT PHOTO TO NEWS (#922)",
+          "engine_calls": [
+            "submitGalleryPhoto"
+          ],
+          "callback_source": "engine.submitGalleryPhoto(\"شروق فوق المحطة\", \"Sunrise over the station\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 64,
+          "ar": "الإعجاب بصورة (#922)",
+          "en": "LIKE A PHOTO (#922)",
+          "engine_calls": [
+            "likeGalleryPhoto"
+          ],
+          "callback_source": "engine.likeGalleryPhoto(engine.player.galleryPhotos.lastOrNull()?.id ?: \"\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 65,
+          "ar": "منافسة على سيطرة النظام (#923)",
+          "en": "CONTEST SYSTEM CONTROL (#923)",
+          "engine_calls": [
+            "contestSystemControl"
+          ],
+          "callback_source": "engine.contestSystemControl(9f)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 66,
+          "ar": "تقرير المناوشات (#923)",
+          "en": "POWERPLAY REPORT (#923)",
+          "engine_calls": [
+            "powerplayReport"
+          ],
+          "callback_source": "engine.powerplayReport()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 67,
+          "ar": "إضافة صديق (#924)",
+          "en": "ADD FRIEND (#924)",
+          "engine_calls": [
+            "addFriend"
+          ],
+          "callback_source": "engine.addFriend(\"VEGA-5\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 68,
+          "ar": "دعوة صديق للسرب (#924)",
+          "en": "INVITE FRIEND TO WING (#924)",
+          "engine_calls": [
+            "inviteFriendToSquad"
+          ],
+          "callback_source": "engine.inviteFriendToSquad(engine.player.friends.lastOrNull()?.callsign ?: \"VEGA-5\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 69,
+          "ar": "قائمة الأصدقاء (#924)",
+          "en": "FRIENDS REPORT (#924)",
+          "engine_calls": [
+            "friendsReport"
+          ],
+          "callback_source": "engine.friendsReport()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 70,
+          "ar": "استضافة جلسة محلية (#925)",
+          "en": "HOST LAN SESSION (#925)",
+          "engine_calls": [
+            "hostLanSession"
+          ],
+          "callback_source": "engine.hostLanSession()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 71,
+          "ar": "الانضمام لجلسة محلية (#925)",
+          "en": "JOIN LAN SESSION (#925)",
+          "engine_calls": [
+            "joinLanSession"
+          ],
+          "callback_source": "engine.joinLanSession(\"LAN-441\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 72,
+          "ar": "تفعيل اللعب الفردي (#929)",
+          "en": "ENABLE SOLO MODE (#929)",
+          "engine_calls": [
+            "setSoloMode"
+          ],
+          "callback_source": "engine.setSoloMode(true, true)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 73,
+          "ar": "تفعيل الفضاء المشترك (#905)",
+          "en": "ENABLE OPEN PLAY (#905)",
+          "engine_calls": [
+            "setSoloMode"
+          ],
+          "callback_source": "engine.setSoloMode(false, false)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 74,
+          "ar": "إرشاد طيار جديد (#928)",
+          "en": "MENTOR A NEW PILOT (#928)",
+          "engine_calls": [
+            "mentorNewPilot"
+          ],
+          "callback_source": "engine.mentorNewPilot(\"ROOKIE-1\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 75,
+          "ar": "طريق تجارة آمن (#928)",
+          "en": "CREATE SAFE TRADE ROUTE (#928)",
+          "engine_calls": [
+            "createSafeTradeRoute"
+          ],
+          "callback_source": "engine.createSafeTradeRoute()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 76,
+          "ar": "قفل فعالية برمز (#937)",
+          "en": "LOCK AN EVENT (#937)",
+          "engine_calls": [
+            "lockEvent"
+          ],
+          "callback_source": "engine.lockEvent(\"سباق الكتيبة\", \"Squadron race\", \"4821\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 77,
+          "ar": "فتح الفعالية بالرمز (#937)",
+          "en": "UNLOCK THE EVENT (#937)",
+          "engine_calls": [
+            "unlockEvent"
+          ],
+          "callback_source": "engine.unlockEvent(engine.player.privacyLocks.lastOrNull()?.id ?: \"\", \"4821\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 78,
+          "ar": "إطلاق رحلة مجرية (#935)",
+          "en": "LAUNCH EXPEDITION (#935)",
+          "engine_calls": [
+            "launchExpedition"
+          ],
+          "callback_source": "engine.launchExpedition(\"رحلة الأذرع الأربعة\", \"Four Arms Expedition\", 6)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 79,
+          "ar": "الانضمام للرحلة (#935)",
+          "en": "JOIN EXPEDITION (#935)",
+          "engine_calls": [
+            "joinExpedition"
+          ],
+          "callback_source": "engine.joinExpedition(engine.player.expeditions.lastOrNull()?.id ?: \"\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 80,
+          "ar": "التقدم لنقطة تالية (#935)",
+          "en": "ADVANCE WAYPOINT (#935)",
+          "engine_calls": [
+            "advanceExpedition"
+          ],
+          "callback_source": "engine.advanceExpedition(engine.player.expeditions.lastOrNull()?.id ?: \"\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 81,
+          "ar": "تسجيل مساهمة إمداد (#939)",
+          "en": "LOG SUPPLY CONTRIBUTION (#939)",
+          "engine_calls": [
+            "recordCoopContribution"
+          ],
+          "callback_source": "engine.recordCoopContribution(\"SUPPLY\", 25)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 82,
+          "ar": "غرفة تدريب مشتركة (#940)",
+          "en": "SHARED TRAINING ROOM (#940)",
+          "engine_calls": [
+            "openTrainingRoom"
+          ],
+          "callback_source": "engine.openTrainingRoom(\"COMBAT\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 83,
+          "ar": "تسجيل نتيجة تدريب (#940)",
+          "en": "SCORE TRAINING (#940)",
+          "engine_calls": [
+            "scoreTrainingSession"
+          ],
+          "callback_source": "engine.scoreTrainingSession(\"tr_combat\", 2_450)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 84,
+          "ar": "إنشاء علامة محلية (#936)",
+          "en": "CREATE LOCAL BOOKMARK (#936)",
+          "engine_calls": [
+            "shareCoordinates"
+          ],
+          "callback_source": "engine.shareCoordinates(\"rare world\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 85,
+          "ar": "معاينة علامة محلية (#936)",
+          "en": "PREVIEW LOCAL BOOKMARK (#936)",
+          "engine_calls": [
+            "openCoordinateLink"
+          ],
+          "callback_source": "engine.openCoordinateLink(engine.player.coordinateLinks.lastOrNull()?.code ?: \"SO-1\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 86,
+          "ar": "تحديث خريطة الحركة (#941)",
+          "en": "REFRESH TRAFFIC HEATMAP (#941)",
+          "engine_calls": [
+            "refreshTrafficHeatmap"
+          ],
+          "callback_source": "engine.refreshTrafficHeatmap()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 87,
+          "ar": "نشر مسبار استكشاف (#948)",
+          "en": "DEPLOY SCOUT PROBE (#948)",
+          "engine_calls": [
+            "deployScoutProbe"
+          ],
+          "callback_source": "engine.deployScoutProbe()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 88,
+          "ar": "استقبال بيانات المسبار (#948)",
+          "en": "PING SCOUT PROBE (#948)",
+          "engine_calls": [
+            "pingScoutProbe"
+          ],
+          "callback_source": "engine.pingScoutProbe(engine.player.scoutProbes.lastOrNull()?.id ?: \"\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 89,
+          "ar": "رادار السرب الأزرق (#949)",
+          "en": "WING RADAR BLIPS (#949)",
+          "engine_calls": [
+            "buildWingRadarBlips"
+          ],
+          "callback_source": "engine.buildWingRadarBlips()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 90,
+          "ar": "تزامن الساعة المركزية (#944)",
+          "en": "SYNC SERVER CLOCK (#944)",
+          "engine_calls": [
+            "syncServerClock"
+          ],
+          "callback_source": "engine.syncServerClock()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 91,
+          "ar": "نافذة التقارب المداري (#944)",
+          "en": "ORBITAL CONVERGENCE (#944)",
+          "engine_calls": [
+            "orbitalConvergenceReport"
+          ],
+          "callback_source": "engine.orbitalConvergenceReport()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 92,
+          "ar": "تفعيل اللعب عبر المنصات (#947)",
+          "en": "ENABLE CROSS-PLAY (#947)",
+          "engine_calls": [
+            "enableCrossPlatformPlay"
+          ],
+          "callback_source": "engine.enableCrossPlatformPlay(true)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 93,
+          "ar": "بوابة الويب العامة (#950)",
+          "en": "PUBLISH WEB PORTAL (#950)",
+          "engine_calls": [
+            "publishWebPortal"
+          ],
+          "callback_source": "engine.publishWebPortal(true)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 94,
+          "ar": "تفضيلات أحداث محلية — لا إشعارات Android",
+          "en": "LOCAL EVENT PREFERENCES — NO ANDROID NOTIFICATIONS",
+          "engine_calls": [
+            "configureNotifications"
+          ],
+          "callback_source": "engine.configureNotifications(true, false)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 95,
+          "ar": "تنبيه هجوم على القاعدة (#933)",
+          "en": "BASE ATTACK ALERT (#933)",
+          "engine_calls": [
+            "notifyEvent"
+          ],
+          "callback_source": "engine.notifyEvent(\"BASE_ATTACK\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 96,
+          "ar": "تنبيه وصول قافلة (#933)",
+          "en": "CONVOY ALERT (#933)",
+          "engine_calls": [
+            "notifyEvent"
+          ],
+          "callback_source": "engine.notifyEvent(\"CONVOY\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 97,
+          "ar": "تقرير سلوك ضد مخرب (#946)",
+          "en": "FILE CONDUCT REPORT (#946)",
+          "engine_calls": [
+            "fileBehaviourReport"
+          ],
+          "callback_source": "engine.fileBehaviourReport(\"TROLL-1\", \"GRIEFING\", \"تخريب عند بوابة الإرساء\", \"Griefing at the docking bay\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 98,
+          "ar": "مراجعة التقرير (#946)",
+          "en": "REVIEW REPORT (#946)",
+          "engine_calls": [
+            "reviewBehaviourReport"
+          ],
+          "callback_source": "engine.reviewBehaviourReport(engine.player.behaviourReports.lastOrNull()?.id ?: \"\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 99,
+          "ar": "إثناء على طيار (#946)",
+          "en": "COMMEND A PILOT (#946)",
+          "engine_calls": [
+            "commendPilot"
+          ],
+          "callback_source": "engine.commendPilot(\"KESTREL-3\")",
+          "acceptance": "unreviewed"
+        }
+      ]
+    },
+    {
+      "id": "UI15",
+      "function": "showPerformanceDialog",
+      "actions": [
+        {
+          "ordinal": 1,
+          "ar": "OpenGL ES 3.0 (#951)",
+          "en": "OPENGL ES 3.0 (#951)",
+          "engine_calls": [
+            "setGraphicsBackend"
+          ],
+          "callback_source": "engine.setGraphicsBackend(GraphicsBackend.OPENGL_ES_3)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 2,
+          "ar": "فولكان تجريبي (#951)",
+          "en": "VULKAN EXPERIMENTAL (#951)",
+          "engine_calls": [
+            "setGraphicsBackend"
+          ],
+          "callback_source": "engine.setGraphicsBackend(GraphicsBackend.VULKAN)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 3,
+          "ar": "تحديث LOD 0/1/2/3 (#952)",
+          "en": "REFRESH LOD TIERS (#952)",
+          "engine_calls": [
+            "updateLodSelection"
+          ],
+          "callback_source": "engine.updateLodSelection()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 4,
+          "ar": "تشغيل الاقتطاع الشامل (#953)",
+          "en": "RUN FRUSTUM CULLING (#953)",
+          "engine_calls": [
+            "runCullingPass"
+          ],
+          "callback_source": "engine.runCullingPass()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 5,
+          "ar": "بناء دفعات الرسم المُجمّع (#954)",
+          "en": "BUILD INSTANCE BATCHES (#954)",
+          "engine_calls": [
+            "buildInstanceBatches"
+          ],
+          "callback_source": "engine.buildInstanceBatches()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 6,
+          "ar": "ضغط الأنسجة ASTC/ETC2 (#955)",
+          "en": "COMPRESS TEXTURES ASTC/ETC2 (#955)",
+          "engine_calls": [
+            "compressTextures"
+          ],
+          "callback_source": "engine.compressTextures()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 7,
+          "ar": "تجميع المخازن بلا GC (#956)",
+          "en": "VERTEX POOLING ZERO-GC (#956)",
+          "engine_calls": [
+            "poolVertexBuffers"
+          ],
+          "callback_source": "engine.poolVertexBuffers()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 8,
+          "ar": "ذاكرة أنسجة الكواكب (#959)",
+          "en": "PLANET TEXTURE CACHE (#959)",
+          "engine_calls": [
+            "cachePlanetTexture"
+          ],
+          "callback_source": "engine.cachePlanetTexture(\"New Planet\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 9,
+          "ar": "تدقيق تسرب الذاكرة (#987)",
+          "en": "LEAK AUDIT (#987)",
+          "engine_calls": [
+            "runLeakAudit"
+          ],
+          "callback_source": "engine.runLeakAudit()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 10,
+          "ar": "تدفق/تفريغ الأصول (#980)",
+          "en": "STREAM/UNLOAD ASSETS (#980)",
+          "engine_calls": [
+            "streamAssets"
+          ],
+          "callback_source": "engine.streamAssets(12, 4)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 11,
+          "ar": "بدء تحميل غير متجمد (#957)",
+          "en": "START ASYNC PRELOAD (#957)",
+          "engine_calls": [
+            "startAsyncPreload"
+          ],
+          "callback_source": "engine.startAsyncPreload()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 12,
+          "ar": "تقدّم مرحلة تحميل (#957)",
+          "en": "ADVANCE PRELOAD STAGE (#957)",
+          "engine_calls": [
+            "advancePreload"
+          ],
+          "callback_source": "engine.advancePreload()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 13,
+          "ar": "توليد المجرة على خيط خلفي (#958)",
+          "en": "OFFLOAD GENERATION (#958)",
+          "engine_calls": [
+            "offloadGalaxyGeneration"
+          ],
+          "callback_source": "engine.offloadGalaxyGeneration()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 14,
+          "ar": "مخزون التوثيق المُقاس (#44)",
+          "en": "MEASURED DOC INVENTORY (#44)",
+          "engine_calls": [
+            "documentationInventoryReport"
+          ],
+          "callback_source": "engine.documentationInventoryReport()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 15,
+          "ar": "تشخيص وقت التشغيل (#23)",
+          "en": "RUNTIME DIAGNOSTICS (#23)",
+          "engine_calls": [
+            "runtimeDiagnosticsReport"
+          ],
+          "callback_source": "engine.runtimeDiagnosticsReport()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 16,
+          "ar": "إرسال الخيوط الحقيقي (#49)",
+          "en": "REAL THREAD DISPATCH (#49)",
+          "engine_calls": [
+            "backgroundDispatchReport"
+          ],
+          "callback_source": "engine.backgroundDispatchReport()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 17,
+          "ar": "سجل الأحداث الأخير (#84)",
+          "en": "RECENT ENGINE LOG (#84)",
+          "engine_calls": [],
+          "callback_source": "val lines = EngineLog.recent()\n            if (lines.isEmpty()) {\n                Localization.text(lang, \"السجل فارغ\", \"Log is empty\")\n            } else {\n                lines.takeLast(6).joinToString(\" · \")\n            }",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 18,
+          "ar": "وضع توفير البطارية (#961)",
+          "en": "BATTERY SAVER MODE (#961)",
+          "engine_calls": [
+            "setTargetFrameRate"
+          ],
+          "callback_source": "engine.setTargetFrameRate(60, true)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 19,
+          "ar": "قياس الأداء الحي (#962)",
+          "en": "SAMPLE LIVE PERF (#962)",
+          "engine_calls": [
+            "samplePerformance"
+          ],
+          "callback_source": "engine.samplePerformance(0.0166f)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 20,
+          "ar": "طبقة التشخيص (#962)",
+          "en": "TOGGLE TELEMETRY OVERLAY (#962)",
+          "engine_calls": [
+            "toggleTelemetryOverlay"
+          ],
+          "callback_source": "engine.toggleTelemetryOverlay()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 21,
+          "ar": "شدة 100% (#963)",
+          "en": "INTENSITY 100% (#963)",
+          "engine_calls": [
+            "configureHaptics"
+          ],
+          "callback_source": "engine.configureHaptics(true, 100f)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 22,
+          "ar": "حفظ تلقائي في السجل (#964)",
+          "en": "PUSH AUTO-SAVE (#964)",
+          "engine_calls": [
+            "pushAutoSaveHistory"
+          ],
+          "callback_source": "engine.pushAutoSaveHistory(\"قبل القفز\", \"Before jump\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 23,
+          "ar": "تراجع عن الخسارة (#964)",
+          "en": "ROLL BACK AUTO-SAVE (#964)",
+          "engine_calls": [
+            "rollbackToAutoSave"
+          ],
+          "callback_source": "engine.rollbackToAutoSave()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 24,
+          "ar": "تصدير نسخة JSON (#965)",
+          "en": "EXPORT JSON BACKUP (#965)",
+          "engine_calls": [
+            "exportJsonBackup"
+          ],
+          "callback_source": "engine.exportJsonBackup()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 25,
+          "ar": "استيراد نسخة JSON (#965)",
+          "en": "IMPORT JSON BACKUP (#965)",
+          "engine_calls": [
+            "importJsonBackup"
+          ],
+          "callback_source": "engine.importJsonBackup(\"{\\\"schema\\\":20,\\\"day\\\":3}\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 26,
+          "ar": "نقطة استعادة طارئة (#991)",
+          "en": "CREATE RESTORE POINT (#991)",
+          "engine_calls": [
+            "createRestorePoint"
+          ],
+          "callback_source": "engine.createRestorePoint(\"قفزة فائقة\", \"Supercruise jump\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 27,
+          "ar": "العودة لنقطة الاستعادة (#991)",
+          "en": "RESTORE FROM POINT (#991)",
+          "engine_calls": [
+            "restoreFromPoint"
+          ],
+          "callback_source": "engine.restoreFromPoint()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 28,
+          "ar": "ترحيل مخطط الحفظ (#973)",
+          "en": "MIGRATE SAVE SCHEMA (#973)",
+          "engine_calls": [
+            "migrateSaveSchema"
+          ],
+          "callback_source": "engine.migrateSaveSchema(14, 3)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 29,
+          "ar": "فقدان سياق EGL (#966)",
+          "en": "HANDLE EGL CONTEXT LOSS (#966)",
+          "engine_calls": [
+            "handleContextLoss"
+          ],
+          "callback_source": "engine.handleContextLoss()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 30,
+          "ar": "مكالمة واردة (#967)",
+          "en": "INCOMING CALL AUTOPAUSE (#967)",
+          "engine_calls": [
+            "evaluateAutoPause"
+          ],
+          "callback_source": "engine.evaluateAutoPause(\"CALL\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 31,
+          "ar": "بطارية 3% (#967)",
+          "en": "BATTERY 3% AUTOPAUSE (#967)",
+          "engine_calls": [
+            "evaluateAutoPause"
+          ],
+          "callback_source": "engine.evaluateAutoPause(\"BATTERY\", 3)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 32,
+          "ar": "استئناف اللعب (#967)",
+          "en": "RESUME PLAY (#967)",
+          "engine_calls": [
+            "resumeFromAutoPause"
+          ],
+          "callback_source": "engine.resumeFromAutoPause()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 33,
+          "ar": "خفض الإطارات في المحطة (#968)",
+          "en": "THROTTLE IN STATION (#968)",
+          "engine_calls": [
+            "applyThrottleProfile"
+          ],
+          "callback_source": "engine.applyThrottleProfile(\"STATION\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 34,
+          "ar": "خفض الإطارات في القوائم (#968)",
+          "en": "THROTTLE IN MENUS (#968)",
+          "engine_calls": [
+            "applyThrottleProfile"
+          ],
+          "callback_source": "engine.applyThrottleProfile(\"MENU\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 35,
+          "ar": "حماية القرص على الخيط الرئيسي (#985)",
+          "en": "MAIN-THREAD I/O GUARD (#985)",
+          "engine_calls": [
+            "auditMainThreadIo"
+          ],
+          "callback_source": "engine.auditMainThreadIo(2)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 36,
+          "ar": "فحص حرارة الجهاز (#998)",
+          "en": "THERMAL SAMPLE (#998)",
+          "engine_calls": [
+            "sampleThermalStatus"
+          ],
+          "callback_source": "engine.sampleThermalStatus(52f)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 37,
+          "ar": "حاجز الرام المنخفضة (#992)",
+          "en": "LOW-RAM GUARD (#992)",
+          "engine_calls": [
+            "checkLowMemoryGuard"
+          ],
+          "callback_source": "engine.checkLowMemoryGuard(2.5f)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 38,
+          "ar": "هوامش ثقب الكاميرا (#969)",
+          "en": "APPLY SAFE INSETS (#969)",
+          "engine_calls": [
+            "applySafeInsets"
+          ],
+          "callback_source": "engine.applySafeInsets(0, 96, 0, 48, true)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 39,
+          "ar": "اختبار نسب الأبعاد (#970)",
+          "en": "VALIDATE ASPECT RATIOS (#970)",
+          "engine_calls": [
+            "validateAspectLayouts"
+          ],
+          "callback_source": "engine.validateAspectLayouts()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 40,
+          "ar": "تدقيق RTL أفقي (#997)",
+          "en": "RTL LANDSCAPE AUDIT (#997)",
+          "engine_calls": [
+            "auditRtlLayout"
+          ],
+          "callback_source": "engine.auditRtlLayout()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 41,
+          "ar": "تدقيق الترجمة (#971)",
+          "en": "LOCALISATION AUDIT (#971)",
+          "engine_calls": [
+            "runLocalisationAudit"
+          ],
+          "callback_source": "engine.runLocalisationAudit()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 42,
+          "ar": "تدقيق الوصولية (#972)",
+          "en": "ACCESSIBILITY AUDIT (#972)",
+          "engine_calls": [
+            "runAccessibilityAudit"
+          ],
+          "callback_source": "engine.runAccessibilityAudit()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 43,
+          "ar": "وضع التباين العالي (#972)",
+          "en": "HIGH-CONTRAST MODE (#972)",
+          "engine_calls": [
+            "setContrastMode"
+          ],
+          "callback_source": "engine.setContrastMode(true)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 44,
+          "ar": "خطوة فيزياء ثابتة (#983)",
+          "en": "FIXED TIMESTEP STEP (#983)",
+          "engine_calls": [
+            "stepFixedPhysics"
+          ],
+          "callback_source": "engine.stepFixedPhysics(0.032f)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 45,
+          "ar": "تطبيع الدوران (#984)",
+          "en": "RENORMALISE ORIENTATION (#984)",
+          "engine_calls": [
+            "renormaliseOrientation"
+          ],
+          "callback_source": "engine.renormaliseOrientation()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 46,
+          "ar": "فهرس مكاني (#982)",
+          "en": "REBUILD SPATIAL INDEX (#982)",
+          "engine_calls": [
+            "rebuildSpatialIndex"
+          ],
+          "callback_source": "engine.rebuildSpatialIndex()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 47,
+          "ar": "استعلام مكاني (#982)",
+          "en": "SPATIAL QUERY (#982)",
+          "engine_calls": [
+            "spatialQueryNearby"
+          ],
+          "callback_source": "engine.spatialQueryNearby()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 48,
+          "ar": "إزاحة نقطة الأصل (#996)",
+          "en": "FLOATING ORIGIN SHIFT (#996)",
+          "engine_calls": [
+            "performFloatingOriginShift"
+          ],
+          "callback_source": "engine.performFloatingOriginShift()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 49,
+          "ar": "معايرة الجيروسكوب (#988)",
+          "en": "CALIBRATE GYRO (#988)",
+          "engine_calls": [
+            "calibrateGyro"
+          ],
+          "callback_source": "engine.calibrateGyro()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 50,
+          "ar": "أربعة أصابع (#989)",
+          "en": "FOUR-FINGER TOUCH (#989)",
+          "engine_calls": [
+            "configureMultiTouch"
+          ],
+          "callback_source": "engine.configureMultiTouch(0, 1, 2, 3)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 51,
+          "ar": "بديل دقة Mali/PowerVR (#981)",
+          "en": "SHADER PRECISION FALLBACK (#981)",
+          "engine_calls": [
+            "applyShaderPrecisionFallback"
+          ],
+          "callback_source": "engine.applyShaderPrecisionFallback(\"Mali\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 52,
+          "ar": "فحص ملفات GLB (#978)",
+          "en": "VALIDATE GLB ASSETS (#978)",
+          "engine_calls": [
+            "validateAssets"
+          ],
+          "callback_source": "engine.validateAssets()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 53,
+          "ar": "تنزيل حزمة أصول (#986)",
+          "en": "DOWNLOAD ASSET PACK (#986)",
+          "engine_calls": [
+            "downloadAssetPack"
+          ],
+          "callback_source": "engine.downloadAssetPack(\"pack_galaxy\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 54,
+          "ar": "أيقونات جاهزة (#993)",
+          "en": "PRE-BAKED THUMBNAILS (#993)",
+          "engine_calls": [
+            "ensureThumbnails"
+          ],
+          "callback_source": "engine.ensureThumbnails()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 55,
+          "ar": "طلب صورة سفينة (#993)",
+          "en": "REQUEST SHIP THUMBNAIL (#993)",
+          "engine_calls": [
+            "requestThumbnail"
+          ],
+          "callback_source": "engine.requestThumbnail(\"SHIPS\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 56,
+          "ar": "تشغيل اختبارات آلية (#976/#977)",
+          "en": "RUN AUTOMATED TESTS (#976/#977)",
+          "engine_calls": [
+            "runAutomatedTests"
+          ],
+          "callback_source": "engine.runAutomatedTests()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 57,
+          "ar": "اختبار إجهاد 10 ساعات (#999)",
+          "en": "10-HOUR STRESS TEST (#999)",
+          "engine_calls": [
+            "runStressTest"
+          ],
+          "callback_source": "engine.runStressTest(10f)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 58,
+          "ar": "تسجيل عطل محلي (#979)",
+          "en": "LOG LOCAL CRASH (#979)",
+          "engine_calls": [
+            "logCrash"
+          ],
+          "callback_source": "engine.logCrash(\"انقطاع القيمة\", \"Null interruption\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 59,
+          "ar": "تصدير سجلات الأعطال (#979)",
+          "en": "EXPORT CRASH LOGS (#979)",
+          "engine_calls": [
+            "exportCrashLogs"
+          ],
+          "callback_source": "engine.exportCrashLogs()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 60,
+          "ar": "تشخيص شامل (#1000)",
+          "en": "ALL-IN-ONE DIAGNOSTICS (#1000)",
+          "engine_calls": [
+            "runSettingsHubDiagnostics"
+          ],
+          "callback_source": "engine.runSettingsHubDiagnostics()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 61,
+          "ar": "التحقق من تحديث APK (#1000)",
+          "en": "CHECK APK UPDATE (#1000)",
+          "engine_calls": [
+            "checkForUpdates"
+          ],
+          "callback_source": "engine.checkForUpdates(\"1.1.0\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 62,
+          "ar": "تقرير حزمة المتجر (#974)",
+          "en": "STORE PACKAGING REPORT (#974)",
+          "engine_calls": [
+            "packagingReport"
+          ],
+          "callback_source": "engine.packagingReport()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 63,
+          "ar": "توقيع الإصدار (#975)",
+          "en": "SIGN RELEASE BUILD (#975)",
+          "engine_calls": [
+            "signRelease"
+          ],
+          "callback_source": "engine.signRelease(\"space-odyssey-release\")",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 64,
+          "ar": "تغطية KDoc (#990)",
+          "en": "KDOC COVERAGE (#990)",
+          "engine_calls": [
+            "kdocReport"
+          ],
+          "callback_source": "engine.kdocReport()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 65,
+          "ar": "خريطة الطريق (#1000)",
+          "en": "ROADMAP (#1000)",
+          "engine_calls": [
+            "roadmapReport"
+          ],
+          "callback_source": "engine.roadmapReport()",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 66,
+          "ar": "وحدة تحكم المطور (#994)",
+          "en": "DEBUG CONSOLE (#994)",
+          "engine_calls": [
+            "toggleDebugConsole"
+          ],
+          "callback_source": "engine.toggleDebugConsole(true)",
+          "acceptance": "unreviewed"
+        },
+        {
+          "ordinal": 67,
+          "ar": "توليد كويكب تجريبي (#994)",
+          "en": "SANDBOX SPAWN (#994)",
+          "engine_calls": [
+            "debugSpawn"
+          ],
+          "callback_source": "engine.debugSpawn(\"spawn asteroid\")",
+          "acceptance": "unreviewed"
+        }
+      ]
+    }
+  ],
+  "exclusions": [
+    "Dynamic makeButton loops including graphics quality/FPS are NOT enumerated.",
+    "No runtime visibility, release gating or feature completeness is inferred.",
+    "Callback source can contain fixed sample inputs; inspect semantic outcomes manually."
+  ]
+}
