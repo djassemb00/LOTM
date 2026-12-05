@@ -2720,7 +2720,11 @@ object OverlayDialogs {
                 onSaved()
             }
             .setNeutralButton(Localization.close(lang), null)
-            .show()
+            .show().apply {
+                // Long localized actions need landscape width; the message remains scrollable.
+                window?.setLayout((ctx.resources.displayMetrics.widthPixels * 0.95f).toInt(),
+                    ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
     }
 
     fun showPauseMenu(

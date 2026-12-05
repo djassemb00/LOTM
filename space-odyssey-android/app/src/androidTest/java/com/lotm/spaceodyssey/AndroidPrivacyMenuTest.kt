@@ -7,6 +7,7 @@ import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lotm.spaceodyssey.game.GameEngine
@@ -49,9 +50,9 @@ class AndroidPrivacyMenuTest {
         val disable = if (language == Language.EN) "Disable & clear records" else "تعطيل وحذف السجلات"
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.onMenuClicked() }
-            onView(withText(privacy)).perform(scrollTo(), click())
+            onView(withText(privacy)).inRoot(isDialog()).perform(scrollTo(), click())
             val successes = SaveManager.saveSuccesses
-            onView(withText(enable)).perform(click())
+            onView(withText(enable)).inRoot(isDialog()).perform(click())
             assertTrue(SpaceOdysseyApp.diagnosticsEnabled(context))
             assertTrue(SaveManager.saveSuccesses > successes)
             assertTrue(persistedConsentFlag())
@@ -59,8 +60,8 @@ class AndroidPrivacyMenuTest {
             val crash = context.getSharedPreferences(SpaceOdysseyApp.CRASH_PREFS, Context.MODE_PRIVATE)
             assertTrue(crash.edit().putString(SpaceOdysseyApp.KEY_LAST_CRASH, "IllegalStateException")
                 .putLong(SpaceOdysseyApp.KEY_LAST_CRASH_AT, System.currentTimeMillis()).commit())
-            onView(withText(privacy)).perform(scrollTo(), click())
-            onView(withText(disable)).perform(click())
+            onView(withText(privacy)).inRoot(isDialog()).perform(scrollTo(), click())
+            onView(withText(disable)).inRoot(isDialog()).perform(click())
             assertFalse(SpaceOdysseyApp.diagnosticsEnabled(context))
             assertFalse(persistedConsentFlag())
             assertTrue(crash.all.isEmpty())
@@ -69,8 +70,8 @@ class AndroidPrivacyMenuTest {
             assertFalse(SpaceOdysseyApp.diagnosticsEnabled(context))
             scenario.onActivity { it.onMenuClicked() }
             // Saving again through the real dialog after recreation must remain disabled.
-            onView(withText(privacy)).perform(scrollTo(), click())
-            onView(withText(disable)).perform(click())
+            onView(withText(privacy)).inRoot(isDialog()).perform(scrollTo(), click())
+            onView(withText(disable)).inRoot(isDialog()).perform(click())
             assertFalse(persistedConsentFlag())
             pressBack()
         }
