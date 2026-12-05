@@ -29,6 +29,7 @@ class AndroidPrivacyMenuTest {
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val prefs get() = context.getSharedPreferences("space_odyssey_save_v2", Context.MODE_PRIVATE)
     @Before fun reset() {
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         previousIdleTimeout = Configurator.getInstance().waitForIdleTimeout
         // A running game is not globally idle; use explicit bounded UI/state predicates.
         Configurator.getInstance().setWaitForIdleTimeout(0)
