@@ -41,8 +41,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
      * Do not inspect/unparcel the incoming payload. Android still permits explicit
      * launches of this exported Activity; this is not caller authentication.
      */
+    private fun launcherOnlyIntent(): Intent = Intent(this, MainActivity::class.java)
+        .setAction(Intent.ACTION_MAIN)
+        .addCategory(Intent.CATEGORY_LAUNCHER)
+
     override fun onNewIntent(intent: Intent) {
-        val clean = Intent(this, MainActivity::class.java)
+        val clean = launcherOnlyIntent()
         super.onNewIntent(clean)
         setIntent(clean)
     }
@@ -139,7 +143,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener, HudCallbacks {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setIntent(Intent(this, MainActivity::class.java))
+        setIntent(launcherOnlyIntent())
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()

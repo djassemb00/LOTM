@@ -76,6 +76,13 @@ class AndroidFoundationTest {
         }
         launched.use { scenario ->
             assertEquals(Lifecycle.State.RESUMED, scenario.state)
+            scenario.onActivity { activity ->
+                assertEquals(android.content.Intent.ACTION_MAIN, activity.intent.action)
+                assertEquals(setOf(android.content.Intent.CATEGORY_LAUNCHER), activity.intent.categories)
+                assertNull(activity.intent.data)
+                assertNull(activity.intent.clipData)
+                assertNull(activity.intent.extras)
+            }
             scenario.moveToState(Lifecycle.State.CREATED)
             scenario.moveToState(Lifecycle.State.RESUMED)
             scenario.recreate()
