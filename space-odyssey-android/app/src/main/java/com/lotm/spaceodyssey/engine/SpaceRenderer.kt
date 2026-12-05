@@ -452,15 +452,18 @@ class SpaceRenderer(
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        val now = System.nanoTime()
-
-        // (#55, #961) The frame-rate target is finally enforced. When the device can
-        // out-run the requested rate we present nothing and let the previous frame
-        // stand, instead of burning battery drawing frames nobody sees.
-        val interval = targetFrameIntervalNs()
-        if (interval > 0L && lastPresentedNs != 0L && now - lastPresentedNs < interval) {
-            skippedFrames += 1
-            return
+        var now = System.nanoTime()
+        // Returning early still swaps a surface in GLSurfaceView continuous mode.
+        // Pace outside engine locks rather than busy-submitting skipped frames.
+        val delay = FramePolicy.pacingDelayNs(now, lastPresentedNs, targetFrameIntervalNs())
+        if (delay > 0L) {
+            try {
+                Thread.sleep(delay / 1_000_000L, (delay % 1_000_000L).toInt())
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            }
+            now = System.nanoTime()
         }
         lastPresentedNs = now
 

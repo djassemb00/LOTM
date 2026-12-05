@@ -137,7 +137,7 @@ class GameEngine(
     var cameraMode: CameraMode = CameraMode.CHASE
     var gyroEnabled: Boolean = false
     var flightAssist: Boolean = true
-    var paused: Boolean = false
+    @Volatile var paused: Boolean = false
 
     // Real-time flight inputs (set by UI thread — Full 6-DoF!)
     @Volatile var stickX: Float = 0f

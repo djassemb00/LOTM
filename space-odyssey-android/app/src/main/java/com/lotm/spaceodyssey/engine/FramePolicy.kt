@@ -39,6 +39,14 @@ object FramePolicy {
     fun budgetMs(targetFps: Int): Float =
         1_000f / targetFps.coerceIn(MIN_TARGET_FPS, MAX_TARGET_FPS)
 
+    /** Bounded pacing delay; first frame and late frames must never sleep. */
+    fun pacingDelayNs(now: Long, previous: Long, interval: Long): Long {
+        if (previous == 0L || interval <= 0L) return 0L
+        val elapsed = now - previous
+        if (elapsed < 0L || elapsed >= interval) return 0L
+        return interval - elapsed
+    }
+
     /** Clamps a raw frame delta into the simulation-acceptable window. */
     fun clampDt(rawDt: Float): Float = rawDt.coerceIn(MIN_DT, MAX_DT)
 
