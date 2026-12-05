@@ -3,6 +3,35 @@
 
 
 
+## Latest HUD scheduling change — suite still blocked
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47521399147 at6ffcd49:
+JVM/build job145678346878 passed; API29 job145678347064 and API35
+job145678347075 failed. No current17-method or process-protocol acceptance.
+
+Production GameHudView now avoids periodic snapshot-triggering invalidation while the
+engine is paused or the window is hidden, retaining its60ms keep-alive to notice resume.
+Engine-event invalidation now uses postInvalidate (events can arrive from the GL thread)
+instead of unsafe cross-thread invalidate. This reduces unnecessary redraw requests;
+there is NO measured performance gain or claim that the idle/focus issue is solved.
+
+Latest nested causes:
+- API29 English progressed to open-menu-after-recreate but failed coordinate injection
+  at(896,830); nested Espresso error is click(after3 attempts), not a proven disk/GPU fault.
+- API35 English failed at dismiss-before-recreate with AppNotIdleException, recurring
+  Choreographer messages. This occurs on the pressBack route that dismisses the pause
+  menu and resumes live gameplay. Do not conflate this with failure of consent storage.
+- Direct window snapshot still confirms MainActivity focus after the explicit immersive
+  tutorial precondition, not a continuing ImmersiveModeConfirmation focus claim.
+
+Next bounded step: distinguish injected-input rejection from app UI-thread starvation,
+and instrument post-menu-dismiss live HUD/render workload. A focused native-dialog
+journey and a live-game dismissal have different idle behavior; document this distinction
+without disabling assertions or assuming a harness-only failure. If changing the test
+route, retain a dedicated back/resume regression rather than silently dropping coverage.
+The paused scheduling behavior also needs focused lifecycle/redraw regression coverage
+and device performance measurements. R04/R07/R09 remain open.
+
 ## Latest diagnosis — OS immersive overlay identified; suite still fails
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47519838220 at e38aa2a:

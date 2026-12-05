@@ -154,3 +154,12 @@ excludes first-use tutorial interaction, not app focus/click assertions. Subsequ
 API35 focus is on MainActivity but Espresso reports AppNotIdleException; API29 also
 reports a coordinate-click failure. No complete journey fix,17-case pass or new closure
 is claimed. Complete evidence/limits/next steps: ANDROID_FOUNDATION_STATUS.md.
+
+### Latest HUD scheduling batch — no green journey claimed
+
+CI47521399147 at6ffcd49: JVM/build passes; API29/35 instrumentation still fails.
+HUD periodic invalidation is suppressed while paused/hidden, and event invalidation is
+marshaled using postInvalidate. Nested errors now show API29 coordinate-click retry
+exhaustion and API35 main-looper non-idleness on menu dismissal/resuming gameplay.
+ANDROID_FOUNDATION_STATUS.md records exact jobs and limits. This is not measured
+performance acceptance, a proven idle fix, or17 passing methods. Tests remain active.
