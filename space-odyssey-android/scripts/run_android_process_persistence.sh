@@ -6,6 +6,17 @@ mkdir -p "$out"
 package=com.lotm.spaceodyssey
 runner=$package.test/androidx.test.runner.AndroidJUnitRunner
 token="$(date +%s)-$RANDOM"
+report_failure() {
+  status=$?
+  if [ "$status" -ne 0 ]; then
+    python3 - <<'PYREPORT'
+import pathlib
+text = "\n".join(p.name + "\n" + p.read_text(errors="replace") for p in pathlib.Path("app/build/reports/android-foundation/process-persistence").glob("*.txt"))[-9000:]
+print("::error::Process protocol " + text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
+PYREPORT
+  fi
+}
+trap report_failure EXIT
 for phase in seed disable verifyDisabled; do
   adb shell am force-stop "$package"
   remaining=$(adb shell pidof "$package" || true)
