@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Requires the APKs installed by the foundation Gradle run; no reinstall/pm clear between phases.
+set -euo pipefail
+out=app/build/reports/android-foundation/process-persistence
+mkdir -p "$out"
+package=com.lotm.spaceodyssey
+runner=$package.test/androidx.test.runner.AndroidJUnitRunner
+token="$(date +%s)-$RANDOM"
+for phase in seed disable verifyDisabled; do
+  adb shell am force-stop "$package"
+  remaining=$(adb shell pidof "$package" || true)
+  if [ -n "${remaining//[$'\r\n ']/}" ]; then
+    echo "::error::Target still running before phase $phase"
+    exit 1
+  fi
+  adb shell am instrument -w -r \
+    -e class com.lotm.spaceodyssey.AndroidProcessPersistenceTest \
+    -e persistencePhase "$phase" -e protocolToken "$token" \
+    "$runner" > "$out/$phase.txt" 2>&1
+  cat "$out/$phase.txt"
+  # am instrument can return zero even when a test fails; require positive evidence.
+  grep -Fq 'OK (1 test)' "$out/$phase.txt"
+  grep -Fq "PROCESS_PROTOCOL_OK phase=$phase " "$out/$phase.txt"
+  if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed|AssumptionFailure' "$out/$phase.txt"; then
+    exit 1
+  fi
+done
+printf 'Three ordered phases passed; force-stop and PID change checked; no data reset between phases.\n' > "$out/success.txt"
