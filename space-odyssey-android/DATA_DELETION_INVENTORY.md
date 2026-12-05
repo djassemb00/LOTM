@@ -21,9 +21,11 @@ MainActivity.onCreate/saveProgress, backup_rules.xml and data_extraction_rules.x
 
 - «تعطيل وحذف السجلات» means disable optional local diagnostics and clear CURRENT owned
   diagnostic records. It is not delete-all, delete-slots or erase-backups.
-- `SaveManager.clearPrefs` clears only the main progress preference file. The pause-menu
-  new-game callback uses it, resets the engine and saves again; it does not clear the slot
-  store or privacy preference. Do not describe New Game as deletion of all app data.
+- `SaveManager.clearPrefs` clears only the main progress preference file and now returns
+  commit success. New Game asks for confirmation and explains exclusions. MainActivity
+  aborts reset if clear fails; after successful clear it resets the engine and reports
+  the new-save result. Failure may occur after state changed: no atomic rollback is
+  promised. Slot store/privacy/OS backups are not cleared. New Game is not delete-all.
 - Preference clear/commit is not secure flash erasure. Old OS backups, other snapshots,
   filesystem recovery and OS logs are not covered.
 - Consent setter and fatal-clear APIs now return commit success. Failed consent changes
@@ -68,3 +70,8 @@ failure, unsuccessful deletion not reported as successful, and explicit retry en
 This is NOT a failed-disk/cache-only simulation, actual fatal-handler race test, durable
 opt-out after failed write, or direct execution of the UI failure Toast. No release
 workstream is closed by this update.
+
+New Game evidence: CI47581305268 at9501748 passed27 Android methods per API29/35,
+including controlled main-clear failures, store isolation and bilingual confirmation
+callback/error paths. The dialog tests do not execute a complete real-Activity reset
+journey or prove whole-world reset correctness. See RELEASE_ACTION_ACCEPTANCE.md.

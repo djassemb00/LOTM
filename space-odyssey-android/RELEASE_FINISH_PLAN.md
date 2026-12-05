@@ -229,3 +229,13 @@ CI47560332637: JVM/build and API35 including repeats/process protocol passed; AP
 failed with no testcase failure annotation obtained, root cause not established. Do not
 claim full green. RELEASE_ACTION_ACCEPTANCE.md records the updated gaps; no workstream
 closes. Next bounded step is destructive New Game confirmation and failure reporting.
+
+### New Game confirmation and error handling — bounded evidence
+
+CI47581305268 at9501748 passed27 regular Android methods per API29/35, extra
+mandatory privacy rounds, process protocol and JVM/build. Destructive reset now has
+confirmation/exclusion text; clearPrefs returns success and failed clear prevents
+MainActivity reset; save failure is surfaced, not declared successful. Five new methods
+cover clear fault injection/isolation and bilingual dialog callback paths. Not a real
+HUD-to-world-reset journey, whole-world reset proof or atomic rollback. Details:
+ANDROID_FOUNDATION_STATUS.md and RELEASE_ACTION_ACCEPTANCE.md. No new workstream closes.

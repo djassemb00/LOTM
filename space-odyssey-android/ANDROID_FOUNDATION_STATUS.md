@@ -3,6 +3,30 @@
 
 
 
+## CURRENT RESULT — New Game confirmation/failure batch passes
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47581305268 at
+`9501748` PASSED:27 regular Android methods per API29/API35, two additional
+mandatory bilingual privacy-menu rounds, process persistence and JVM/coverage/build.
+
+New Game now asks before replacing main progress and explicitly excludes slots,
+privacy preference and Android backups. clearPrefs returns Boolean; MainActivity does
+not reset on clear failure and passes the new-save Boolean to the dialog. Failed reset
+callback/exception shows an error rather than calling confirmed-success. The warning
+explicitly admits session/storage may already have changed, not atomic rollback.
+
+Five AndroidNewGameTest methods cover false/throw before clear commit, successful main
+clear preserving slot/consent, and Arabic/English cancel/success/false-callback dialogs.
+Dialog tests use direct buttons and callback spies with an Activity window host; they
+are not OS-input-to-real-reset tests. They do not verify every GameEngine reset field,
+actual disk failure, power loss, backup deletion or a transaction across clear/reset/save.
+Full UI16-12/R03/R04 acceptance remains open. The source surface baseline now records21
+show declarations (the new confirmation helper), still not a feature count.
+
+This full run also includes ReleaseActionHonestyTest and supersedes the earlier missing
+API29 evidence for the previous signing/update claim correction; historical failures
+remain recorded for their own SHAs.
+
 ## CURRENT RESULT — privacy storage-failure handling and tests pass
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47550266405 at
