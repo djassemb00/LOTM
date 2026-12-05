@@ -58,12 +58,16 @@ class AndroidPrivacyMenuTest {
             val dump = automation.executeShellCommand("dumpsys window windows").use { fd ->
                 java.io.FileInputStream(fd.fileDescriptor).bufferedReader().use { it.readText() }
             }
+            val events = automation.executeShellCommand("logcat -d -b events -t 120").use { fd ->
+                java.io.FileInputStream(fd.fileDescriptor).bufferedReader().use { it.readText() }
+            }
+            val focus = dump.lineSequence().filter { it.contains("mCurrentFocus") || it.contains("mFocusedApp") }.joinToString("\n")
             val selected = dump.lineSequence().filter { line ->
                 listOf("mCurrentFocus", "mFocusedApp", "mTopFocusedDisplayId", "Window #",
                     "mHasSurface", "isOnScreen", "mViewVisibility", "mObscuringWindow",
                     "mOwnerUid", "mAttrs=", "mPolicyVisibility").any { line.contains(it) }
             }.joinToString("\n").takeLast(6000)
-            throw AssertionError("Privacy journey failed at $stage ($language)\n$selected", failure)
+            throw AssertionError("Privacy journey failed at $stage ($language)\n$focus\n${events.takeLast(4500)}\n${selected.takeLast(1000)}", failure)
         }
     }
     private fun exerciseJourney(language: Language) {
@@ -76,6 +80,7 @@ class AndroidPrivacyMenuTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.onMenuClicked() }
             onView(withText(privacy)).inRoot(focusedDialog()).perform(scrollTo(), click())
+            stage = "enable"
             val successes = SaveManager.saveSuccesses
             onView(withText(enable)).inRoot(focusedDialog()).perform(click())
             assertTrue(SpaceOdysseyApp.diagnosticsEnabled(context))
@@ -86,6 +91,7 @@ class AndroidPrivacyMenuTest {
             assertTrue(crash.edit().putString(SpaceOdysseyApp.KEY_LAST_CRASH, "IllegalStateException")
                 .putLong(SpaceOdysseyApp.KEY_LAST_CRASH_AT, System.currentTimeMillis()).commit())
             onView(withText(privacy)).inRoot(focusedDialog()).perform(scrollTo(), click())
+            stage = "disable"
             onView(withText(disable)).inRoot(focusedDialog()).perform(click())
             assertFalse(SpaceOdysseyApp.diagnosticsEnabled(context))
             assertFalse(persistedConsentFlag())
