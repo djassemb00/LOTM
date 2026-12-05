@@ -77,7 +77,9 @@ class AndroidNewGameMenuTest {
         assertEquals(1200, restored.player.credits)
         SaveManager.installSlotStore(context, restored)
         restored.language = Language.EN
-        assertTrue(restored.loadFromSlot(1).contains("Loaded"))
+        // Loading also restores the snapshot language before constructing its banner.
+        val outcome = restored.loadFromSlot(1)
+        assertTrue("Slot must load successfully: $outcome", outcome.contains("Loaded") || outcome.contains("حُمّل"))
         assertEquals(86420, restored.player.credits)
     }
     @Test fun englishNewGameCancelConfirmPersistAndPreserveSlot() = exercise(Language.EN)
