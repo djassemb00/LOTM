@@ -43,6 +43,26 @@ class AndroidPrivacyMenuTest {
     }
     private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
     private var previousIdleTimeout = 0L
+    private val inputTrace = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    private fun traceTarget(label: String) {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            fun inspect(view: android.view.View) {
+                if (view is android.widget.Button && view.text.toString() == label) {
+                    val rect = android.graphics.Rect()
+                    view.getGlobalVisibleRect(rect)
+                    val location = IntArray(2)
+                    view.getLocationOnScreen(location)
+                    inputTrace.add("VIEW $label rect=$rect screen=${location.toList()} size=${view.width}x${view.height} root=${view.rootView.width}x${view.rootView.height} focus=${view.hasWindowFocus()}")
+                    view.setOnTouchListener { _, event ->
+                        inputTrace.add("TOUCH $label action=${event.actionMasked} raw=${event.rawX},${event.rawY} local=${event.x},${event.y}")
+                        false // Observe only. Preserve normal dispatch and the production click listener.
+                    }
+                }
+                if (view is android.view.ViewGroup) for (i in 0 until view.childCount) inspect(view.getChildAt(i))
+            }
+            android.view.inspector.WindowInspector.getGlobalWindowViews().forEach { inspect(it) }
+        }
+    }
     private fun awaitResult(label: String, condition: () -> Boolean) {
         val deadline = SystemClock.uptimeMillis() + 10_000L
         while (!condition()) {
@@ -64,7 +84,11 @@ class AndroidPrivacyMenuTest {
         assertTrue("Target must be enabled/clickable", target.isEnabled && target.isClickable)
         assertTrue("Target must be on screen", !bounds.isEmpty && bounds.left >= 0 && bounds.top >= 0 &&
             bounds.right <= device.displayWidth && bounds.bottom <= device.displayHeight)
-        assertTrue("OS rejected tap: $label", device.click(bounds.centerX(), bounds.centerY()))
+        traceTarget(label)
+        inputTrace.add("NODE $label bounds=$bounds display=${device.displayWidth}x${device.displayHeight} rotation=${device.displayRotation}")
+        val injected = device.click(bounds.centerX(), bounds.centerY())
+        inputTrace.add("INJECT $label result=$injected")
+        assertTrue("OS rejected tap: $label", injected)
     }
     private fun dismissMenu() {
         assertTrue("OS rejected Back", device.pressBack())
@@ -118,7 +142,7 @@ class AndroidPrivacyMenuTest {
                     "mHasSurface", "isOnScreen", "mViewVisibility", "mObscuringWindow",
                     "mOwnerUid", "mAttrs=", "mPolicyVisibility").any { line.contains(it) }
             }.joinToString("\n").takeLast(6000)
-            throw AssertionError("Privacy journey failed at $stage ($language)\n${generateSequence(failure) { it.cause }.take(8).joinToString("\nCAUSE: ") { it.toString() }.take(3500)}\nINPUT: $inputLog\n$recreationSnapshot\n$focus\n${events.lineSequence().filter { it.contains("spaceodyssey") || it.contains("focus") || it.contains("resumed") }.joinToString("\n").takeLast(4500)}\n${selected.takeLast(1000)}", failure)
+            throw AssertionError("Privacy journey failed at $stage ($language)\n${generateSequence(failure) { it.cause }.take(8).joinToString("\nCAUSE: ") { it.toString() }.take(3500)}\nDELIVERY: ${inputTrace.joinToString("\n").takeLast(2500)}\nINPUT: $inputLog\n$recreationSnapshot\n$focus\n${events.lineSequence().filter { it.contains("spaceodyssey") || it.contains("focus") || it.contains("resumed") }.joinToString("\n").takeLast(4500)}\n${selected.takeLast(1000)}", failure)
     }
     private fun exerciseJourney(language: Language) {
         val seed = GameEngine(soundEngine = null).apply { this.language = language }
