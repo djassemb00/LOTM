@@ -200,3 +200,14 @@ Details: ANDROID_FOUNDATION_STATUS.md. DATA_DELETION_INVENTORY.md documents opt-
 main progress, slots, session diagnostics and OS backups/logs; it does not implement
 or certify delete-all. Privacy commit-failure handling, physical/device/accessibility
 and release/legal gates remain open; no additional workstream closes.
+
+### R04 privacy commit failure — implemented, bounded Android evidence
+
+CI47550266405 at55e98b6 passed22 regular Android methods per API29/35, two extra
+mandatory bilingual menu rounds, process persistence and JVM/build. Consent/clear APIs
+return failures; runtime gates stay off for the session after a failed change, even if
+preferences changed; opt-out still attempts deletion. Dialog warns of unconfirmed
+storage/deletion and restart limits. Five controlled fault cases pass; actual disk
+failure, durable rollback, fatal-handler races and the injected-failure Toast UI path
+remain unproven. See ANDROID_FOUNDATION_STATUS.md and DATA_DELETION_INVENTORY.md.
+R04 stays partial; no additional release workstream closes.

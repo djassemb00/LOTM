@@ -3,6 +3,32 @@
 
 
 
+## CURRENT RESULT — privacy storage-failure handling and tests pass
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47550266405 at
+`55e98b6` PASSED:22 regular Android methods per API29/API35, both mandatory
+extra bilingual journey rounds, the three-process protocol and JVM/coverage/build.
+
+SpaceOdysseyApp.setDiagnosticsEnabled/clearFatalRecord now return Boolean success.
+Every change first closes runtime EngineLog/consent collection gates; only a confirmed
+enable reopens them. A session latch prevents Android's potentially changed preference
+cache from granting consent after a reported write failure. Failed opt-out still tries
+fatal-record deletion. The real dialog sets its bound engine from the effective gate,
+clears current engine records when off, requests save and emits a bilingual warning if
+storage or deletion cannot be confirmed. Warning explicitly limits protection to this
+session and asks to check after restart, not a claim of durable deletion/opt-out.
+
+Five AndroidPrivacyFailureTest methods cover false/throw consent writes, failed deletion,
+delete-after-failed-opt-out, and failure reported after a successful delegate commit.
+The latter intentionally changes real preferences and proves the runtime latch, NOT a
+cache-only or real disk failure. Successful explicit retry can reopen consent.
+
+Limits: no ENOSPC/power-loss/real disk fault or fatal-handler concurrency proof; the
+session latch cannot undo bytes that may already be persisted, and old consent may
+return after restart when a disable write failed. Failure Toast content is implemented
+but not executed under injected failure through the Activity UI. APIs return failures,
+not secure-erasure guarantees. See DATA_DELETION_INVENTORY.md. R04 remains partial/open.
+
 ## CURRENT RESULT — bounded mandatory repetition also passes
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47546434619 at

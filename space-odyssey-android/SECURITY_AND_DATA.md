@@ -41,3 +41,13 @@ field is zero as an unmeasured placeholder, not an actual memory-size measuremen
 التشخيصات ولعبة جديدة وملفات التقدم والخانات ونسخ Android. لا يوجد ادعاء حذف شامل.
 See the inventory for current store/operation boundaries and remaining evidence gaps;
 this is not forensic-erasure or legal approval.
+
+## فشل حفظ الموافقة / Consent storage failure
+
+إذا تعذر تأكيد حفظ الموافقة أو مسح السجل، تظهر رسالة وتبقى بوابة التشخيصات معطلة لهذه
+الجلسة. قد تبقى الموافقة القديمة على القرص؛ تحقق من الإعداد بعد إعادة التشغيل. لا يعني
+التنبيه نجاح الحذف أو التراجع عن كتابة جزئية.
+
+If consent storage or record deletion cannot be confirmed, the dialog warns and runtime
+diagnostics stay off for this session. Old persisted consent may return after restart;
+check the setting again. This is not proof of successful erasure or partial-write rollback.

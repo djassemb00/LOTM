@@ -94,3 +94,14 @@ See ANDROID_FOUNDATION_STATUS.md for exact scope. Synthetic persisted layouts ar
 actual interrupted-write/full-disk tests; no whole-world rollback or main-save
 process-death durability is claimed. R03/#990 remain partial, R04 remains open and
 no additional workstream is closed. Next: controlled failure/order/counter evidence.
+
+### R04 privacy commit failure — implemented, bounded Android evidence
+
+CI47550266405 at55e98b6 passed22 regular Android methods per API29/35, two extra
+mandatory bilingual menu rounds, process persistence and JVM/build. Consent/clear APIs
+return failures; runtime gates stay off for the session after a failed change, even if
+preferences changed; opt-out still attempts deletion. Dialog warns of unconfirmed
+storage/deletion and restart limits. Five controlled fault cases pass; actual disk
+failure, durable rollback, fatal-handler races and the injected-failure Toast UI path
+remain unproven. See ANDROID_FOUNDATION_STATUS.md and DATA_DELETION_INVENTORY.md.
+R04 stays partial; no additional release workstream closes.

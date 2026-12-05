@@ -26,9 +26,12 @@ MainActivity.onCreate/saveProgress, backup_rules.xml and data_extraction_rules.x
   store or privacy preference. Do not describe New Game as deletion of all app data.
 - Preference clear/commit is not secure flash erasure. Old OS backups, other snapshots,
   filesystem recovery and OS logs are not covered.
-- The consent setter/clear APIs currently do not return commit success to the UI; actual
-  disk-failure handling for privacy preferences remains an open gap. Read-back in a test
-  is not proof against a disk failure after an in-memory preference update.
+- Consent setter and fatal-clear APIs now return commit success. Failed consent changes
+  keep runtime collection off for the session; failed opt-out still attempts fatal clear.
+  The dialog warns when storage/deletion cannot be confirmed and asks to check after
+  restart. A failed disk commit may leave an old on-disk preference that resurfaces on
+  restart; the session latch is not durable rollback. Real disk-failure and failure-toast
+  UI execution remain unproven. Read-back alone is not disk durability evidence.
 - Android app-data settings can manage local application storage, but this project does
   not promise deletion of off-device copies or all OS-owned diagnostic records.
 
@@ -42,7 +45,7 @@ MainActivity.onCreate/saveProgress, backup_rules.xml and data_extraction_rules.x
 - The extra rounds are not failure retries: every round must pass. They use the same APKs
   and emulator boot, with forced process stops between rounds. This is bounded repetition,
   not a statistical flake rate, soak, independent-device run or physical GPU acceptance.
-- Still open: owner approval of supported deletion semantics, privacy commit-failure UI,
+- Still open: owner approval of supported deletion semantics, injected-failure toast UI execution,
   actual backup/restore matrix, old-release data fixtures, first-use immersive prompt,
   TalkBack/large-text/layout/device acceptance, retention including app-unused periods,
   and legal/store review. No additional release workstream is closed by this inventory.
@@ -53,3 +56,15 @@ MainActivity.onCreate/saveProgress, backup_rules.xml and data_extraction_rules.x
 أو نسخ Android أو سجلات النظام. «لعبة جديدة» ليست «حذف كل البيانات». نجاح القراءة بعد
 التعطيل لا يثبت محواً جنائياً للذاكرة أو حذف نسخ خارج التطبيق. جرد الملفات وحدود الأوامر
 أعلاه أساس للمراجعة، وليس اعتماداً قانونياً أو إغلاقاً لمسار R04.
+
+## Controlled privacy failure evidence update
+
+CI47550266405 at55e98b6 passed22 regular Android methods per API29/35 plus both
+mandatory extra bilingual menu rounds, the process protocol and JVM/build. Five new
+methods inject false/throw before consent commit, false before deletion, and reported
+failure AFTER a successful delegate commit (deliberately updates real preferences).
+They assert false result, runtime gates off, deletion attempted despite consent-write
+failure, unsuccessful deletion not reported as successful, and explicit retry enabling.
+This is NOT a failed-disk/cache-only simulation, actual fatal-handler race test, durable
+opt-out after failed write, or direct execution of the UI failure Toast. No release
+workstream is closed by this update.
