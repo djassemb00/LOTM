@@ -44,11 +44,18 @@ class AndroidPrivacyDialogTest {
                 assertEquals(if (language == Language.EN) "Enable locally" else "تفعيل محلي",
                     closed.getButton(AlertDialog.BUTTON_POSITIVE).text.toString())
                 closed.getButton(AlertDialog.BUTTON_NEUTRAL).performClick()
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
                 assertFalse(SpaceOdysseyApp.diagnosticsEnabled(activity))
                 assertFalse(engine.player.crashReporting.enabled)
                 assertEquals(0, saves)
 
-                dialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+                OverlayDialogs.showLocalPrivacy(activity, engine) { saves++ }
+                    .getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
                 assertTrue(SpaceOdysseyApp.diagnosticsEnabled(activity))
                 assertTrue(engine.player.crashReporting.enabled)
                 assertEquals(1, saves)
@@ -59,13 +66,21 @@ class AndroidPrivacyDialogTest {
                     .putLong(SpaceOdysseyApp.KEY_LAST_CRASH_AT, System.currentTimeMillis()).commit())
 
                 // Closing while enabled must likewise leave consent unchanged.
-                dialog().getButton(AlertDialog.BUTTON_NEUTRAL).performClick()
+                OverlayDialogs.showLocalPrivacy(activity, engine) { saves++ }
+                    .getButton(AlertDialog.BUTTON_NEUTRAL).performClick()
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
                 assertTrue(SpaceOdysseyApp.diagnosticsEnabled(activity))
                 assertEquals(1, saves)
-                val disabled = dialog()
+                val disabled = OverlayDialogs.showLocalPrivacy(activity, engine) { saves++ }
                 assertEquals(if (language == Language.EN) "Disable & clear records" else "تعطيل وحذف السجلات",
                     disabled.getButton(AlertDialog.BUTTON_NEGATIVE).text.toString())
                 disabled.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                val crash = activity.getSharedPreferences(SpaceOdysseyApp.CRASH_PREFS, Context.MODE_PRIVATE)
                 assertFalse(SpaceOdysseyApp.diagnosticsEnabled(activity))
                 assertFalse(engine.player.crashReporting.enabled)
                 assertTrue(engine.player.crashLogs.isEmpty())
