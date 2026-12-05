@@ -4770,6 +4770,7 @@ object SaveManager {
      * and any failure is logged with its cause.
      */
     fun saveToPrefs(context: Context, engine: GameEngine, settings: LoadedSettings): Boolean {
+        saveAttempts += 1
         return try {
             val json = serializeState(
                 engine.player,
@@ -4784,7 +4785,6 @@ object SaveManager {
             val bytes = json.toByteArray(Charsets.UTF_8).size
             when (SaveSizeCap.check(bytes)) {
                 SaveSizeCap.Verdict.REJECT -> {
-                    saveAttempts += 1
                     saveFailures += 1
                     lastSaveSucceeded = false
                     EngineLog.error("SaveManager", "save rejected: $bytes bytes over cap")
@@ -4802,17 +4802,18 @@ object SaveManager {
                 ironman = engine.player.progressionMode == ProgressionMode.IRONMAN
             )
             val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            // (§8, #713, #714) Write-then-rename: the tmp copy lands first, so
-            // a crash mid-save leaves the previous good save in place.
+            // Two preference commits, not a filesystem rename or atomic transaction.
+            // Never attempt promotion if staging did not report success.
             val tmpOk = prefs.edit().putString(KEY_JSON_TMP, envelope).commit()
-            val ok = prefs.edit().putString(KEY_JSON, envelope).remove(KEY_JSON_TMP).commit()
+            val ok = tmpOk && prefs.edit().putString(KEY_JSON, envelope).remove(KEY_JSON_TMP).commit()
             lastSaveBytes = json.length
-            lastSaveAtEpochSec = System.currentTimeMillis() / 1000
-            lastSaveSucceeded = ok && tmpOk
-            lastIntegrityStatus = "signed"
-            saveAttempts += 1
-            if (lastSaveSucceeded) saveSuccesses += 1
-            else {
+            lastSaveSucceeded = ok
+            if (ok) {
+                lastSaveAtEpochSec = System.currentTimeMillis() / 1000
+                lastIntegrityStatus = "signed"
+                saveSuccesses += 1
+            } else {
+                saveFailures += 1
                 EngineLog.warn("SaveManager", "SharedPreferences.commit() returned false")
                 logSaveCrash(engine)
             }
