@@ -2818,7 +2818,9 @@ object OverlayDialogs {
             }
         }
 
-        dialog = AlertDialog.Builder(ctx).setView(withDialogText(root, engine)).create()
+        // Menu actions must remain reachable on short landscape windows and large text.
+        val menuScroll = ScrollView(ctx).apply { addView(root) }
+        dialog = AlertDialog.Builder(ctx).setView(withDialogText(menuScroll, engine)).create()
         dialog.setOnDismissListener {
             engine.paused = false
             onSaved()
