@@ -1022,3 +1022,15 @@ ActivityScenario timed out, sampled main thread in HardwareRenderer.nSyncAndDraw
 This is an observed stack, not a diagnosed root cause. JVM/build passed independently.
 ANDROID_FOUNDATION_STATUS.md records evidence and next investigation; the test remains
 active, no timeout/skip workaround or runtime render bypass is introduced. R02 is open.
+
+### R02 resolution: preserve safe launcher Intent identity, not external payload
+
+CI47484407413 at9fc9f21 passed three Android foundation methods on both API29 and35,
+including XML execution evidence, alongside the JVM/build job. Constant MAIN/LAUNCHER
+metadata restored ActivityScenario lifecycle matching after component-only sanitization
+had broken it. Extras/data/ClipData/external flags remain discarded; the instrumentation
+test asserts safe launcher identity and empty payload before pause/resume/recreate.
+No renderer workaround, skip or timeout increase was needed. Native-render stack samples
+were not proof of a deadlock. R02's limited emulator foundation is established, not
+physical-GPU/device/performance/privacy acceptance. Current #976 status is partial;
+section13 counts are now1 fixed/6 claim/10 partial/3 documented/5 debt.

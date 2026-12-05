@@ -33,8 +33,8 @@ threshold solely to make the build green. Any source-scope change must be review
 - Python source/integrity checks do not type-check Kotlin; Gradle compilation does.
 - Android JVM stubs return defaults (`unitTests.isReturnDefaultValues=true`): tests
   cannot establish SharedPreferences, rendering, lifecycle or MotionEvent behavior.
-- The initial API29 instrumentation run fails lifecycle launch (see ANDROID_FOUNDATION_STATUS.md);
-  no passing device foundation, screenshot golden, macrobenchmark, real-hours soak or
+- Three foundation methods now pass on API29/35 emulators (see ANDROID_FOUNDATION_STATUS.md);
+  no screenshot golden, macrobenchmark, real-hours soak or
   1000-feature UI acceptance is established by these commands/reports.
 - Fixture migration tests are synthetic contracts, not historical device exports.
 - Reports are GitHub artifacts with finite retention, not permanent release archives.
@@ -48,7 +48,7 @@ Debug JVM؛ اختبارات الجهاز والأداء والقبول وبوا
 real SharedPreferences opt-in/disable cleanup, slot persistence across fresh engines
 (no shared engine cache), and ActivityScenario pause/resume/recreation. They operate on
 isolated test app data and clear privacy/slot prefs; never run them against valued saves.
-The emulator CI job uses API29 google_apis x86_64/Pixel2 with software graphics and KVM,
+The emulator CI job uses API29/API35 google_apis x86_64/Pixel2 with software graphics and KVM,
 then requires at least three executed non-skipped test cases and retains XML/HTML reports.
 
 With an Android device/emulator attached and the SDK/toolchain installed:
@@ -58,13 +58,14 @@ gradle :app:connectedDebugAndroidTest --no-daemon --console=plain
 ```
 
 Adding/building these tests is not proof they executed: inspect the emulator job and its
-SpaceOdyssey3D-android-foundation-api29 artifact for the exact commit. The JVM/build job
+SpaceOdyssey3D-android-foundation-api29 / -api35 artifacts for the exact commit. The JVM/build job
 is separate and can succeed before instrumentation fails; the existing Debug download
 release is not a QA-approved distribution. No screenshot/black-screen, performance,
 process-death, failed Android commit, malicious Intent, touch dispatch or physical-GPU
 acceptance is supplied by these three tests. Consent preference reads in one process
 are not a proof of process restart/OS backup behavior.
 
-Actual initial emulator execution failed the activity lifecycle launch test; see
-[ANDROID_FOUNDATION_STATUS.md](ANDROID_FOUNDATION_STATUS.md) for exact SHA/run/stack
-and next investigation. Do not treat the separate successful JVM job as a passing emulator run.
+Initial lifecycle launch failure was resolved by preserving constant MAIN/LAUNCHER Intent
+identity while discarding external payload. CI47484407413 at9fc9f21 passed all three
+foundation methods on API29/35; see ANDROID_FOUNDATION_STATUS.md for exact evidence and
+historical failure details. This does not establish the broader device acceptance gates.

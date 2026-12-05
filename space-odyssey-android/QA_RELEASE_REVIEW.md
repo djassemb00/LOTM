@@ -6,8 +6,8 @@ not an additional independent count of remaining tasks.
 
 ## Status / الحالة
 
-Section13's 25 findings are classified: 1 fixed, 6 claim corrections, 9 partial,
-3 documented and 6 outstanding debts. This is not release acceptance. The original
+Section13's 25 findings are classified: 1 fixed, 6 claim corrections, 10 partial,
+3 documented and 5 outstanding debts (updated after the emulator foundation). This is not release acceptance. The original
 1000-item list is a finding/feature ledger, not a demonstrated UI acceptance suite.
 
 اكتمال تصنيف السجل لا يعني أن كل ميزة متاحة أو مختبرة. نجاحCI يثبت الخطوات
@@ -15,9 +15,9 @@ Section13's 25 findings are classified: 1 fixed, 6 claim corrections, 9 partial,
 
 ## Required independent evidence
 
-- [ ] **Device instrumentation (#976):** foundation sources and an API29 CI job now exist;
-  actual activity-launch failure is recorded in ANDROID_FOUNDATION_STATUS.md. Still require
-  a passing foundation, emulator/device matrix and retained results. Declaring a test runner
+- [ ] **Device instrumentation (#976):** three foundation tests now pass on API29/35
+  emulators (CI47484407413); ANDROID_FOUNDATION_STATUS.md retains the resolved launch
+  regression. Broader device/lifecycle/consent-failure coverage and retention still need review. Declaring a test runner
   alone is insufficient. Include lifecycle/pause/resume and independent consent prefs.
 - [ ] **Rendered output (#978/#979):** define deterministic scene/camera/assets,
   black-screen detection and golden comparisons with documented tolerances across

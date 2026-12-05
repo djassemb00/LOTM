@@ -1,6 +1,29 @@
 # Android foundation execution status (R02)
 
-## Evidence, not sign-off
+## Current result — foundation passes on two emulator APIs
+
+Successful CI: https://github.com/djassemb00/LOTM/actions/runs/47484407413
+
+- Tested runtime/test commit: `9fc9f215fb3757177372f7201538b6ec1a017b27`.
+- API29 emulator job145562589280 and API35 emulator job145562589274 both passed,
+  including connectedDebugAndroidTest and the actual non-skipped testcase evidence check.
+- Three foundation test methods run per API: preferences/diagnostic clear, slot storage
+  across fresh engines, and activity pause/resume/recreation. JVM/coverage/build also passed.
+- Both use google_apis/x86_64 Pixel2/software graphics/KVM, not physical GPUs/devices.
+
+The failing launch was an ActivityScenario lifecycle-matching regression introduced by
+replacing the activity Intent with a component-only Intent. Fixed launcher metadata now
+retains constant ACTION_MAIN/CATEGORY_LAUNCHER while still discarding external data,
+ClipData, extras and grants. The test asserts this identity and empty payload, then
+exercises lifecycle transitions. No timeout increase, test skip or renderer bypass was
+used. Previous sampled native-render frames did NOT establish a GPU deadlock.
+
+R02's bounded emulator foundation is established. Physical-device/input/render/performance,
+process-death, failed Android commit and full release acceptance remain open gates.
+Artifacts: SpaceOdyssey3D-android-foundation-api29 and -api35, with finite retention.
+The evidence below is historical failure/reproduction context, superseded by this result.
+
+## Historical failure evidence, not the current result
 
 Executed CI: https://github.com/djassemb00/LOTM/actions/runs/47453069112
 
@@ -40,10 +63,10 @@ redirect downloads failed, so failure details were retrieved from check annotati
 
 No lifecycle test is skipped/disabled, timeout is not raised to force a green result,
 and runtime graphics code is unchanged. R02 remains **in progress / blocked by launch
-failure**, and the workflow is not fully green. Debug artifact publication in the other
+failure**, and that historical workflow was not fully green. Debug artifact publication in the other
 job still occurs independently; it is not release approval.
 
-## Next bounded investigation
+## Historical investigation plan (launch issue now resolved)
 
 1. Preserve this exact failing environment/command as the reproduction baseline.
 2. Compare the launch on a second emulator API/graphics configuration without removing
