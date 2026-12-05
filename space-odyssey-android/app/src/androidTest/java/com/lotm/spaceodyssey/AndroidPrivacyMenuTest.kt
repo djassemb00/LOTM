@@ -1,0 +1,83 @@
+package com.lotm.spaceodyssey
+
+import android.content.Context
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.Espresso.pressBack
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.scrollTo
+import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.lotm.spaceodyssey.game.GameEngine
+import com.lotm.spaceodyssey.game.Language
+import com.lotm.spaceodyssey.game.LoadedSettings
+import com.lotm.spaceodyssey.game.SaveIntegrity
+import com.lotm.spaceodyssey.game.SaveManager
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Real pause-menu wiring, Activity engine and save callback; HUD menu entry is invoked directly. */
+@RunWith(AndroidJUnit4::class)
+class AndroidPrivacyMenuTest {
+    private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private val prefs get() = context.getSharedPreferences("space_odyssey_save_v2", Context.MODE_PRIVATE)
+    @Before fun reset() {
+        SpaceOdysseyApp.setDiagnosticsEnabled(context, false)
+        assertTrue(prefs.edit().clear().commit())
+    }
+    @After fun cleanup() {
+        SpaceOdysseyApp.setDiagnosticsEnabled(context, false)
+        assertTrue(prefs.edit().clear().commit())
+    }
+    private fun persistedConsentFlag(): Boolean {
+        val raw = requireNotNull(prefs.getString("game_state_json", null))
+        val verified = SaveIntegrity.verify(raw)
+        assertTrue("Activity callback must write a valid envelope", verified is SaveIntegrity.VerifyResult.Ok)
+        return JSONObject((verified as SaveIntegrity.VerifyResult.Ok).payload).getBoolean("perfCrashReporting")
+    }
+    private fun exercise(language: Language) {
+        val seed = GameEngine(soundEngine = null).apply { this.language = language }
+        seed.player.credits = 7531
+        assertTrue(SaveManager.saveToPrefs(context, seed, LoadedSettings(language = language)))
+        val privacy = if (language == Language.EN) "Privacy & local diagnostics" else "الخصوصية والتشخيصات المحلية"
+        val enable = if (language == Language.EN) "Enable locally" else "تفعيل محلي"
+        val disable = if (language == Language.EN) "Disable & clear records" else "تعطيل وحذف السجلات"
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.onMenuClicked() }
+            onView(withText(privacy)).perform(scrollTo(), click())
+            val successes = SaveManager.saveSuccesses
+            onView(withText(enable)).perform(click())
+            assertTrue(SpaceOdysseyApp.diagnosticsEnabled(context))
+            assertTrue(SaveManager.saveSuccesses > successes)
+            assertTrue(persistedConsentFlag())
+
+            val crash = context.getSharedPreferences(SpaceOdysseyApp.CRASH_PREFS, Context.MODE_PRIVATE)
+            assertTrue(crash.edit().putString(SpaceOdysseyApp.KEY_LAST_CRASH, "IllegalStateException")
+                .putLong(SpaceOdysseyApp.KEY_LAST_CRASH_AT, System.currentTimeMillis()).commit())
+            onView(withText(privacy)).perform(scrollTo(), click())
+            onView(withText(disable)).perform(click())
+            assertFalse(SpaceOdysseyApp.diagnosticsEnabled(context))
+            assertFalse(persistedConsentFlag())
+            assertTrue(crash.all.isEmpty())
+            pressBack() // Dismiss pause menu before Activity recreation.
+            scenario.recreate()
+            assertFalse(SpaceOdysseyApp.diagnosticsEnabled(context))
+            scenario.onActivity { it.onMenuClicked() }
+            // Saving again through the real dialog after recreation must remain disabled.
+            onView(withText(privacy)).perform(scrollTo(), click())
+            onView(withText(disable)).perform(click())
+            assertFalse(persistedConsentFlag())
+            pressBack()
+        }
+        val restored = GameEngine(soundEngine = null)
+        assertNotNull(SaveManager.loadFromPrefs(context, restored))
+        assertEquals(7531, restored.player.credits)
+    }
+    @Test fun englishPauseMenuPersistsPrivacyActions() = exercise(Language.EN)
+    @Test fun arabicPauseMenuPersistsPrivacyActions() = exercise(Language.AR)
+}
