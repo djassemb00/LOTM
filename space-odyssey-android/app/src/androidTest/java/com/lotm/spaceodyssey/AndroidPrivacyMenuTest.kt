@@ -49,7 +49,24 @@ class AndroidPrivacyMenuTest {
         assertTrue("Activity callback must write a valid envelope", verified is SaveIntegrity.VerifyResult.Ok)
         return JSONObject((verified as SaveIntegrity.VerifyResult.Ok).payload).getBoolean("perfCrashReporting")
     }
+    private var stage = "seed"
     private fun exercise(language: Language) {
+        try {
+            exerciseJourney(language)
+        } catch (failure: Throwable) {
+            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val dump = automation.executeShellCommand("dumpsys window windows").use { fd ->
+                java.io.FileInputStream(fd.fileDescriptor).bufferedReader().use { it.readText() }
+            }
+            val selected = dump.lineSequence().filter { line ->
+                listOf("mCurrentFocus", "mFocusedApp", "mTopFocusedDisplayId", "Window #",
+                    "mHasSurface", "isOnScreen", "mViewVisibility", "mObscuringWindow",
+                    "mOwnerUid", "mAttrs=", "mPolicyVisibility").any { line.contains(it) }
+            }.joinToString("\n").takeLast(6000)
+            throw AssertionError("Privacy journey failed at $stage ($language)\n$selected", failure)
+        }
+    }
+    private fun exerciseJourney(language: Language) {
         val seed = GameEngine(soundEngine = null).apply { this.language = language }
         seed.player.credits = 7531
         assertTrue(SaveManager.saveToPrefs(context, seed, LoadedSettings(language = language)))
@@ -73,9 +90,12 @@ class AndroidPrivacyMenuTest {
             assertFalse(SpaceOdysseyApp.diagnosticsEnabled(context))
             assertFalse(persistedConsentFlag())
             assertTrue(crash.all.isEmpty())
+            stage = "dismiss-before-recreate"
             pressBack() // Dismiss pause menu before Activity recreation.
+            stage = "recreate"
             scenario.recreate()
             assertFalse(SpaceOdysseyApp.diagnosticsEnabled(context))
+            stage = "open-menu-after-recreate"
             scenario.onActivity { it.onMenuClicked() }
             // Saving again through the real dialog after recreation must remain disabled.
             onView(withText(privacy)).inRoot(focusedDialog()).perform(scrollTo(), click())
