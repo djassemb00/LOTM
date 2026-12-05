@@ -56,7 +56,13 @@ class AndroidFoundationTest {
     }
 
     @Test fun mainActivityCanPauseResumeAndRecreate() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        val launched = try {
+            ActivityScenario.launch(MainActivity::class.java)
+        } catch (failure: Throwable) {
+            val stack = android.os.Looper.getMainLooper().thread.stackTrace.joinToString("\n")
+            throw AssertionError("Activity launch failed; main thread at timeout:\n$stack", failure)
+        }
+        launched.use { scenario ->
             assertEquals(Lifecycle.State.RESUMED, scenario.state)
             scenario.moveToState(Lifecycle.State.CREATED)
             scenario.moveToState(Lifecycle.State.RESUMED)

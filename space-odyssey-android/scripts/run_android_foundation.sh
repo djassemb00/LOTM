@@ -26,7 +26,7 @@ for p in pathlib.Path('app/build/outputs/androidTest-results').rglob('*.xml'):
         for tag in ('failure', 'error'):
             e = c.find(tag)
             if e is not None:
-                text = (str(c.attrib) + ' ' + e.get('message', '') + ' ' + (e.text or ''))[:1600]
+                text = (str(c.attrib) + ' ' + e.get('message', '') + ' ' + (e.text or ''))[:6500]
                 text = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
                 print('::error::Android test ' + text)
 PY
