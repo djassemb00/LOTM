@@ -3847,9 +3847,9 @@ class GalaxyAndGameTest {
         // 24. Packaging + signing (#974, #975)
         assertTrue(engine.packagingReport().isNotEmpty())
         assertTrue(engine.signRelease("lotm-key").isNotEmpty())
-        assertTrue(engine.player.packaging.signedRelease)
-        assertEquals("lotm-key", engine.player.packaging.keystoreAlias)
-        assertTrue(engine.player.packaging.codeObscured)
+        assertFalse(engine.player.packaging.signedRelease)
+        assertEquals("", engine.player.packaging.keystoreAlias)
+        assertFalse(engine.player.packaging.codeObscured)
 
         // 25. Automated tests & benchmarks (#976, #977)
         assertTrue(engine.runAutomatedTests().isNotEmpty())
@@ -4000,7 +4000,7 @@ class GalaxyAndGameTest {
         assertTrue(engine.player.settingsHub.diagnosticsHealthy)
         assertEquals(20, engine.player.settingsHub.roadmapCompleted)
         assertTrue(engine.checkForUpdates("1.2.0").isNotEmpty())
-        assertTrue(engine.player.settingsHub.updateAvailable)
+        assertFalse(engine.player.settingsHub.updateAvailable)
         assertTrue(engine.roadmapReport().isNotEmpty())
 
         // 48. Per-frame governor keeps telemetry fresh

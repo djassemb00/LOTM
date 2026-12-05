@@ -22250,35 +22250,16 @@ class GameEngine(
         }
     }
 
-    /** (#974, #975) Store packaging and signing report. */
-    fun packagingReport(): String {
-        synchronized(stateLock) {
-            val p = player.packaging
-            p.unusedResourcesRemoved = 128
-            p.minifiedClasses = 640
-            return Localization.text(
-                language,
-                "📦 حزمة المتجر: AAB ${if (p.bundleEnabled) "مفعّل" else "معطّل"} · R8 كامل ${if (p.r8FullMode) "نعم" else "لا"} (${p.minifiedClasses} صنفاً مشوّشاً) · ${p.unusedResourcesRemoved} مورداً محذوفاً${if (p.signedRelease) " · APK موقّع (${p.keystoreAlias})" else ""}",
-                "📦 Store packaging: AAB ${if (p.bundleEnabled) "on" else "off"} · R8 full mode ${if (p.r8FullMode) "yes" else "no"} (${p.minifiedClasses} obfuscated classes) · ${p.unusedResourcesRemoved} unused resources stripped${if (p.signedRelease) " · signed APK (${p.keystoreAlias})" else ""}"
-            )
-        }
-    }
+    /** (#974) Runtime gameplay flags cannot attest to the built package. */
+    fun packagingReport(): String = Localization.text(language,
+        "التحقق من حزمة الإصدار غير متاح داخل اللعبة؛ لم تُقَس أحجام APK/AAB أو نتائج R8 أو التوقيع. راجع الحزمة وتقارير البناء الخارجية",
+        "Release package verification unavailable in game; APK/AAB sizes, R8 results and signing were not measured. Inspect the artifact and external build reports")
 
-    /** (#975) Marks the release as signed. */
-    fun signRelease(alias: String): String {
-        synchronized(stateLock) {
-            player.packaging.signedRelease = true
-            player.packaging.keystoreAlias = alias.ifBlank { "space-odyssey-release" }
-            player.packaging.codeObscured = true
-            player.packaging.aabSizeMb = 14.2f
-            player.packaging.apkSizeMb = 9.1f
-            return Localization.text(
-                language,
-                "🔏 حزمة الإصدار موقّعة بمفتاح ${player.packaging.keystoreAlias} (AAB ${player.packaging.aabSizeMb} MB / APK ${player.packaging.apkSizeMb} MB)",
-                "🔏 Release signed with ${player.packaging.keystoreAlias} (AAB ${player.packaging.aabSizeMb} MB / APK ${player.packaging.apkSizeMb} MB)"
-            )
-        }
-    }
+    /** (#975) No signing backend exists here; never turn save flags into signing evidence. */
+    @Suppress("UNUSED_PARAMETER")
+    fun signRelease(alias: String): String = Localization.text(language,
+        "توقيع APK غير متاح داخل اللعبة؛ لم تُوقّع حزمة ولم يُستخدم مفتاح. يتم التوقيع خارج اللعبة بأدوات البناء المعتمدة",
+        "APK signing unavailable in game; no package signed and no key used. Signing is performed outside the game with approved build tools")
 
     /** (#976, #977) Runs the automated test suites. */
     fun runAutomatedTests(): String {
@@ -22910,23 +22891,11 @@ class GameEngine(
         }
     }
 
-    /** (#1000) Checks for an in-app APK update. */
-    fun checkForUpdates(latestVersion: String = ""): String {
-        synchronized(stateLock) {
-            val hub = player.settingsHub
-            hub.updateCheckedDay = player.campaignDay
-            val latest = latestVersion.ifBlank { "1.1.0" }
-            hub.latestVersion = latest
-            hub.updateAvailable = latest != hub.appVersion
-            return Localization.text(
-                language,
-                if (hub.updateAvailable) "⬆ تحديث متاح: $latest (لديك ${hub.appVersion}) — حزمة APK مباشرة داخل التطبيق"
-                else "أنت على أحدث إصدار ${hub.appVersion}",
-                if (hub.updateAvailable) "⬆ Update available: $latest (you run ${hub.appVersion}) — direct in-app APK"
-                else "You are on the latest version ${hub.appVersion}"
-            )
-        }
-    }
+    /** (#1000) No trusted update source/installer is configured; no local comparison is a check. */
+    @Suppress("UNUSED_PARAMETER")
+    fun checkForUpdates(latestVersion: String = ""): String = Localization.text(language,
+        "فحص التحديثات غير متاح؛ لم يُتصل بمصدر إصدار ولم تُنزّل أو تُثبّت حزمة. لا يمكن تأكيد وجود تحديث أو أن نسختك الأحدث",
+        "Update checking unavailable; no release source contacted and no package downloaded or installed. Cannot confirm an update or that this is the latest version")
 
     /** (#1000) Interactive development roadmap. */
     fun roadmapReport(): String {

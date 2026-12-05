@@ -6164,8 +6164,8 @@ object OverlayDialogs {
         refreshInfo()
         statusTv.text = Localization.text(
             lang,
-            "كل شيء هنا مرتبط بمحرك اللعبة ويُحفظ تلقائياً: المحرك، الجودة، الإطارات، الحفظ، الحرارة، التوافق والاختبارات.",
-            "Everything here is wired to the live engine and saved automatically: backend, quality, frame rate, saves, thermal, compatibility and tests."
+            "تضم هذه اللوحة إعدادات وتقارير وتجارب محلية. بعض الأفعال غير متاحة أو تستخدم عينات ثابتة؛ رسالة الزر ليست إثبات قياس أو توقيع أو تحديث أو تنفيذ اختبار.",
+            "This panel mixes settings, reports and local experiments. Some actions are unavailable or use fixed samples; a button message is not proof of measurement, signing, updates or test execution."
         )
 
         val dialog = AlertDialog.Builder(ctx)
