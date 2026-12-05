@@ -102,3 +102,14 @@ See ANDROID_FOUNDATION_STATUS.md for exact scope. Synthetic persisted layouts ar
 actual interrupted-write/full-disk tests; no whole-world rollback or main-save
 process-death durability is claimed. R03/#990 remain partial, R04 remains open and
 no additional workstream is closed. Next: controlled failure/order/counter evidence.
+
+### R04 privacy-dialog evidence extension
+
+CI47502474001 at792d54b passed15 regular Android methods per API29/35 plus the
+three-process protocol and JVM/build. English/Arabic production privacy dialogs now
+have direct Android button-action tests for close/no-change, enable, disable/clear,
+disclosure labels and preserved sentinel credits. The dialog is bound to an isolated
+engine and callback spy, not the Activity's actual engine/save callback. Initial
+queued-button test synchronization failure is documented, not hidden. Details:
+ANDROID_FOUNDATION_STATUS.md. No touch/TalkBack/layout/whole-menu acceptance or full
+data erasure is claimed; R04/R07 remain open and workstream counts are unchanged.

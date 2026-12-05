@@ -2,6 +2,37 @@
 
 
 
+## Privacy dialog actions — English and Arabic Android execution
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47502474001 at
+`792d54b` passed15 regular Android methods on each API29/API35, the ordered
+three-process protocol, and JVM/coverage/build.
+
+AndroidPrivacyDialogTest launches MainActivity as a window host, but binds the real
+OverlayDialogs privacy builder to an isolated GameEngine and a save-callback spy.
+The builder now returns its AlertDialog and is callable directly; production button
+behavior and disclosure wording are unchanged. Both languages exercise:
+
+- Disclosure contains the retention duration and the explicit not-full-erasure warning;
+  enable/disable button labels match the selected engine language.
+- Close while off leaves consent off and makes no save callback; enable updates local
+  preferences and the bound engine, calling the save callback once.
+- Close while on leaves consent on; disable clears seeded fatal preferences and the
+  bound engine's session crash entries, disables both gates, calls save again and
+  preserves sentinel credits.
+
+The initial CI47501469038 failed because the test asserted immediately after
+performClick inside the same UI callback: AlertDialog dispatches listeners asynchronously.
+The corrected test waits for main-loop idle between actions and assertions, not a sleep,
+timeout increase or skipped assertion. No production consent bug was inferred from that
+harness failure.
+
+Limits: direct button performClick, not real MotionEvents, TalkBack, screenshots,
+RTL clipping or an end-to-end pause-menu journey. The callback is a spy, not proof that
+MainActivity's actual save callback persisted these actions. Process persistence is
+covered separately via the setter protocol. No physical-device/Release UI acceptance
+or full deletion inventory/sign-off. R04 and R07 remain partial/open.
+
 ## Controlled main-save write failures — passing ordering/counter evidence
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47500050758 at

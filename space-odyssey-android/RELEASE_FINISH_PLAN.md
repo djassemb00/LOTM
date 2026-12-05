@@ -135,3 +135,14 @@ no success/time advance, previous-primary load and successful retry. See
 ANDROID_FOUNDATION_STATUS.md for exact protocol and Android commit-memory caveat.
 This is not actual disk failure or rollback after a partially applied commit; R03/#990
 remain partial, and the number of open workstreams is unchanged.
+
+### R04 privacy-dialog evidence extension
+
+CI47502474001 at792d54b passed15 regular Android methods per API29/35 plus the
+three-process protocol and JVM/build. English/Arabic production privacy dialogs now
+have direct Android button-action tests for close/no-change, enable, disable/clear,
+disclosure labels and preserved sentinel credits. The dialog is bound to an isolated
+engine and callback spy, not the Activity's actual engine/save callback. Initial
+queued-button test synchronization failure is documented, not hidden. Details:
+ANDROID_FOUNDATION_STATUS.md. No touch/TalkBack/layout/whole-menu acceptance or full
+data erasure is claimed; R04/R07 remain open and workstream counts are unchanged.
