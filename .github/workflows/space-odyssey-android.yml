@@ -195,7 +195,7 @@ jobs:
           reports = list(pathlib.Path('app/build/outputs/androidTest-results').rglob('TEST-*.xml'))
           cases = [c for p in reports for c in E.parse(p).getroot().iter('testcase')]
           executed = [c for c in cases if c.find('skipped') is None]
-          assert len(executed) >= 6, 'Missing/insufficient executed Android tests'
+          assert len(executed) >= 9, 'Missing/insufficient executed Android tests'
           assert not any(c.find('failure') is not None or c.find('error') is not None for c in cases), 'Android test failure'
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
               f.write(f'Android API{os.environ["TEST_API"]} emulator: {len(executed)} executed foundation tests. Not physical-device/GPU/performance/soak acceptance.\n')

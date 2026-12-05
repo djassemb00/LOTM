@@ -4837,13 +4837,16 @@ object SaveManager {
     fun loadFromPrefs(context: Context, engine: GameEngine): LoadedSettings? {
         return try {
             val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            val raw = prefs.getString(KEY_JSON, null) ?: return null
+            val raw = prefs.getString(KEY_JSON, null)
+            // A first save interrupted after staging can have tmp but no main key.
+            // Absence of both is a new game, not a corrupt-save event.
+            if (raw == null && !prefs.contains(KEY_JSON_TMP)) return null
             loadAttempts += 1
-            lastSaveBytes = raw.length
+            lastSaveBytes = raw?.length ?: 0
             // (§8, #715, #732) Verify the signature before trusting the payload.
             // A tampered or truncated main save falls back to the tmp copy left
             // by an interrupted write-then-rename (#718).
-            val payload = when (val v = SaveIntegrity.verify(raw)) {
+            val payload = when (val v = SaveIntegrity.verify(raw ?: "")) {
                 is SaveIntegrity.VerifyResult.Ok -> {
                     lastIntegrityStatus = "signed"
                     v.payload
