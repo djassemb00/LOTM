@@ -3,6 +3,43 @@
 
 
 
+## Latest diagnosis — OS immersive overlay identified; suite still fails
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47519838220 at e38aa2a:
+JVM/build job145673477957 passed, API29 job145673477868 and API35
+job145673477657 failed. No full17-method acceptance or current process-protocol pass.
+
+Direct post-recreate snapshots were added at afed86e, plus complete test-owned files
+pulled into foundation artifacts. Error annotations retain the original Espresso error
+before diagnostics. CI47518436029 atf520422 demonstrated:
+
+```text
+after-recreate-AR
+mCurrentFocus=Window{... u0 ImmersiveModeConfirmation}
+mFocusedApp=... com.lotm.spaceodyssey/.MainActivity
+```
+
+This proves an OS tutorial overlay owned focus at that sample, rather than evidence of
+an app dialog leak or renderer deadlock. The runner now explicitly sets and verifies
+`settings put secure immersive_mode_confirmations confirmed` BEFORE instrumentation;
+`emulator-preconditions.txt` records it. This is a controlled emulator precondition,
+not production behavior or coverage of first-run tutorial acknowledgment. Original
+Espresso focus/visibility assertions and timeouts remain unchanged.
+
+The e38aa2a API35 snapshot now shows mCurrentFocus on MainActivity, but the Arabic
+journey fails AppNotIdleException (60-second main-looper idle condition; recurring
+Choreographer frame messages). API29 still has a coordinate single-click PerformException
+at the initial privacy menu. Thus removing the demonstrated overlay is NOT a proven
+complete fix; do not attribute all failures to a single root cause or infrastructure.
+Tests remain enabled and failing. There is no synchronization/rendering runtime patch
+in this batch. The prior5.3-second lock sample remains a separate contention observation.
+
+Next bounded step: preserve the complete nested cause of API29 click injection and
+measure the resumed/recreated UI frame/lock workload on API35 before changing runtime
+scheduling. Do not increase Espresso timeouts, disable rendering or replace gesture
+clicks with performClick simply to pass. First-run OS tutorial handling remains an
+explicit uncovered acceptance case. R04/R07 remain open.
+
 ## Latest focus investigation — unresolved; no runtime workaround
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47511750336 at685f99c:

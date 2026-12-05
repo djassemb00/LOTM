@@ -157,3 +157,13 @@ Espresso reachability failures; they are not complete layout acceptance. Histori
 15-case green CI47502474001 remains valid only for its tested SHA. Exact runs, observed
 errors and next bounded window/focus investigation: ANDROID_FOUNDATION_STATUS.md.
 R04/R07 remain open, no workstream-count change.
+
+### Current menu diagnostic result (not green)
+
+CI47519838220 at e38aa2a: JVM/build passes; API29/35 instrumentation still fails.
+A direct post-recreate snapshot identified ImmersiveModeConfirmation owning focus.
+The emulator runner now records/validates that OS tutorial as already confirmed; this
+excludes first-use tutorial interaction, not app focus/click assertions. Subsequent
+API35 focus is on MainActivity but Espresso reports AppNotIdleException; API29 also
+reports a coordinate-click failure. No complete journey fix,17-case pass or new closure
+is claimed. Complete evidence/limits/next steps: ANDROID_FOUNDATION_STATUS.md.

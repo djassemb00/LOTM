@@ -144,3 +144,13 @@ launcher samples were not causal evidence. API29 contains a5366ms main-thread en
 contention sample in applySafeInsets versus renderer; no root-cause/ANR claim follows.
 ANDROID_FOUNDATION_STATUS.md records precise runs and the next lock/window investigation.
 No runtime workaround or acceptance relaxation was added in this diagnostic batch.
+
+### Current menu diagnostic result (not green)
+
+CI47519838220 at e38aa2a: JVM/build passes; API29/35 instrumentation still fails.
+A direct post-recreate snapshot identified ImmersiveModeConfirmation owning focus.
+The emulator runner now records/validates that OS tutorial as already confirmed; this
+excludes first-use tutorial interaction, not app focus/click assertions. Subsequent
+API35 focus is on MainActivity but Espresso reports AppNotIdleException; API29 also
+reports a coordinate-click failure. No complete journey fix,17-case pass or new closure
+is claimed. Complete evidence/limits/next steps: ANDROID_FOUNDATION_STATUS.md.
