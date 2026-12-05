@@ -7,7 +7,9 @@ import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.matcher.ViewMatchers.withText
-import androidx.test.espresso.matcher.RootMatchers.isDialog
+import androidx.test.espresso.Root
+import org.hamcrest.Description
+import org.hamcrest.TypeSafeMatcher
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.lotm.spaceodyssey.game.GameEngine
@@ -35,6 +37,12 @@ class AndroidPrivacyMenuTest {
         SpaceOdysseyApp.setDiagnosticsEnabled(context, false)
         assertTrue(prefs.edit().clear().commit())
     }
+    private fun focusedDialog() = object : TypeSafeMatcher<Root>() {
+        override fun describeTo(description: Description) { description.appendText("focused dialog window") }
+        override fun matchesSafely(root: Root): Boolean =
+            root.decorView.hasWindowFocus() && root.windowLayoutParams.isPresent &&
+                root.windowLayoutParams.get().type == android.view.WindowManager.LayoutParams.TYPE_APPLICATION
+    }
     private fun persistedConsentFlag(): Boolean {
         val raw = requireNotNull(prefs.getString("game_state_json", null))
         val verified = SaveIntegrity.verify(raw)
@@ -50,9 +58,9 @@ class AndroidPrivacyMenuTest {
         val disable = if (language == Language.EN) "Disable & clear records" else "تعطيل وحذف السجلات"
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { it.onMenuClicked() }
-            onView(withText(privacy)).inRoot(isDialog()).perform(scrollTo(), click())
+            onView(withText(privacy)).inRoot(focusedDialog()).perform(scrollTo(), click())
             val successes = SaveManager.saveSuccesses
-            onView(withText(enable)).inRoot(isDialog()).perform(click())
+            onView(withText(enable)).inRoot(focusedDialog()).perform(click())
             assertTrue(SpaceOdysseyApp.diagnosticsEnabled(context))
             assertTrue(SaveManager.saveSuccesses > successes)
             assertTrue(persistedConsentFlag())
@@ -60,8 +68,8 @@ class AndroidPrivacyMenuTest {
             val crash = context.getSharedPreferences(SpaceOdysseyApp.CRASH_PREFS, Context.MODE_PRIVATE)
             assertTrue(crash.edit().putString(SpaceOdysseyApp.KEY_LAST_CRASH, "IllegalStateException")
                 .putLong(SpaceOdysseyApp.KEY_LAST_CRASH_AT, System.currentTimeMillis()).commit())
-            onView(withText(privacy)).inRoot(isDialog()).perform(scrollTo(), click())
-            onView(withText(disable)).inRoot(isDialog()).perform(click())
+            onView(withText(privacy)).inRoot(focusedDialog()).perform(scrollTo(), click())
+            onView(withText(disable)).inRoot(focusedDialog()).perform(click())
             assertFalse(SpaceOdysseyApp.diagnosticsEnabled(context))
             assertFalse(persistedConsentFlag())
             assertTrue(crash.all.isEmpty())
@@ -70,8 +78,8 @@ class AndroidPrivacyMenuTest {
             assertFalse(SpaceOdysseyApp.diagnosticsEnabled(context))
             scenario.onActivity { it.onMenuClicked() }
             // Saving again through the real dialog after recreation must remain disabled.
-            onView(withText(privacy)).inRoot(isDialog()).perform(scrollTo(), click())
-            onView(withText(disable)).inRoot(isDialog()).perform(click())
+            onView(withText(privacy)).inRoot(focusedDialog()).perform(scrollTo(), click())
+            onView(withText(disable)).inRoot(focusedDialog()).perform(click())
             assertFalse(persistedConsentFlag())
             pressBack()
         }
