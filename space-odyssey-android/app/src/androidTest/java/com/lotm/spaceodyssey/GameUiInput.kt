@@ -34,11 +34,22 @@ internal class GameUiInput {
             }
             state.lineSequence().any { it.contains(app) && it.contains("hasFocus=true") && it.contains("visible=true") }
         }
-        await("input-focused app window") {
-            instrumentation.uiAutomation.windows.firstOrNull { it.isFocused }?.root?.packageName?.toString() == app
-        }
         val pattern = Pattern.compile(Pattern.quote(label), Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE)
         val target = requireNotNull(device.wait(Until.findObject(By.pkg(app).text(pattern)), 10_000)) { "Missing $label" }
+        assertEquals(app, target.applicationPackage)
+        await("native input-focused target window") {
+            var focused = false
+            instrumentation.runOnMainSync {
+                fun containsTarget(view: android.view.View): Boolean {
+                    if (view is android.widget.Button && view.text.toString().equals(label, ignoreCase = true) &&
+                        view.isShown && view.isEnabled && view.isClickable) return true
+                    return view is android.view.ViewGroup && (0 until view.childCount).any { containsTarget(view.getChildAt(it)) }
+                }
+                focused = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                    .any { it.hasWindowFocus() && containsTarget(it) }
+            }
+            focused
+        }
         val bounds = target.visibleBounds
         assertTrue(target.isClickable && target.isEnabled)
         assertTrue(!bounds.isEmpty && bounds.left >= 0 && bounds.top >= 0 &&

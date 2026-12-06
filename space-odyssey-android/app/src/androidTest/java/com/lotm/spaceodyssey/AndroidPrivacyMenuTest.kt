@@ -90,12 +90,20 @@ class AndroidPrivacyMenuTest {
         val target = requireNotNull(device.wait(Until.findObject(By.pkg(context.packageName).text(java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(label), java.util.regex.Pattern.CASE_INSENSITIVE or java.util.regex.Pattern.UNICODE_CASE))), 10_000)) {
             "No visible app target: $label"
         }
-        awaitResult("input-focused app accessibility window") {
-            InstrumentationRegistry.getInstrumentation().uiAutomation.windows
-                .firstOrNull { it.isFocused }?.root?.packageName?.toString() == context.packageName
+        assertEquals(context.packageName, target.applicationPackage)
+        awaitResult("native input-focused target window") {
+            var focused = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                fun containsTarget(view: android.view.View): Boolean {
+                    if (view is android.widget.Button && view.text.toString().equals(label, ignoreCase = true) &&
+                        view.isShown && view.isEnabled && view.isClickable) return true
+                    return view is android.view.ViewGroup && (0 until view.childCount).any { containsTarget(view.getChildAt(it)) }
+                }
+                focused = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                    .any { it.hasWindowFocus() && containsTarget(it) }
+            }
+            focused
         }
-        val focused = InstrumentationRegistry.getInstrumentation().uiAutomation.windows.firstOrNull { it.isFocused }
-        assertEquals("Input must target the input-focused app window", context.packageName, focused?.root?.packageName?.toString())
         val bounds = target.visibleBounds
         assertTrue("Target must be enabled/clickable", target.isEnabled && target.isClickable)
         assertTrue("Target must be on screen", !bounds.isEmpty && bounds.left >= 0 && bounds.top >= 0 &&
