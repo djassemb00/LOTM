@@ -268,3 +268,13 @@ from annotation and full-log fetch EOF. Overall NOT green. Native-root detach/Ba
 injection/accessibility diagnostics are observation only, not a production fix or proven
 root cause. Preserve repeats; inspect Gradle cause block and any future failed Back
 snapshot. See current ANDROID_FOUNDATION_STATUS.md; no new acceptance closure.
+
+### Full-green follow-up at182c9ce
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47647267608 passed JVM/build and
+API29/API35, each with29 regular methods, two mandatory extra bilingual privacy rounds
+and the process protocol. No automatic failure retries/skips. New Game menu journeys
+now have a full-green baseline; native Back diagnostics remain observational, not an
+established fix for earlier intermittent failures. No physical-device/whole-reset/atomic
+acceptance or new release gate closure. Resume UI14/UI15 visible-action acceptance next,
+retaining diagnostic/repeat checks instead of further expanding the save/input loop.

@@ -108,3 +108,13 @@ CI47586477267: API29كاملناجح وJVM/buildناجح؛ API35اجتازالم
 جولةخصوصيةإلزاميةإضافية. لااعتمادCIكاملأوقابليةتكرار؛ التفاصيلفيANDROID_FOUNDATION_STATUS.md.
 الخللالعربيالأوليكان افتراضلغةرسالةتحميلالخانة، لايثبتعيبًا فيحفظالخانة. لمتُحذف
 الجولاتالفاشلةأوتُخفضassertionsالحفظ؛ فجوةالتكرار/توقيتالنوافذمازالتقائمة.
+
+### Full-green follow-up at182c9ce
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47647267608 passed JVM/build and
+API29/API35, each with29 regular methods, two mandatory extra bilingual privacy rounds
+and the process protocol. No automatic failure retries/skips. New Game menu journeys
+now have a full-green baseline; native Back diagnostics remain observational, not an
+established fix for earlier intermittent failures. No physical-device/whole-reset/atomic
+acceptance or new release gate closure. Resume UI14/UI15 visible-action acceptance next,
+retaining diagnostic/repeat checks instead of further expanding the save/input loop.

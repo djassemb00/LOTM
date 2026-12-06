@@ -3,6 +3,30 @@
 
 
 
+## CURRENT RESULT — full green at182c9ce, intermittent input cause not established
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47647267608 at182c9ce PASSED:
+API29 job146074960777, JVM/build job146074961017, API35 job146074961101.
+Both emulator jobs require29 regular Android methods, two additional mandatory bilingual
+privacy rounds and the three-process protocol. No failure retry or skipped round was added.
+The production APK code is unchanged by this diagnostic batch. Both emulator jobs also
+passed the immediately preceding b5f1f54 run, whose separate JVM/build job failed with
+unknown cause. That earlier workflow remains failed, not retroactively repaired.
+
+Back diagnostics now preserve native-root IDs/focus/attachment/detach and injection
+acceptance alongside accessibility disappearance. Neither latest run reproduced the Back
+failure, so no native-versus-accessibility failure comparison establishes its cause.
+This full green is bounded evidence at its SHA, NOT proof that intermittent input is
+fixed or that physical-device/accessibility acceptance is complete. New Game real-menu
+happy/cancel/persistence and old-slot tests now have a full-green29-method baseline.
+HUD entry remains callback, not HUD touch; reset is not atomic/all-world/failed-disk proof.
+
+R01/all-visible-feature support and outstanding release gates remain open. Stop extending
+the save/input diagnostic loop without new failure evidence: next resume the visible-action
+acceptance work in UI14/UI15, distinguishing local prototype/sample/unavailable behavior
+from actual support, without silently removing visible features. Retain Back diagnostics
+and mandatory repetitions so a recurrence provides evidence before cleanup.
+
 ## CURRENT RESULT — both emulator jobs pass; workflow blocked by JVM/build
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47645744154 atb5f1f54:
