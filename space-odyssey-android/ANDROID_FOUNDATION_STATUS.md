@@ -3,6 +3,54 @@
 
 
 
+## CURRENT RESULT — mandatory repetition still catches Back/dismissal failure
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47633752614 at75dbc40:
+JVM/build job146031989929 PASSED; API29 job146031990111 PASSED; API35
+job146031990106 FAILED in the SECOND mandatory privacy round (round1 passed).
+The29-method baseline completed before the extra rounds; no full-green workflow or
+latest API35 process-protocol pass is claimed.
+
+This batch changes test diagnostics/readiness only, not application behavior:
+
+- Repeat error annotations now preserve first stack headers, method/stage, summary and
+  orientation lines, rather than losing the cause in the last9000 characters of dumps.
+- Initial/recreated menu samples record configuration orientation, display rotation,
+  requested orientation, dimensions and focus. Failed samples show config2/rotation1,
+  requested6 and1920x1080. They do NOT support claiming portrait rotation as the cause.
+- CI47631012342 at e732e3a passed API35 but failed API29 waiting for accessibility-active
+  window. A focused-window lookup instead (47632506580 atbe8f560) still failed an API29
+  repeat after recreation, while both orientation samples remained landscape.
+- Current readiness verifies the exact target Button in a native WindowInspector root
+  with hasWindowFocus, isShown, enabled/clickable, plus UIAutomator package identity,
+  on-screen bounds and existing API29 dispatcher readiness. It does NOT accept a
+  foreign/null input target or replace gesture injection with performClick. This uses
+  native input focus rather than treating accessibility-active/focused snapshots as
+  authoritative across removed dialog windows. Failure/state assertions remain enabled.
+
+Latest failure header is now available and specific:
+
+```text
+round-2.txt
+arabicPauseMenuPersistsPrivacyActions
+Privacy journey failed at dismiss-before-recreate (AR)
+AssertionError: Pause menu did not dismiss
+ORIENTATION: initial-menu config=2 rotation=1 requested=6 size=1920x1080 focus=false
+Tests run: 2, Failures: 1
+```
+
+The orientation line is a pre-menu callback sample, not the instant of Back, and does
+not prove lack of later focus. The dismissal check currently queries accessibility
+scroll-container disappearance. It remains unresolved whether Back was delivered to
+the expected window, app dismissal failed, or an old accessibility node persisted.
+No timeout increase, failure retry or skipped round was introduced. Prior single-run
+success does not establish repeatable acceptance.
+
+Next bounded action: trace Back DOWN/UP and native menu-window attach/detach/dismiss
+alongside the existing accessibility disappearance predicate, capturing BEFORE cleanup.
+Do not assume orientation, renderer contention or an emulator-only issue without it.
+R01/R03/R04/R07 stay open; no additional release workstream closes in this batch.
+
 ## CURRENT RESULT — real New Game journey added; mandatory repeat gate fails on API35
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47586477267 at

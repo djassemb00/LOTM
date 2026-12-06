@@ -249,3 +249,13 @@ repetition. Not fully green, no new closure. Historical27-method full-green resu
 scoped to9501748. ANDROID_FOUNDATION_STATUS.md records exact evidence and limits, including
 direct callback menu entry, selected credit/slot assertions and the unproven orientation
 observation. Next preserve complete repeat failure headers before tuning input readiness.
+
+### Current mandatory-repeat investigation (not green)
+
+CI47633752614 at75dbc40 passed API29 and JVM/build; API35 passed baseline/round1,
+then failed mandatory round2 Arabic Back/menu dismissal. Native target-window focus
+readiness replaces unreliable accessibility active-window identity, with package/bounds/
+input/result assertions preserved. Failure headers and landscape samples are now
+retained; rotation is not established as the cause. Next trace Back delivery and native
+window disappearance versus accessibility cache before cleanup. No retries/timeouts/
+skips were added. ANDROID_FOUNDATION_STATUS.md records exact runs; no new closure.
