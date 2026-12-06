@@ -90,12 +90,12 @@ class AndroidPrivacyMenuTest {
         val target = requireNotNull(device.wait(Until.findObject(By.pkg(context.packageName).text(java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(label), java.util.regex.Pattern.CASE_INSENSITIVE or java.util.regex.Pattern.UNICODE_CASE))), 10_000)) {
             "No visible app target: $label"
         }
-        awaitResult("active app accessibility window") {
+        awaitResult("input-focused app accessibility window") {
             InstrumentationRegistry.getInstrumentation().uiAutomation.windows
-                .firstOrNull { it.isActive }?.root?.packageName?.toString() == context.packageName
+                .firstOrNull { it.isFocused }?.root?.packageName?.toString() == context.packageName
         }
-        val active = InstrumentationRegistry.getInstrumentation().uiAutomation.windows.firstOrNull { it.isActive }
-        assertEquals("Input must target the active app window", context.packageName, active?.root?.packageName?.toString())
+        val focused = InstrumentationRegistry.getInstrumentation().uiAutomation.windows.firstOrNull { it.isFocused }
+        assertEquals("Input must target the input-focused app window", context.packageName, focused?.root?.packageName?.toString())
         val bounds = target.visibleBounds
         assertTrue("Target must be enabled/clickable", target.isEnabled && target.isClickable)
         assertTrue("Target must be on screen", !bounds.isEmpty && bounds.left >= 0 && bounds.top >= 0 &&

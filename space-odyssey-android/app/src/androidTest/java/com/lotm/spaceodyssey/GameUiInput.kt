@@ -34,8 +34,8 @@ internal class GameUiInput {
             }
             state.lineSequence().any { it.contains(app) && it.contains("hasFocus=true") && it.contains("visible=true") }
         }
-        await("active app window") {
-            instrumentation.uiAutomation.windows.firstOrNull { it.isActive }?.root?.packageName?.toString() == app
+        await("input-focused app window") {
+            instrumentation.uiAutomation.windows.firstOrNull { it.isFocused }?.root?.packageName?.toString() == app
         }
         val pattern = Pattern.compile(Pattern.quote(label), Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE)
         val target = requireNotNull(device.wait(Until.findObject(By.pkg(app).text(pattern)), 10_000)) { "Missing $label" }
