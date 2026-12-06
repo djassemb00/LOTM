@@ -3,6 +3,44 @@
 
 
 
+## CURRENT RESULT — real New Game journey added; mandatory repeat gate fails on API35
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47586477267 at
+`ab95af1`: JVM/build job145882570697 PASSED; API29 job145882571021 PASSED;
+API35 job145882571086 FAILED in the mandatory privacy repetition stage. The workflow
+is NOT fully green. Earlier full-green entries below are historical for their own SHAs.
+
+AndroidNewGameMenuTest adds two real Activity/menu/reset/save journeys (Arabic/English)
+and raises the required regular method count to29. It seeds main credits86420 and a
+real slot snapshot, opens the actual menu callback, injects OS taps to cancel/confirm,
+verifies persisted new-main credits1200 and unchanged slot bytes/consent, recreates the
+Activity and finally loads the main then the old slot into a fresh engine. The slot
+restores86420 credits, establishing selected old-slot usability, not full-world equality.
+GameUiInput is a test-only driver with active-window and dispatcher readiness, visible
+target checks and bounded result waits. No product behavior was changed in this batch.
+
+Initial CI47583873276 failed the Arabic assertion expecting an English Loaded banner:
+slot load restores the snapshot language before forming the banner. The test now accepts
+the correct localized success message AND retains the saved-credit assertion.
+CI47584971988 passed API29 but API35 failed an existing privacy method requesting a
+scroll container before it appeared. Both drivers now require the container to exist
+before invoking real scrolling, not a fixed sleep or relaxed result assertion.
+
+Latest API35 completed the initial connected suite and reached an extra mandatory
+privacy round, which failed; its bounded tail annotation does not establish a complete
+root cause/method summary. Input snapshots include a portrait dispatcher frame amid
+landscape-target logs, an observation requiring window/orientation timing investigation,
+not proof of a root cause. No retry-on-failure or skipped repeat was introduced.
+The process protocol follows repeats, so do not claim a latest API35 process pass.
+
+Limits: entry is MainActivity.onMenuClicked, NOT a physical HUD-menu tap; main/slot credits,
+settings and bytes are selected assertions, not every reset field. No actual failed disk
+write during the UI reset, atomic rollback, power-loss or backup deletion acceptance.
+UI16-12 has stronger partial evidence, R01/R03/R04/R07 stay open, no new workstream closes.
+Next bounded step: preserve complete repeat failure headers and rotation/window identity
+at each injected gesture; reproduce the orientation transition rather than ignoring a
+mandatory round. Do not represent the latest configuration as repeatably green.
+
 ## CURRENT RESULT — New Game confirmation/failure batch passes
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47581305268 at

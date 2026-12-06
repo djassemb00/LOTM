@@ -239,3 +239,13 @@ MainActivity reset; save failure is surfaced, not declared successful. Five new 
 cover clear fault injection/isolation and bilingual dialog callback paths. Not a real
 HUD-to-world-reset journey, whole-world reset proof or atomic rollback. Details:
 ANDROID_FOUNDATION_STATUS.md and RELEASE_ACTION_ACCEPTANCE.md. No new workstream closes.
+
+### Real New Game menu journey and current repeat failure
+
+Atab95af1 the regular Android minimum is29, with two new OS-input Arabic/English
+Activity-backed New Game cancel/confirm/persistence/old-slot tests. CI47586477267
+passed API29 end-to-end and JVM/build; API35 reached then failed mandatory extra privacy
+repetition. Not fully green, no new closure. Historical27-method full-green result stays
+scoped to9501748. ANDROID_FOUNDATION_STATUS.md records exact evidence and limits, including
+direct callback menu entry, selected credit/slot assertions and the unproven orientation
+observation. Next preserve complete repeat failure headers before tuning input readiness.
