@@ -23,8 +23,11 @@ internal class GameUiInput {
         }
     }
     fun tap(label: String, scroll: Boolean = false) {
-        if (scroll) assertTrue("Cannot reveal $label", UiScrollable(UiSelector().scrollable(true)
-            .packageName(app)).scrollIntoView(UiSelector().text(label)))
+        if (scroll) {
+            assertTrue("Pause scroll container not ready", device.wait(Until.hasObject(By.scrollable(true).pkg(app)), 10_000))
+            assertTrue("Cannot reveal $label", UiScrollable(UiSelector().scrollable(true)
+                .packageName(app)).scrollIntoView(UiSelector().text(label)))
+        }
         if (Build.VERSION.SDK_INT == 29) await("visible input window") {
             val state = instrumentation.uiAutomation.executeShellCommand("dumpsys input").use { fd ->
                 java.io.FileInputStream(fd.fileDescriptor).bufferedReader().use { it.readText() }

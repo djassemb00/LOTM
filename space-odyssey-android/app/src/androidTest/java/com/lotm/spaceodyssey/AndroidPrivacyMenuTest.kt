@@ -72,6 +72,8 @@ class AndroidPrivacyMenuTest {
     }
     private fun tap(label: String, scroll: Boolean = false) {
         if (scroll) {
+            assertTrue("Pause scroll container not ready", device.wait(
+                Until.hasObject(By.scrollable(true).pkg(context.packageName)), 10_000))
             val list = UiScrollable(UiSelector().scrollable(true).packageName(context.packageName))
             assertTrue("Cannot reveal $label", list.scrollIntoView(UiSelector().text(label)))
         }
