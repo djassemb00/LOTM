@@ -151,6 +151,10 @@ class AndroidPrivacyMenuTest {
     }
     private var stage = "seed"
     private var recreationSnapshot = "not recreated"
+    private val orientationTrace = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    private fun recordOrientation(activity: MainActivity, label: String) {
+        orientationTrace.add("ORIENTATION: $label config=${activity.resources.configuration.orientation} rotation=${device.displayRotation} requested=${activity.requestedOrientation} size=${device.displayWidth}x${device.displayHeight} focus=${activity.hasWindowFocus()}")
+    }
     private fun snapshot(label: String): String {
         val traces = Thread.getAllStackTraces().entries.filter { (thread, _) ->
             thread == android.os.Looper.getMainLooper().thread || thread.name.contains("GLThread")
@@ -191,7 +195,7 @@ class AndroidPrivacyMenuTest {
                     "mHasSurface", "isOnScreen", "mViewVisibility", "mObscuringWindow",
                     "mOwnerUid", "mAttrs=", "mPolicyVisibility").any { line.contains(it) }
             }.joinToString("\n").takeLast(6000)
-            throw AssertionError("Privacy journey failed at $stage ($language)\n${generateSequence(failure) { it.cause }.take(8).joinToString("\nCAUSE: ") { it.toString() }.take(3500)}\nDELIVERY: ${inputTrace.joinToString("\n").takeLast(2500)}\nINPUT: $inputLog\n$recreationSnapshot\n$focus\n${events.lineSequence().filter { it.contains("spaceodyssey") || it.contains("focus") || it.contains("resumed") }.joinToString("\n").takeLast(4500)}\n${selected.takeLast(1000)}", failure)
+            throw AssertionError("Privacy journey failed at $stage ($language)\n${generateSequence(failure) { it.cause }.take(8).joinToString("\nCAUSE: ") { it.toString() }.take(3500)}\n${orientationTrace.joinToString("\n")}\nDELIVERY: ${inputTrace.joinToString("\n").takeLast(2500)}\nINPUT: $inputLog\n$recreationSnapshot\n$focus\n${events.lineSequence().filter { it.contains("spaceodyssey") || it.contains("focus") || it.contains("resumed") }.joinToString("\n").takeLast(4500)}\n${selected.takeLast(1000)}", failure)
     }
     private fun exerciseJourney(language: Language) {
         val seed = GameEngine(soundEngine = null).apply { this.language = language }
@@ -203,7 +207,10 @@ class AndroidPrivacyMenuTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             try {
             stage = "initial-menu"
-            scenario.onActivity { it.onMenuClicked() }
+            scenario.onActivity {
+                recordOrientation(it, stage)
+                it.onMenuClicked()
+            }
             tap(privacy, scroll = true)
             stage = "enable"
             val successes = SaveManager.saveSuccesses
@@ -236,7 +243,10 @@ class AndroidPrivacyMenuTest {
             assertFalse(SpaceOdysseyApp.diagnosticsEnabled(context))
             recreationSnapshot = snapshot("after-recreate-$language")
             stage = "open-menu-after-recreate"
-            scenario.onActivity { it.onMenuClicked() }
+            scenario.onActivity {
+                recordOrientation(it, stage)
+                it.onMenuClicked()
+            }
             // Saving again through the real dialog after recreation must remain disabled.
             tap(privacy, scroll = true)
             tap(disable)
