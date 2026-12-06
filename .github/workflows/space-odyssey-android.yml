@@ -56,6 +56,8 @@ jobs:
             XML_ERR=$(python3 scripts/print_test_failures.py)
             ERR=$(grep -E "^(e: |> Task |FAILURE:|org\.junit|java\.lang|Exception|Error)" /tmp/test.log | tail -n 20 | tr '\n' ' ')
             echo "::error::UnitTest failed: $XML_ERR :: $ERR"
+            # Preserve the root failure block; a stacktrace tail often omits it.
+            sed -n '/What went wrong/,+28p' /tmp/test.log | head -29 | sed 's/^/::error::Gradle cause /'
             tail -65 /tmp/test.log | sed 's/^/::error::Gradle tail /'
             exit 1
           fi

@@ -3,6 +3,36 @@
 
 
 
+## CURRENT RESULT — both emulator jobs pass; workflow blocked by JVM/build
+
+CI https://github.com/djassemb00/LOTM/actions/runs/47645744154 atb5f1f54:
+API29 job146070144605 PASSED and API35 job146070144919 PASSED, including the29-method
+baseline, both mandatory extra bilingual privacy rounds and subsequent process protocol.
+JVM/build job146070145429 FAILED, with no test-result files produced. The annotation
+only retains a Gradle failure/stack tail; the full log fetch failed with EOF. Root cause
+is UNKNOWN: do not label this a unit assertion, dependency/network fault or app bug.
+The workflow is NOT green and this does not repair previous failures retroactively.
+
+Added test-only Back evidence: native WindowInspector root IDs, attach/detach callbacks,
+focus/visibility/scroll counts, OS DOWN/UP injection acceptance, accessibility disappearance
+and original-root attachment after the bounded wait. Evidence is captured before Activity
+cleanup and included in repeat error annotations. It observes only; no production change,
+timeout increase, skipped assertion or retry was introduced. OS injection acceptance
+still does not establish delivery of a handled Back event to a specific Window.Callback.
+A passing run cannot establish the cause of the earlier intermittent dismissal failure.
+
+This run did not reproduce the Back failure, so no new failed native-versus-accessibility
+comparison is available. Previous accessibility active/focused-window failures and the
+round2 dismissal failure remain historical evidence; native-target focus is the current
+readiness predicate. Current landscape samples do not establish orientation as the cause.
+Gradle failure diagnostics now include the What-went-wrong block in addition to stack tail,
+so the next genuine failure can preserve its cause without fetching redirected logs.
+
+No new release workstream closes. Next: verify JVM/build with complete cause diagnostics;
+retain mandatory emulator repeats and analyze native Back evidence if it fails again.
+Do not repeatedly rerun the same failed revision until green or call one passing emulator
+run proof of stable/physical-device input acceptance.
+
 ## CURRENT RESULT — mandatory repetition still catches Back/dismissal failure
 
 CI https://github.com/djassemb00/LOTM/actions/runs/47633752614 at75dbc40:

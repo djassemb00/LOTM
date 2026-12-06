@@ -259,3 +259,12 @@ input/result assertions preserved. Failure headers and landscape samples are now
 retained; rotation is not established as the cause. Next trace Back delivery and native
 window disappearance versus accessibility cache before cleanup. No retries/timeouts/
 skips were added. ANDROID_FOUNDATION_STATUS.md records exact runs; no new closure.
+
+### Back observation batch b5f1f54
+
+CI47645744154: both API29/API35 jobs passed29-method baseline, two mandatory privacy
+rounds and process protocol; JVM/build failed before test reports, cause unavailable
+from annotation and full-log fetch EOF. Overall NOT green. Native-root detach/Back
+injection/accessibility diagnostics are observation only, not a production fix or proven
+root cause. Preserve repeats; inspect Gradle cause block and any future failed Back
+snapshot. See current ANDROID_FOUNDATION_STATUS.md; no new acceptance closure.
