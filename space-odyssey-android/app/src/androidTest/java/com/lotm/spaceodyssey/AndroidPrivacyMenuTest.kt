@@ -138,7 +138,34 @@ class AndroidPrivacyMenuTest {
             java.util.regex.Pattern.CASE_INSENSITIVE or java.util.regex.Pattern.UNICODE_CASE)
         assertTrue("Privacy dialog did not finish dismissing", device.wait(Until.gone(By.text(text)), 10_000))
     }
+    private val backTrace = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    private fun nativeWindows(label: String): List<android.view.View> {
+        var roots = emptyList<android.view.View>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            roots = android.view.inspector.WindowInspector.getGlobalWindowViews().toList()
+            roots.forEach { root ->
+                fun scrolls(view: android.view.View): Int = (if (view is android.widget.ScrollView) 1 else 0) +
+                    (if (view is android.view.ViewGroup) (0 until view.childCount).sumOf { scrolls(view.getChildAt(it)) } else 0)
+                backTrace.add("BACK: $label time=${SystemClock.uptimeMillis()} root=${System.identityHashCode(root)} attached=${root.isAttachedToWindow} focus=${root.hasWindowFocus()} shown=${root.isShown} scrolls=${scrolls(root)} size=${root.width}x${root.height}")
+            }
+        }
+        return roots
+    }
     private fun dismissMenu() {
+        val roots = nativeWindows("before")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            roots.forEach { root ->
+                root.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(view: android.view.View) {
+                        backTrace.add("BACK: attach root=${System.identityHashCode(view)} time=${SystemClock.uptimeMillis()}")
+                    }
+                    override fun onViewDetachedFromWindow(view: android.view.View) {
+                        backTrace.add("BACK: detach root=${System.identityHashCode(view)} time=${SystemClock.uptimeMillis()}")
+                        view.removeOnAttachStateChangeListener(this)
+                    }
+                })
+            }
+        }
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val downTime = SystemClock.uptimeMillis()
         for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
@@ -146,10 +173,19 @@ class AndroidPrivacyMenuTest {
                 android.view.KeyEvent.KEYCODE_BACK, 0, 0,
                 android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
                 android.view.KeyEvent.FLAG_FROM_SYSTEM, android.view.InputDevice.SOURCE_KEYBOARD)
-            assertTrue("OS rejected Back", automation.injectInputEvent(event, false))
+            val accepted = automation.injectInputEvent(event, false)
+            backTrace.add("BACK: inject action=$action accepted=$accepted time=${SystemClock.uptimeMillis()}")
+            assertTrue("OS rejected Back", accepted)
             if (action == android.view.KeyEvent.ACTION_DOWN) SystemClock.sleep(60)
         }
-        assertTrue("Pause menu did not dismiss", device.wait(Until.gone(By.scrollable(true).pkg(context.packageName)), 10_000))
+        val gone = device.wait(Until.gone(By.scrollable(true).pkg(context.packageName)), 10_000)
+        nativeWindows("after accessibilityGone=$gone")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            roots.forEach { root ->
+                backTrace.add("BACK: original root=${System.identityHashCode(root)} attached=${root.isAttachedToWindow} focus=${root.hasWindowFocus()}")
+            }
+        }
+        assertTrue("Pause menu did not dismiss", gone)
     }
     private fun persistedConsentFlag(): Boolean {
         val raw = requireNotNull(prefs.getString("game_state_json", null))
@@ -203,7 +239,7 @@ class AndroidPrivacyMenuTest {
                     "mHasSurface", "isOnScreen", "mViewVisibility", "mObscuringWindow",
                     "mOwnerUid", "mAttrs=", "mPolicyVisibility").any { line.contains(it) }
             }.joinToString("\n").takeLast(6000)
-            throw AssertionError("Privacy journey failed at $stage ($language)\n${generateSequence(failure) { it.cause }.take(8).joinToString("\nCAUSE: ") { it.toString() }.take(3500)}\n${orientationTrace.joinToString("\n")}\nDELIVERY: ${inputTrace.joinToString("\n").takeLast(2500)}\nINPUT: $inputLog\n$recreationSnapshot\n$focus\n${events.lineSequence().filter { it.contains("spaceodyssey") || it.contains("focus") || it.contains("resumed") }.joinToString("\n").takeLast(4500)}\n${selected.takeLast(1000)}", failure)
+            throw AssertionError("Privacy journey failed at $stage ($language)\n${generateSequence(failure) { it.cause }.take(8).joinToString("\nCAUSE: ") { it.toString() }.take(3500)}\n${orientationTrace.joinToString("\n")}\n${backTrace.joinToString("\n")}\nDELIVERY: ${inputTrace.joinToString("\n").takeLast(2500)}\nINPUT: $inputLog\n$recreationSnapshot\n$focus\n${events.lineSequence().filter { it.contains("spaceodyssey") || it.contains("focus") || it.contains("resumed") }.joinToString("\n").takeLast(4500)}\n${selected.takeLast(1000)}", failure)
     }
     private fun exerciseJourney(language: Language) {
         val seed = GameEngine(soundEngine = null).apply { this.language = language }

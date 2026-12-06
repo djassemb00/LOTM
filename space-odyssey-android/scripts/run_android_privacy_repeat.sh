@@ -12,7 +12,7 @@ parts = []
 for p in sorted(pathlib.Path('app/build/reports/android-foundation/privacy-repeat').glob('round-*.txt')):
     lines = p.read_text(errors='replace').splitlines()
     headers = [i for i, line in enumerate(lines) if line.startswith('INSTRUMENTATION_STATUS: stack=')]
-    critical = '\n'.join(line for line in lines if any(token in line for token in ('failed at', 'Timed out', 'No visible', 'AssertionError:', 'ORIENTATION:', 'FAILURES!!!', 'Tests run:', 'INSTRUMENTATION_FAILED')))
+    critical = '\n'.join(line for line in lines if any(token in line for token in ('failed at', 'Timed out', 'No visible', 'AssertionError:', 'ORIENTATION:', 'BACK:', 'FAILURES!!!', 'Tests run:', 'INSTRUMENTATION_FAILED')))
     first = '\n'.join(lines[headers[0]:headers[0] + 14]) if headers else '\n'.join(lines[:14])
     parts.append(p.name + '\n' + critical[:3000] + '\nFIRST FAILURE:\n' + first[:2500])
 text = '\n'.join(parts)[:10000]
